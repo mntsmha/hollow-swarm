@@ -108,7 +108,7 @@ export class Game {
     window.addEventListener('resize', this.handleResize);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
-    this.camera.snapTo(this.player.x, this.player.y, ARENA_CONFIG);
+    this.camera.snapTo(this.player.x + 310, this.player.y, ARENA_CONFIG);
     this.ui.setState('MENU');
     this.loop.start();
   }
@@ -138,6 +138,7 @@ export class Game {
     this.camera.snapTo(this.player.x, this.player.y, ARENA_CONFIG);
 
     this.setState('PLAYING');
+    this.audio.playWaveStart();
     this.ui.showWaveBanner(wave1.wave, wave1.subtitle);
     this.pushHudUpdate();
   }
@@ -174,6 +175,7 @@ export class Game {
     this.acidPuddles = [];
     const nextWave = this.waves.startWave(this.waves.currentWave + 1);
     this.setState('PLAYING');
+    this.audio.playWaveStart();
     this.ui.showWaveBanner(nextWave.wave, nextWave.subtitle);
     this.pushHudUpdate();
   }
@@ -191,12 +193,19 @@ export class Game {
       const e = this.enemies[i];
       if (!e.alive) continue;
       e.alive = false;
+      const dx = e.x - this.player.x;
+      const dy = e.y - this.player.y;
+      const len = Math.max(0.001, Math.hypot(dx, dy));
       this.particles.spawnEnemyDeathBurst(
         e.x,
         e.y,
         e.def.accentColor,
         e.def.ichorColor,
-        e.radius * 0.8
+        e.radius * 0.85,
+        dx / len,
+        dy / len,
+        e.archetype,
+        e.facingAngle
       );
       this.xpGems.push(new XpGem(e.x, e.y, Math.max(4, Math.round(e.def.xpValue * 0.5)), 'small'));
     }
@@ -252,8 +261,8 @@ export class Game {
       this.player.facingAngle = Math.sin(this.elapsedTime * 0.42) * 0.35;
       this.player.aimAngle = this.player.facingAngle;
       this.player.updateCloakIdle(dt);
-      // Showcase the armored Hunter cleanly on the left side of the cavern looking toward the title
-      this.camera.update(dt, this.player.x + 210, this.player.y, 0, 0, ARENA_CONFIG);
+      // Showcase the armored Hunter cleanly in open cavern space to the left of the title block
+      this.camera.update(dt, this.player.x + 310, this.player.y, 0, 0, ARENA_CONFIG);
       return;
     }
 
@@ -421,6 +430,9 @@ export class Game {
     } else if (event.type === 'charge_launch') {
       this.camera.addTrauma(0.15);
       this.particles.spawnShockwave(event.x, event.y, 44, PALETTE.crimson, 2.8, 0.22);
+      this.particles.spawnDustPuff(event.x, event.y, -event.dirX, -event.dirY, true);
+    } else if (event.type === 'charge_dust') {
+      this.particles.spawnDustPuff(event.x, event.y, event.dirX, event.dirY, event.heavy);
     } else if (event.type === 'spit_fire') {
       this.audio.playSpit();
       this.projectiles.push(

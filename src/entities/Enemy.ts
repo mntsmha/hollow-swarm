@@ -12,6 +12,7 @@ import { ENEMIES } from '../data/enemies';
 export type EnemyActionEvent =
   | { type: 'charge_telegraph'; x: number; y: number }
   | { type: 'charge_launch'; x: number; y: number; dirX: number; dirY: number }
+  | { type: 'charge_dust'; x: number; y: number; dirX: number; dirY: number; heavy: boolean }
   | {
       type: 'spit_fire';
       x: number;
@@ -51,6 +52,7 @@ export class Enemy {
   public squashTimer = 0;
   public animPhase: number;
   public strideDistance = 0;
+  public moveSpeedRatio = 0;
   public readonly weaveSeed: number;
 
   // Behavior state machine
@@ -58,15 +60,20 @@ export class Enemy {
   public stateTimer = 0;
   public actionCooldown: number;
 
-  // Charger telegraph state
+  // Charger telegraph & braking animation state
   public telegraphDirX = 1;
   public telegraphDirY = 0;
   public telegraphLength = 290;
   public telegraphProgress = 0;
   public chargeTrailTimer = 0;
+  public chargeBackstep = 0;
+  public chargeBrakeTimer = 0;
+  public chargeDustTimer = 0;
 
-  // Spitter telegraph state
+  // Spitter venom sac inflation & firing recoil state
   public spitChargeRatio = 0;
+  public spitSacInflate = 0;
+  public spitRecoilTimer = 0;
 
   constructor(
     archetype: EnemyArchetypeId,
@@ -133,6 +140,12 @@ export class Enemy {
     if (this.actionCooldown > 0) {
       this.actionCooldown = Math.max(0, this.actionCooldown - dt);
     }
+    if (this.chargeBrakeTimer > 0) {
+      this.chargeBrakeTimer = Math.max(0, this.chargeBrakeTimer - dt);
+    }
+    if (this.spitRecoilTimer > 0) {
+      this.spitRecoilTimer = Math.max(0, this.spitRecoilTimer - dt);
+    }
 
     let event: EnemyActionEvent | null = null;
 
@@ -183,15 +196,32 @@ export class Enemy {
     ) {
       this.state = 'recover';
       this.stateTimer = (this.def.chargeRecover ?? 0.72) * 1.1;
+      this.chargeBrakeTimer = 0.36;
+      this.chargeDustTimer = 0;
       this.vx = 0;
       this.vy = 0;
     }
 
-    // Advance procedural gait directly proportional to real ground distance traveled
+    // Advance procedural leg gait directly proportional to real ground speed
     const stepped = Math.hypot(this.x - prevX, this.y - prevY);
     this.strideDistance += stepped;
-    const gaitScale = this.archetype === 'charger' ? 0.14 : this.archetype === 'spitter' ? 0.2 : 0.28;
-    this.animPhase += stepped * gaitScale + dt * 1.2;
+    const actualSpeed = dt > 0.0001 ? stepped / dt : 0;
+    const targetSpeedRatio = clamp(actualSpeed / Math.max(1, this.speed), 0, 1.8);
+    this.moveSpeedRatio += (targetSpeedRatio - this.moveSpeedRatio) * (1 - Math.exp(-12 * dt));
+
+    const gaitScale =
+      this.archetype === 'charger'
+        ? this.state === 'windup'
+          ? 0.22
+          : 0.16
+        : this.archetype === 'spitter'
+          ? 0.24
+          : 0.36;
+    const windupScuttle =
+      this.archetype === 'charger' && this.state === 'windup'
+        ? dt * (8 + this.telegraphProgress * 12)
+        : 0;
+    this.animPhase += stepped * gaitScale + windupScuttle + dt * 1.6;
 
     return event;
   }
@@ -200,10 +230,10 @@ export class Enemy {
     const dir = normalize(playerX - this.x, playerY - this.y);
     const perpX = -dir.y;
     const perpY = dir.x;
-    const weave = Math.sin(this.animPhase * 0.55 + this.weaveSeed) * 0.3;
+    const weave = Math.sin(this.animPhase * 0.65 + this.weaveSeed) * 0.34;
     const steer = normalize(dir.x + perpX * weave, dir.y + perpY * weave);
 
-    const smooth = 1 - Math.exp(-9 * dt);
+    const smooth = 1 - Math.exp(-9.5 * dt);
     this.vx += (steer.x * this.speed - this.vx) * smooth;
     this.vy += (steer.y * this.speed - this.vy) * smooth;
 
@@ -224,6 +254,7 @@ export class Enemy {
 
     if (this.state === 'chase') {
       this.telegraphProgress = 0;
+      this.chargeBackstep += (0 - this.chargeBackstep) * (1 - Math.exp(-10 * dt));
       const dir = normalize(playerX - this.x, playerY - this.y);
       const smooth = 1 - Math.exp(-5.5 * dt);
       this.vx += (dir.x * this.speed - this.vx) * smooth;
@@ -237,9 +268,11 @@ export class Enemy {
         this.telegraphDirY = dir.y;
         this.telegraphLength = chargeSpeed * chargeDuration;
         this.telegraphProgress = 0;
+        this.chargeBackstep = 0;
+        this.chargeDustTimer = 0.08;
         this.facingAngle = Math.atan2(dir.y, dir.x);
-        this.vx *= 0.18;
-        this.vy *= 0.18;
+        this.vx *= 0.14;
+        this.vy *= 0.14;
         return { type: 'charge_telegraph', x: this.x, y: this.y };
       }
       return null;
@@ -247,9 +280,18 @@ export class Enemy {
 
     if (this.state === 'windup') {
       this.stateTimer -= dt;
-      this.vx *= Math.exp(-12 * dt);
-      this.vy *= Math.exp(-12 * dt);
       this.telegraphProgress = clamp(1 - this.stateTimer / windupTime, 0, 1);
+
+      // Clear physical backstep coil before launching the charge
+      if (this.telegraphProgress < 0.55) {
+        const backSpeed = 48 * (1 - this.telegraphProgress / 0.55);
+        this.vx = -this.telegraphDirX * backSpeed;
+        this.vy = -this.telegraphDirY * backSpeed;
+      } else {
+        this.vx *= Math.exp(-16 * dt);
+        this.vy *= Math.exp(-16 * dt);
+      }
+      this.chargeBackstep = Math.sin(this.telegraphProgress * Math.PI * 0.85);
 
       if (this.telegraphProgress < 0.34) {
         const dir = normalize(playerX - this.x, playerY - this.y);
@@ -258,10 +300,25 @@ export class Enemy {
         this.facingAngle = Math.atan2(dir.y, dir.x);
       }
 
+      this.chargeDustTimer -= dt;
+      let dustEvent: EnemyActionEvent | null = null;
+      if (this.chargeDustTimer <= 0) {
+        this.chargeDustTimer = 0.15;
+        dustEvent = {
+          type: 'charge_dust',
+          x: this.x - this.telegraphDirX * this.radius * 0.4,
+          y: this.y - this.telegraphDirY * this.radius * 0.4,
+          dirX: -this.telegraphDirX,
+          dirY: -this.telegraphDirY,
+          heavy: false,
+        };
+      }
+
       if (this.stateTimer <= 0) {
         this.state = 'charge';
         this.stateTimer = chargeDuration;
         this.telegraphProgress = 0;
+        this.chargeBackstep = 0;
         this.vx = this.telegraphDirX * chargeSpeed;
         this.vy = this.telegraphDirY * chargeSpeed;
         this.chargeTrailTimer = 0;
@@ -273,7 +330,7 @@ export class Enemy {
           dirY: this.telegraphDirY,
         };
       }
-      return null;
+      return dustEvent;
     }
 
     if (this.state === 'charge') {
@@ -283,19 +340,47 @@ export class Enemy {
       if (this.stateTimer <= 0) {
         this.state = 'recover';
         this.stateTimer = recoverTime;
+        this.chargeBrakeTimer = 0.36;
+        this.chargeDustTimer = 0;
         this.actionCooldown = this.def.chargeCooldown ?? 3.3;
+        return {
+          type: 'charge_dust',
+          x: this.x + this.telegraphDirX * this.radius * 0.85,
+          y: this.y + this.telegraphDirY * this.radius * 0.85,
+          dirX: this.telegraphDirX,
+          dirY: this.telegraphDirY,
+          heavy: true,
+        };
       }
       return null;
     }
 
+    // Braking recovery skid with stone dust puffs
     this.stateTimer -= dt;
-    const brake = Math.exp(-8 * dt);
+    const brake = Math.exp(-8.5 * dt);
     this.vx *= brake;
     this.vy *= brake;
+
+    let brakeDust: EnemyActionEvent | null = null;
+    if (this.chargeBrakeTimer > 0.08 && Math.hypot(this.vx, this.vy) > 55) {
+      this.chargeDustTimer -= dt;
+      if (this.chargeDustTimer <= 0) {
+        this.chargeDustTimer = 0.08;
+        brakeDust = {
+          type: 'charge_dust',
+          x: this.x + this.telegraphDirX * this.radius * 0.7,
+          y: this.y + this.telegraphDirY * this.radius * 0.7,
+          dirX: this.telegraphDirX,
+          dirY: this.telegraphDirY,
+          heavy: false,
+        };
+      }
+    }
+
     if (this.stateTimer <= 0) {
       this.state = 'chase';
     }
-    return null;
+    return brakeDust;
   }
 
   private updateSpitter(
@@ -318,6 +403,10 @@ export class Enemy {
       this.vx *= Math.exp(-10 * dt);
       this.vy *= Math.exp(-10 * dt);
       this.spitChargeRatio = clamp(1 - this.stateTimer / windup, 0, 1);
+      // Venom sac visibly inflates and throbs as pressure builds
+      const throb = Math.sin(this.spitChargeRatio * Math.PI * 5) * 0.1 * this.spitChargeRatio;
+      const targetInflate = Math.pow(this.spitChargeRatio, 0.75) + throb;
+      this.spitSacInflate += (targetInflate - this.spitSacInflate) * (1 - Math.exp(-18 * dt));
 
       if (this.stateTimer <= 0) {
         this.state = 'chase';
@@ -330,6 +419,12 @@ export class Enemy {
           playerX + playerVx * leadTime - this.x,
           playerY + playerVy * leadTime - this.y
         );
+
+        // Crisp physical backward recoil + sudden sac deflation at launch moment
+        this.kbX -= aimDir.x * 130;
+        this.kbY -= aimDir.y * 130;
+        this.spitRecoilTimer = 0.22;
+        this.spitSacInflate = -0.38;
 
         return {
           type: 'spit_fire',
@@ -345,6 +440,7 @@ export class Enemy {
     }
 
     this.spitChargeRatio = 0;
+    this.spitSacInflate += (0 - this.spitSacInflate) * (1 - Math.exp(-9 * dt));
 
     if (distance < retreat) {
       this.state = 'retreat';

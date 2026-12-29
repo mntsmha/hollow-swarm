@@ -30,6 +30,7 @@ type AudioAssetKey =
   | 'telegraph'
   | 'spit'
   | 'explosion'
+  | 'wave_start'
   | 'wave_clear'
   | 'relic_pick'
   | 'gameover'
@@ -52,6 +53,7 @@ const AUDIO_FILES: Record<AudioAssetKey, string> = {
   telegraph: './assets/audio/telegraph.ogg',
   spit: './assets/audio/spit.ogg',
   explosion: './assets/audio/explosion.ogg',
+  wave_start: './assets/audio/wave_start.ogg',
   wave_clear: './assets/audio/wave_clear.ogg',
   relic_pick: './assets/audio/relic_pick.ogg',
   gameover: './assets/audio/gameover.ogg',
@@ -59,28 +61,29 @@ const AUDIO_FILES: Record<AudioAssetKey, string> = {
 };
 
 const THROTTLE_SECONDS: Record<SoundCategory, number> = {
-  shot: 0.095,
-  hit: 0.075,
-  death: 0.085,
-  xp: 0.095, // Strictly capped so rapid XP bursts sound like a warm harp ripple, never spam
-  dash: 0.14,
-  spit: 0.13,
-  burrow: 0.28,
-  telegraph: 0.28,
-  explosion: 0.11,
-  hurt: 0.16,
-  ui: 0.06,
+  shot: 0.11,
+  hit: 0.095,
+  death: 0.11,
+  xp: 0.15, // Strong throttling so sweeping shard clusters stays a soft delicate trickle
+  dash: 0.16,
+  spit: 0.18,
+  burrow: 0.38,
+  telegraph: 0.42,
+  explosion: 0.15,
+  hurt: 0.22,
+  ui: 0.08,
 };
 
-const MAX_POLYPHONY = 12;
-const MASTER_VOLUME = 0.62;
-const AMBIENT_PLAYING_VOLUME = 0.26;
-const AMBIENT_DUCKED_VOLUME = 0.15;
+const MAX_POLYPHONY = 8;
+const MASTER_VOLUME = 0.68;
+const AMBIENT_PLAYING_VOLUME = 0.34;
+const AMBIENT_DUCKED_VOLUME = 0.18;
 
 /**
- * Sample-based subterranean audio engine backed by real studio-baked OGG assets
- * (convolution cave reverb, warm low-pass mastering, subtle pitch variation, and a
- * seamless continuous ambient cave wind/drone loop).
+ * Soft, warm subterranean audio engine (v0.4):
+ * - Zero distorted brass/horns, zero fatiguing repetitive sub-bass pounding.
+ * - Acoustic comfort bus: 85Hz sub-rumble high-pass + 4.6kHz warmth low-pass + soft limiter.
+ * - Strong per-category throttling and delicate polyphony capping for long play sessions.
  */
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -104,12 +107,15 @@ export class AudioEngine {
   private lastXpTime = 0;
 
   constructor() {
-    // Begin fetching OGG files immediately in background (no AudioContext needed yet)
     this.startRawPreload();
   }
 
   public get isMuted(): boolean {
     return this.muted;
+  }
+
+  public get loadedBufferCount(): number {
+    return this.buffers.size;
   }
 
   private startRawPreload(): void {
@@ -141,12 +147,23 @@ export class AudioEngine {
 
       this.ctx = new AudioCtx();
 
+      // Acoustic comfort chain: remove fatiguing sub-bass buildup and harsh digital highs
+      const rumbleGuard = this.ctx.createBiquadFilter();
+      rumbleGuard.type = 'highpass';
+      rumbleGuard.frequency.value = 85;
+      rumbleGuard.Q.value = 0.6;
+
+      const warmthFilter = this.ctx.createBiquadFilter();
+      warmthFilter.type = 'lowpass';
+      warmthFilter.frequency.value = 4600;
+      warmthFilter.Q.value = 0.55;
+
       const compressor = this.ctx.createDynamicsCompressor();
-      compressor.threshold.value = -16;
-      compressor.knee.value = 18;
-      compressor.ratio.value = 4.5;
-      compressor.attack.value = 0.006;
-      compressor.release.value = 0.18;
+      compressor.threshold.value = -14;
+      compressor.knee.value = 24;
+      compressor.ratio.value = 3.0;
+      compressor.attack.value = 0.01;
+      compressor.release.value = 0.22;
 
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : MASTER_VOLUME;
@@ -157,9 +174,11 @@ export class AudioEngine {
       this.ambientGain = this.ctx.createGain();
       this.ambientGain.gain.value = 0.0001;
 
-      this.sfxBus.connect(compressor);
-      this.ambientGain.connect(this.masterGain);
+      this.sfxBus.connect(rumbleGuard);
+      rumbleGuard.connect(warmthFilter);
+      warmthFilter.connect(compressor);
       compressor.connect(this.masterGain);
+      this.ambientGain.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
 
       this.decodeAllLoaded();
@@ -185,7 +204,6 @@ export class AudioEngine {
   private async decodeKey(key: AudioAssetKey, bytes: ArrayBuffer): Promise<void> {
     if (!this.ctx || this.buffers.has(key)) return;
     try {
-      // Slice a copy because decodeAudioData detaches the passed ArrayBuffer
       const decoded = await this.ctx.decodeAudioData(bytes.slice(0));
       this.buffers.set(key, decoded);
       if (key === 'ambient_cave') {
@@ -210,7 +228,7 @@ export class AudioEngine {
     this.ambientSource = src;
 
     const target = this.ambientDucked ? AMBIENT_DUCKED_VOLUME : AMBIENT_PLAYING_VOLUME;
-    this.ambientGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.75);
+    this.ambientGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.85);
   }
 
   public setAmbientDucked(ducked: boolean): void {
@@ -282,16 +300,16 @@ export class AudioEngine {
   public playShot(): void {
     this.slashToggle = !this.slashToggle;
     const key: AudioAssetKey = this.slashToggle ? 'slash_1' : 'slash_2';
-    this.playBuffer('shot', key, 0.34, 0.95, 1.06);
+    this.playBuffer('shot', key, 0.44, 0.95, 1.06);
   }
 
   public playHit(heavy = false): void {
     this.playBuffer(
       'hit',
       heavy ? 'hit_heavy' : 'hit_soft',
-      heavy ? 0.56 : 0.38,
-      0.92,
-      1.08
+      heavy ? 0.56 : 0.42,
+      0.93,
+      1.07
     );
   }
 
@@ -300,8 +318,8 @@ export class AudioEngine {
     this.playBuffer(
       'death',
       isBig ? 'enemy_death_big' : 'enemy_death',
-      isBig ? 0.72 : 0.44,
-      0.92,
+      isBig ? 0.64 : 0.46,
+      0.93,
       1.07,
       isBig
     );
@@ -314,7 +332,7 @@ export class AudioEngine {
   public playXpPickup(): void {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    if (now - this.lastXpTime < 0.65) {
+    if (now - this.lastXpTime < 0.7) {
       this.xpStep = (this.xpStep + 1) % 3;
     } else {
       this.xpStep = 0;
@@ -322,37 +340,41 @@ export class AudioEngine {
     this.lastXpTime = now;
 
     const keys: readonly AudioAssetKey[] = ['xp_chime_1', 'xp_chime_2', 'xp_chime_3'];
-    const subtleLift = 1.0 + this.xpStep * 0.03;
-    this.playBuffer('xp', keys[this.xpStep], 0.25, subtleLift * 0.98, subtleLift * 1.02);
+    const subtleLift = 1.0 + this.xpStep * 0.025;
+    // Whisper-soft faint chime with strict 150ms throttling
+    this.playBuffer('xp', keys[this.xpStep], 0.34, subtleLift * 0.98, subtleLift * 1.02);
   }
 
   public playBurrowOpen(): void {
-    this.playBuffer('burrow', 'burrow', 0.36, 0.9, 1.1);
+    this.playBuffer('burrow', 'burrow', 0.42, 0.92, 1.08);
   }
 
   public playChargerTelegraph(): void {
-    this.playBuffer('telegraph', 'telegraph', 0.6, 0.96, 1.04, true);
+    this.playBuffer('telegraph', 'telegraph', 0.54, 0.96, 1.04, true);
   }
 
   public playSpit(): void {
-    this.playBuffer('spit', 'spit', 0.36, 0.93, 1.08);
+    this.playBuffer('spit', 'spit', 0.42, 0.94, 1.06);
   }
 
   public playExplosion(): void {
-    this.playBuffer('explosion', 'explosion', 0.68, 0.94, 1.05, true);
+    this.playBuffer('explosion', 'explosion', 0.62, 0.95, 1.05, true);
   }
 
   public playPlayerHurt(): void {
-    this.playBuffer('hurt', 'player_hurt', 0.82, 0.96, 1.03, true);
+    this.playBuffer('hurt', 'player_hurt', 0.72, 0.97, 1.03, true);
   }
 
   public playLevelUp(): void {
-    // Gentle warm resonance without intrusive fanfare
-    this.playBuffer('ui', 'xp_chime_3', 0.36, 1.0, 1.0, true);
+    this.playBuffer('ui', 'xp_chime_3', 0.5, 1.0, 1.0, true);
+  }
+
+  public playWaveStart(): void {
+    this.playBuffer('ui', 'wave_start', 0.64, 1.0, 1.0, true);
   }
 
   public playWaveClear(): void {
-    this.playBuffer('ui', 'wave_clear', 0.62, 1.0, 1.0, true);
+    this.playBuffer('ui', 'wave_clear', 0.68, 1.0, 1.0, true);
   }
 
   public playUpgradeSelect(): void {
@@ -360,6 +382,6 @@ export class AudioEngine {
   }
 
   public playGameOver(): void {
-    this.playBuffer('ui', 'gameover', 0.66, 1.0, 1.0, true);
+    this.playBuffer('ui', 'gameover', 0.68, 1.0, 1.0, true);
   }
 }

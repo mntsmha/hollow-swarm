@@ -12,6 +12,9 @@ export type SpriteAssetKey =
   | 'enemySwarmerSheet'
   | 'enemyChargerSheet'
   | 'enemySpitterSheet'
+  | 'enemySwarmerBody'
+  | 'enemyChargerBody'
+  | 'enemySpitterBody'
   | 'slashArc'
   | 'xpShard'
   | 'emberFissure'
@@ -28,6 +31,9 @@ const SPRITE_MANIFEST: Record<SpriteAssetKey, string> = {
   enemySwarmerSheet: './assets/sprites/enemy_swarmer_sheet.png',
   enemyChargerSheet: './assets/sprites/enemy_charger_sheet.png',
   enemySpitterSheet: './assets/sprites/enemy_spitter_sheet.png',
+  enemySwarmerBody: './assets/sprites/enemy_swarmer_body.png',
+  enemyChargerBody: './assets/sprites/enemy_charger_body.png',
+  enemySpitterBody: './assets/sprites/enemy_spitter_body.png',
   slashArc: './assets/sprites/slash_arc.png',
   xpShard: './assets/sprites/xp_shard.png',
   emberFissure: './assets/sprites/ember_fissure.png',

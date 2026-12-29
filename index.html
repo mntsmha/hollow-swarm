@@ -30,7 +30,7 @@
       <!-- Sculpted Subterranean Arabic RTL HUD -->
       <header id="hud-overlay" class="hud hidden" dir="rtl" aria-label="حالة القتال">
         <div class="hud-top">
-          <!-- Start edge (Top Right in RTL): Sculpted Carapace Masks & Active Relics -->
+          <!-- Start edge (Top Right in RTL): Sculpted Carapace Masks + Uniform Single-Row Rank & Relics -->
           <div class="hud-masks-cluster">
             <div id="hud-masks" class="carapace-masks" aria-label="أقنعة الصحة العظمية"></div>
             <div class="hud-subrow">
@@ -39,7 +39,7 @@
             </div>
           </div>
 
-          <!-- Top Center: Carved Basalt Stone Wave Crest + Integrated Progress Vein -->
+          <!-- Top Center: Carved Basalt Wave Crest + Directly Integrated Thin Glowing XP Bar -->
           <div class="hud-center">
             <div class="wave-crest">
               <div class="wave-crest-row">
@@ -47,13 +47,15 @@
                 <span class="wave-sep" aria-hidden="true"></span>
                 <span id="hud-wave-timer" class="wave-timer" dir="ltr">0:30</span>
               </div>
-              <div class="wave-progress-track" aria-hidden="true">
-                <div id="hud-wave-progress" class="wave-progress-fill"></div>
+            </div>
+            <div class="hud-xp-vein" aria-label="تقدّم الخبرة">
+              <div class="xp-groove-track">
+                <div id="hud-xp-fill" class="xp-groove-fill"></div>
               </div>
             </div>
           </div>
 
-          <!-- End edge (Top Left in RTL): Kills Counter + Fullscreen + Sound + Pause -->
+          <!-- End edge (Top Left in RTL): Aligned Kills Counter + Unified Dark Stone Utility Group -->
           <div class="hud-controls-cluster">
             <div class="kills-crest" title="الحشرات المصطادة">
               <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
@@ -65,59 +67,65 @@
               <span id="hud-kills" dir="ltr">0</span>
             </div>
 
-            <button
-              id="btn-fullscreen"
-              class="stone-btn"
-              type="button"
-              aria-label="ملء الشاشة"
-              title="ملء الشاشة"
-            >
-              <svg id="icon-fs-enter" class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M4 9V4h5v2H6v3H4zm14-3h-3V4h5v5h-2V6zM6 18h3v2H4v-5h2v3zm12-3h2v5h-5v-2h3v-3z"
-                  fill="currentColor"
-                />
-              </svg>
-              <svg id="icon-fs-exit" class="icon-svg hidden" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M7 9H4V7h5v5H7V9zm10 0v3h-2V7h5v2h-3zM7 15v-2h2v5H4v-2h3v-1zm8 3v-5h5v2h-3v3h-2z"
-                  fill="currentColor"
-                />
-              </svg>
-            </button>
+            <div class="hud-tool-group" role="group" aria-label="أدوات التحكم">
+              <button
+                id="btn-fullscreen"
+                class="tool-btn"
+                type="button"
+                aria-label="ملء الشاشة"
+                title="ملء الشاشة"
+              >
+                <svg id="icon-fs-enter" class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M4 9V4h5v2H6v3H4zm14-3h-3V4h5v5h-2V6zM6 18h3v2H4v-5h2v3zm12-3h2v5h-5v-2h3v-3z"
+                    fill="currentColor"
+                  />
+                </svg>
+                <svg id="icon-fs-exit" class="icon-svg hidden" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M7 9H4V7h5v5H7V9zm10 0v3h-2V7h5v2h-3zM7 15v-2h2v5H4v-2h3v-1zm8 3v-5h5v2h-3v3h-2z"
+                    fill="currentColor"
+                  />
+                </svg>
+              </button>
 
-            <button
-              id="btn-mute"
-              class="stone-btn"
-              type="button"
-              aria-label="كتم أو تشغيل الصوت"
-              title="كتم أو تشغيل الصوت"
-            >
-              <svg id="icon-sound-on" class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4.03v8.06A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z"
-                  fill="currentColor"
-                />
-              </svg>
-              <svg id="icon-sound-off" class="icon-svg hidden" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M4 9v6h4l5 4V5L8 9H4zm12.5 3l3.2 3.2-1.4 1.4-3.2-3.2-3.2 3.2-1.4-1.4 3.2-3.2-3.2-3.2 1.4-1.4 3.2 3.2 3.2-3.2 1.4 1.4L16.5 12z"
-                  fill="currentColor"
-                />
-              </svg>
-            </button>
+              <span class="tool-divider" aria-hidden="true"></span>
 
-            <button
-              id="btn-pause"
-              class="stone-btn"
-              type="button"
-              aria-label="إيقاف مؤقت"
-              title="إيقاف مؤقت (Esc)"
-            >
-              <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M6.5 5h3.5v14H6.5V5zm7.5 0h3.5v14H14V5z" fill="currentColor" />
-              </svg>
-            </button>
+              <button
+                id="btn-mute"
+                class="tool-btn"
+                type="button"
+                aria-label="كتم أو تشغيل الصوت"
+                title="كتم أو تشغيل الصوت"
+              >
+                <svg id="icon-sound-on" class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4.03v8.06A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z"
+                    fill="currentColor"
+                  />
+                </svg>
+                <svg id="icon-sound-off" class="icon-svg hidden" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M4 9v6h4l5 4V5L8 9H4zm12.5 3l3.2 3.2-1.4 1.4-3.2-3.2-3.2 3.2-1.4-1.4 3.2-3.2-3.2-3.2 1.4-1.4 3.2 3.2 3.2-3.2 1.4 1.4L16.5 12z"
+                    fill="currentColor"
+                  />
+                </svg>
+              </button>
+
+              <span class="tool-divider" aria-hidden="true"></span>
+
+              <button
+                id="btn-pause"
+                class="tool-btn"
+                type="button"
+                aria-label="إيقاف مؤقت"
+                title="إيقاف مؤقت (Esc)"
+              >
+                <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6.5 5h3.5v14H6.5V5zm7.5 0h3.5v14H14V5z" fill="currentColor" />
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -145,13 +153,6 @@
               <span class="dash-label">اندفاع</span>
             </span>
           </button>
-        </div>
-
-        <!-- Sleek Recessed Bottom Essence Vein (XP) -->
-        <div class="xp-groove-wrap" aria-label="تقدّم الخبرة">
-          <div class="xp-groove-track">
-            <div id="hud-xp-fill" class="xp-groove-fill"></div>
-          </div>
         </div>
       </header>
 

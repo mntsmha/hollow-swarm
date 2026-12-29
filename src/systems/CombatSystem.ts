@@ -65,20 +65,30 @@ export class CombatSystem {
     ctx.particles.spawnHitSparks(enemy.x, enemy.y, knockDirX, knockDirY, enemy.def.accentColor);
 
     if (killed) {
-      this.handleEnemyDeath(enemy, ctx, explosionDepth);
+      this.handleEnemyDeath(enemy, knockDirX, knockDirY, ctx, explosionDepth);
     } else {
       ctx.audio.playHit(enemy.archetype === 'charger');
     }
   }
 
-  private handleEnemyDeath(enemy: Enemy, ctx: CombatContext, explosionDepth: number): void {
+  private handleEnemyDeath(
+    enemy: Enemy,
+    hitDirX: number,
+    hitDirY: number,
+    ctx: CombatContext,
+    explosionDepth: number
+  ): void {
     ctx.onKill();
     ctx.particles.spawnEnemyDeathBurst(
       enemy.x,
       enemy.y,
       enemy.def.accentColor,
       enemy.def.ichorColor,
-      enemy.radius
+      enemy.radius,
+      hitDirX,
+      hitDirY,
+      enemy.archetype,
+      enemy.facingAngle
     );
     ctx.audio.playEnemyDeath(enemy.archetype);
 
@@ -151,16 +161,22 @@ export class CombatSystem {
       player.targetY = nearest.y;
       player.aimAngle = angleBetween(player.x, player.y, nearest.x, nearest.y);
 
-      if (player.fireCooldown <= 0) {
-        this.firePrimaryVolley(ctx);
+      if (player.fireCooldown <= 0 && player.meleePhase !== 'anticipation' && player.meleePhase !== 'swing') {
+        player.fireCooldown = 1 / player.fireRate;
+        player.startMeleeSwing(player.aimAngle);
       }
     } else {
       player.hasTarget = false;
       player.aimAngle = player.facingAngle;
     }
+
+    // Release bone needles & sweeping 150-degree tapered slash smear right when anticipation snaps into active swing!
+    if (player.consumeStrikeRelease()) {
+      this.releasePrimaryVolley(ctx);
+    }
   }
 
-  private firePrimaryVolley(ctx: CombatContext): void {
+  private releasePrimaryVolley(ctx: CombatContext): void {
     const { player, projectiles } = ctx;
     const weapon = WEAPONS.chitin_needle;
     const count = player.projectileCount;
@@ -168,25 +184,25 @@ export class CombatSystem {
     const speed = player.projectileSpeed;
     const damage = player.weaponDamage;
     const pierce = player.pierceCount;
+    const strikeAngle = player.hasTarget ? player.aimAngle : player.meleeAimAngle;
+    player.meleeAimAngle = strikeAngle;
 
-    player.fireCooldown = 1 / player.fireRate;
-    player.triggerWeaponSwing();
-
-    // Crisp sweeping slash flash synced with Hunter's curved scythe-needle strike
+    // Wide 150-degree tapered slash smear arc anchored around the Hunter's sweeping blade
     ctx.particles.spawnSlashArc(
-      player.x + Math.cos(player.aimAngle) * (player.radius + 14),
-      player.y + Math.sin(player.aimAngle) * (player.radius + 14),
-      player.aimAngle,
+      player.x,
+      player.y,
+      strikeAngle,
       pierce > 0 ? PALETTE.emberBright : PALETTE.boneHighlight,
-      player.weaponSwingDir
+      player.weaponSwingDir,
+      pierce > 0
     );
 
     const startOffset = -((count - 1) * spread) * 0.5;
     for (let i = 0; i < count; i++) {
-      const angle = player.aimAngle + startOffset + i * spread;
+      const angle = strikeAngle + startOffset + i * spread;
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
-      const spawnDist = player.radius + 10;
+      const spawnDist = player.radius + 12;
 
       projectiles.push(
         new Projectile({
@@ -206,7 +222,7 @@ export class CombatSystem {
     }
 
     ctx.audio.playShot();
-    ctx.camera.addTrauma(0.025, -Math.cos(player.aimAngle), -Math.sin(player.aimAngle));
+    ctx.camera.addTrauma(0.024, -Math.cos(strikeAngle), -Math.sin(strikeAngle));
   }
 
   private updateDashTrailsAndEmbers(dt: number, ctx: CombatContext): void {
@@ -220,7 +236,7 @@ export class CombatSystem {
         player.x,
         player.y,
         player.radius,
-        player.facingAngle,
+        player.bodyAngle,
         player.emberWakeStacks > 0 ? PALETTE.ember : PALETTE.bone,
         'player',
         0.24
@@ -239,8 +255,11 @@ export class CombatSystem {
         const dps =
           (EMBER_WAKE_CONFIG.baseDps + (emberStacks - 1) * EMBER_WAKE_CONFIG.dpsPerStack) *
           (1 + (player.level - 1) * 0.06);
+        const dashAngle = Math.atan2(player.dashDirY, player.dashDirX);
 
-        ctx.firePatches.push(new FirePatch(player.x, player.y, radius, duration, dps));
+        ctx.firePatches.push(
+          new FirePatch(player.x, player.y, radius, duration, dps, player.dashTrailId, dashAngle)
+        );
       }
     }
   }
@@ -255,7 +274,7 @@ export class CombatSystem {
         continue;
       }
 
-      if (Math.random() < dt * 7) {
+      if (Math.random() < dt * 9.5) {
         ctx.particles.spawnEmberPuff(patch.x, patch.y);
       }
 

@@ -1,4 +1,4 @@
-import { randRange } from '../core/types';
+import { EnemyArchetypeId, randRange } from '../core/types';
 import { GAME_FEEL_CONFIG, PALETTE } from '../data/config';
 
 export type ParticleShape = 'circle' | 'shard' | 'spark' | 'pebble' | 'ember_spark';
@@ -34,11 +34,29 @@ export interface SlashArc {
   x: number;
   y: number;
   angle: number;
-  radius: number;
+  arcSpan: number;
+  outerRadius: number;
+  innerRadius: number;
   color: string;
+  empowered: boolean;
   lifetime: number;
   maxLifetime: number;
-  flip: number;
+  sweepDuration: number;
+  dir: 1 | -1;
+}
+
+export interface EnemyDeathShatter {
+  archetype: EnemyArchetypeId;
+  x: number;
+  y: number;
+  facingAngle: number;
+  hitDirX: number;
+  hitDirY: number;
+  radius: number;
+  accentColor: string;
+  lifetime: number;
+  maxLifetime: number;
+  seed: number;
 }
 
 export interface Afterimage {
@@ -80,15 +98,17 @@ export class ParticleSystem {
   public readonly particles: Particle[] = [];
   public readonly shockwaves: Shockwave[] = [];
   public readonly slashArcs: SlashArc[] = [];
+  public readonly deathShatters: EnemyDeathShatter[] = [];
   public readonly afterimages: Afterimage[] = [];
   public readonly floatingTexts: FloatingText[] = [];
   public readonly decals: FloorDecal[] = [];
-  private slashFlip = 1;
+  private slashFlip: 1 | -1 = 1;
 
   public clear(): void {
     this.particles.length = 0;
     this.shockwaves.length = 0;
     this.slashArcs.length = 0;
+    this.deathShatters.length = 0;
     this.afterimages.length = 0;
     this.floatingTexts.length = 0;
     this.decals.length = 0;
@@ -131,6 +151,19 @@ export class ParticleSystem {
       }
     }
 
+    for (let i = this.deathShatters.length - 1; i >= 0; i--) {
+      const ds = this.deathShatters[i];
+      ds.lifetime -= dt;
+      if (ds.lifetime <= 0) {
+        this.deathShatters.splice(i, 1);
+        continue;
+      }
+      // Subtle impact knock-slide during the ~115ms shatter crunch
+      const slide = 68 * (ds.lifetime / ds.maxLifetime) * dt;
+      ds.x += ds.hitDirX * slide;
+      ds.y += ds.hitDirY * slide;
+    }
+
     for (let i = this.afterimages.length - 1; i >= 0; i--) {
       const a = this.afterimages[i];
       a.lifetime -= dt;
@@ -160,23 +193,32 @@ export class ParticleSystem {
     }
   }
 
+  /**
+   * Spawns a wide 150-degree tapered slash smear arc that tracks the active blade sweep
+   * and fades smoothly over 180ms with graduated transparency.
+   */
   public spawnSlashArc(
     x: number,
     y: number,
     angle: number,
     color: string,
-    flip?: number
+    dir?: 1 | -1,
+    empowered = false
   ): void {
-    this.slashFlip = flip ?? -this.slashFlip;
+    this.slashFlip = dir ?? (this.slashFlip === 1 ? -1 : 1);
     this.slashArcs.push({
       x,
       y,
       angle,
-      radius: 34,
+      arcSpan: (150 * Math.PI) / 180,
+      outerRadius: 58,
+      innerRadius: 28,
       color,
-      lifetime: 0.13,
-      maxLifetime: 0.13,
-      flip: this.slashFlip,
+      empowered,
+      lifetime: 0.18,
+      maxLifetime: 0.18,
+      sweepDuration: 0.095,
+      dir: this.slashFlip,
     });
   }
 
@@ -205,18 +247,53 @@ export class ParticleSystem {
     }
   }
 
+  /**
+   * Spawns ~115ms enemy squash/shatter death animation + directional flying chitin shards
+   * traveling primarily in the direction of the killing strike.
+   */
   public spawnEnemyDeathBurst(
     x: number,
     y: number,
     accentColor: string,
     ichorColor: string,
-    radius: number
+    radius: number,
+    hitDirX = 0,
+    hitDirY = 0,
+    archetype?: EnemyArchetypeId,
+    facingAngle = 0
   ): void {
-    const count = radius > 19 ? 20 : 12;
+    const hasHitDir = Math.hypot(hitDirX, hitDirY) > 0.05;
+    const hitAngle = hasHitDir ? Math.atan2(hitDirY, hitDirX) : Math.random() * Math.PI * 2;
+    const nx = Math.cos(hitAngle);
+    const ny = Math.sin(hitAngle);
+
+    if (archetype) {
+      this.deathShatters.push({
+        archetype,
+        x,
+        y,
+        facingAngle,
+        hitDirX: nx,
+        hitDirY: ny,
+        radius,
+        accentColor,
+        lifetime: 0.115,
+        maxLifetime: 0.115,
+        seed: Math.random() * Math.PI * 2,
+      });
+    }
+
+    const count = radius > 19 ? 22 : 14;
 
     for (let i = 0; i < count; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const speed = randRange(65, radius > 19 ? 340 : 235);
+      // 70% of shell shards spray decisively forward in the impact cone; 30% scatter radially
+      const directional = hasHitDir && i < count * 0.72;
+      const angle = directional
+        ? hitAngle + randRange(-0.78, 0.78)
+        : Math.random() * Math.PI * 2;
+      const speed = directional
+        ? randRange(125, radius > 19 ? 360 : 275)
+        : randRange(55, radius > 19 ? 240 : 175);
       const mod = i % 3;
       const life = randRange(0.24, 0.54);
 
@@ -225,20 +302,55 @@ export class ParticleSystem {
         y: y + randRange(-4, 4),
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        size: mod === 1 ? randRange(3.4, 6.4) : randRange(2.2, 4.8),
+        size: mod === 1 ? randRange(3.6, 6.6) : randRange(2.2, 4.6),
         color: mod === 0 ? PALETTE.ink : mod === 1 ? PALETTE.chitinPlate : accentColor,
         alpha: 1,
         lifetime: life,
         maxLifetime: life,
-        drag: mod === 1 ? 4.4 : 6.2,
+        drag: mod === 1 ? 4.2 : 6.0,
         rotation: Math.random() * Math.PI * 2,
-        spin: randRange(-11, 11),
+        spin: randRange(-12, 12),
         shape: mod === 1 ? 'shard' : mod === 0 ? 'circle' : 'spark',
       });
     }
 
-    this.spawnShockwave(x, y, radius * 2.3, accentColor, radius > 19 ? 3.5 : 2.2, 0.24);
-    this.spawnFloorDecal(x, y, radius * 1.25, ichorColor);
+    this.spawnShockwave(x, y, radius * 2.2, accentColor, radius > 19 ? 3.4 : 2.1, 0.22);
+    this.spawnFloorDecal(x, y, radius * 1.2, ichorColor);
+  }
+
+  /**
+   * Kicks up dry cave stone dust & grit (Charger windup pawing, braking skids, footfalls).
+   */
+  public spawnDustPuff(
+    x: number,
+    y: number,
+    dirX: number,
+    dirY: number,
+    heavy = false
+  ): void {
+    const baseAngle = Math.atan2(dirY, dirX);
+    const count = heavy ? 11 : 4;
+    for (let i = 0; i < count; i++) {
+      const spread = heavy ? randRange(-1.2, 1.2) : randRange(-0.9, 0.9);
+      const a = baseAngle + spread;
+      const sp = heavy ? randRange(45, 165) : randRange(24, 85);
+      const life = heavy ? randRange(0.28, 0.52) : randRange(0.2, 0.36);
+      this.pushParticle({
+        x: x + randRange(-6, 6),
+        y: y + randRange(-6, 6),
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 12,
+        size: heavy ? randRange(2.6, 5.2) : randRange(1.8, 3.4),
+        color: i % 3 === 0 ? '#5b4f4a' : '#3a3233',
+        alpha: heavy ? 0.78 : 0.62,
+        lifetime: life,
+        maxLifetime: life,
+        drag: 5.2,
+        rotation: Math.random() * Math.PI * 2,
+        spin: randRange(-6, 6),
+        shape: i % 2 === 0 ? 'pebble' : 'circle',
+      });
+    }
   }
 
   public spawnExplosion(x: number, y: number, radius: number, color: string): void {

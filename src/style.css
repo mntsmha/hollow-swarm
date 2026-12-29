@@ -68,11 +68,11 @@ body {
   pointer-events: none;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
   padding:
-    max(9px, env(safe-area-inset-top))
+    max(8px, env(safe-area-inset-top))
     max(14px, env(safe-area-inset-right))
-    max(7px, env(safe-area-inset-bottom))
+    max(8px, env(safe-area-inset-bottom))
     max(14px, env(safe-area-inset-left));
   z-index: 10;
 }
@@ -84,18 +84,18 @@ body {
   gap: 10px;
 }
 
-/* Top-Start (Right in RTL): Sculpted Carapace Health Masks */
+/* Top-Start (Right in RTL): Sculpted Carapace Health Masks + Single Tidy Row Below */
 .hud-masks-cluster {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 5px;
+  gap: 6px;
 }
 
 .carapace-masks {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px;
   padding: 2px 0;
   filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.85));
@@ -168,28 +168,33 @@ body {
   }
 }
 
+/* Uniform single horizontal row of rank & active relic counters directly beneath masks */
 .hud-subrow {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 6px;
-  flex-wrap: wrap;
 }
 
 .rank-sigil {
   display: inline-flex;
   align-items: center;
-  padding: 2px 10px;
-  background: radial-gradient(circle at 50% 0%, rgba(42, 34, 34, 0.92), rgba(14, 11, 13, 0.92));
+  justify-content: center;
+  height: 26px;
+  padding: 0 9px;
+  background: linear-gradient(180deg, rgba(34, 28, 30, 0.94), rgba(15, 12, 14, 0.96));
+  border: 1px solid rgba(206, 188, 152, 0.25);
+  border-radius: 5px;
   box-shadow:
-    inset 0 0 0 1px rgba(232, 222, 200, 0.16),
-    0 3px 10px rgba(0, 0, 0, 0.65);
-  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%);
+    inset 0 1px 0 rgba(255, 244, 224, 0.08),
+    0 3px 8px rgba(0, 0, 0, 0.68);
   font-family: var(--font-display);
   font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--ember-bright);
-  line-height: 1.3;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .rank-sigil.rank-gleam {
@@ -198,7 +203,7 @@ body {
 
 @keyframes rankGleam {
   0% {
-    transform: scale(1.18);
+    transform: scale(1.14);
     color: var(--bone-bright);
     filter: drop-shadow(0 0 8px rgba(245, 181, 93, 0.9));
   }
@@ -209,64 +214,67 @@ body {
 }
 
 .relic-strip {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  gap: 6px;
 }
 
 .hud-relic-pip {
   position: relative;
   width: 26px;
   height: 26px;
-  background: radial-gradient(circle, rgba(28, 22, 24, 0.94), rgba(10, 8, 9, 0.95));
-  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(34, 28, 30, 0.94), rgba(15, 12, 14, 0.96));
+  border: 1px solid rgba(206, 188, 152, 0.25);
+  border-radius: 5px;
   box-shadow:
-    inset 0 0 0 1px rgba(232, 222, 200, 0.2),
-    0 2px 6px rgba(0, 0, 0, 0.72);
+    inset 0 1px 0 rgba(255, 244, 224, 0.08),
+    0 3px 8px rgba(0, 0, 0, 0.68);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .hud-relic-pip .pip-icon-img {
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
   object-fit: contain;
   display: block;
 }
 
 .hud-relic-pip .pip-count {
   position: absolute;
-  left: -2px;
-  bottom: -2px;
-  background: #0a0809;
+  left: -4px;
+  bottom: -4px;
+  background: #0d0a0b;
   color: var(--ember-bright);
   font-size: 9px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   padding: 1.5px 3.5px;
-  border-radius: 6px;
-  box-shadow: 0 0 0 1px rgba(232, 222, 200, 0.24);
+  border-radius: 4px;
+  border: 1px solid rgba(206, 188, 152, 0.28);
 }
 
-/* Top Center: Carved Basalt Stone Wave Crest */
+/* Top Center: Exact-Proportion Carved Basalt Wave Crest + Directly Integrated Glowing XP Bar */
 .hud-center {
-  display: flex;
-  justify-content: center;
-}
-
-.wave-crest {
   display: flex;
   flex-direction: column;
   align-items: center;
+  gap: 2px;
+}
+
+.wave-crest {
+  width: 214px;
+  height: 69px;
+  padding: 0 38px;
+  display: flex;
+  align-items: center;
   justify-content: center;
-  gap: 3px;
-  min-width: 196px;
-  padding: 9px 30px 8px;
   background: var(--bg-wave-crest) center / 100% 100% no-repeat;
-  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.8));
+  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.82));
 }
 
 .wave-crest-row {
@@ -278,70 +286,85 @@ body {
 
 .wave-label {
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--ember-bright);
   white-space: nowrap;
-  line-height: 1.2;
+  line-height: 1;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
 }
 
 .wave-sep {
   width: 1px;
   height: 13px;
-  background: rgba(232, 222, 200, 0.28);
+  background: rgba(232, 222, 200, 0.3);
 }
 
 .wave-timer {
   font-family: var(--font-ui);
   font-size: 15.5px;
-  line-height: 1.1;
+  line-height: 1;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--bone-bright);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
 }
 
 .wave-timer.urgent {
   color: var(--crimson-bright);
 }
 
-.wave-progress-track {
-  width: 112px;
-  height: 3px;
-  background: rgba(7, 5, 6, 0.85);
-  border-radius: 2px;
+/* Sleek thin glowing XP vein tucked directly beneath top-center wave crest (zero bottom collision!) */
+.hud-xp-vein {
+  width: 146px;
+  margin-top: -4px;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.85));
+}
+
+.xp-groove-track {
+  width: 100%;
+  height: 4.5px;
+  background: rgba(8, 6, 7, 0.92);
+  border-radius: 99px;
+  border: 1px solid rgba(206, 188, 152, 0.24);
   overflow: hidden;
 }
 
-.wave-progress-fill {
+.xp-groove-fill {
   height: 100%;
   width: 0%;
-  background: linear-gradient(270deg, var(--ember-bright), var(--ember), #8c3c16);
-  transition: width 0.16s linear;
+  background: linear-gradient(270deg, #ffe7b0 0%, var(--ember-bright) 52%, var(--ember) 100%);
+  box-shadow: 0 0 8px rgba(245, 181, 93, 0.7);
+  transition: width 0.14s ease-out;
 }
 
-/* Top End (Left in RTL): Kills + Carved Utility Stones */
+/* Top End (Left in RTL): Aligned Kills Counter + Cohesive Carved Dark Stone Utility Group */
 .hud-controls-cluster {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  padding-top: 2px;
 }
 
 .kills-crest {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   height: 34px;
-  padding: 0 12px;
-  background: radial-gradient(circle at 50% 0%, rgba(34, 28, 30, 0.9), rgba(14, 11, 13, 0.92));
-  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px);
+  padding: 0 11px;
+  background: linear-gradient(180deg, rgba(35, 29, 31, 0.94), rgba(15, 12, 14, 0.96));
+  border: 1px solid rgba(206, 188, 152, 0.26);
+  border-radius: 7px;
   box-shadow:
-    inset 0 0 0 1px rgba(232, 222, 200, 0.18),
-    0 4px 10px rgba(0, 0, 0, 0.65);
+    inset 0 1px 0 rgba(255, 244, 224, 0.08),
+    0 4px 10px rgba(0, 0, 0, 0.7);
   font-size: 13.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--bone);
+  line-height: 1;
+  color: var(--bone-bright);
 }
 
 .kills-crest .icon-svg {
@@ -350,15 +373,60 @@ body {
   color: var(--bone-muted);
 }
 
+.hud-tool-group {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  background: linear-gradient(180deg, rgba(35, 29, 31, 0.94), rgba(15, 12, 14, 0.96));
+  border: 1px solid rgba(206, 188, 152, 0.26);
+  border-radius: 7px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 224, 0.08),
+    0 4px 10px rgba(0, 0, 0, 0.7);
+  overflow: hidden;
+}
+
+.tool-btn {
+  pointer-events: auto;
+  width: 34px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--bone);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.tool-btn:hover {
+  background: rgba(232, 222, 200, 0.08);
+  color: var(--bone-bright);
+}
+
+.tool-btn:active {
+  background: rgba(230, 138, 46, 0.18);
+}
+
+.tool-divider {
+  width: 1px;
+  height: 16px;
+  background: rgba(206, 188, 152, 0.18);
+  flex-shrink: 0;
+}
+
+/* Single dark stone button (used on start screen corner fullscreen toggle) */
 .stone-btn {
   pointer-events: auto;
   width: 34px;
   height: 34px;
-  border: none;
-  background: radial-gradient(circle at 45% 25%, rgba(42, 34, 37, 0.94), rgba(14, 11, 13, 0.95));
-  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px);
+  border: 1px solid rgba(206, 188, 152, 0.26);
+  border-radius: 7px;
+  background: linear-gradient(180deg, rgba(35, 29, 31, 0.94), rgba(15, 12, 14, 0.96));
   box-shadow:
-    inset 0 0 0 1px rgba(232, 222, 200, 0.24),
+    inset 0 1px 0 rgba(255, 244, 224, 0.08),
     0 4px 12px rgba(0, 0, 0, 0.7);
   color: var(--bone);
   display: inline-flex;
@@ -373,18 +441,18 @@ body {
 }
 
 .stone-btn:active {
-  transform: scale(0.9);
+  transform: scale(0.92);
 }
 
 .icon-svg {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
 }
 
 /* Engraved Wave Announcement Banner */
 .wave-banner {
   position: fixed;
-  top: 66px;
+  top: 86px;
   left: 50%;
   transform: translateX(-50%) translateY(-6px);
   display: inline-flex;
@@ -514,29 +582,6 @@ body {
   font-size: 11px;
   font-weight: 700;
   line-height: 1.1;
-}
-
-/* Sleek Recessed Bottom Essence Vein (XP) */
-.xp-groove-wrap {
-  width: min(440px, 52vw);
-  margin: 0 auto;
-}
-
-.xp-groove-track {
-  width: 100%;
-  height: 4px;
-  background: rgba(7, 5, 6, 0.85);
-  border-radius: 3px;
-  box-shadow: 0 0 0 1px rgba(232, 222, 200, 0.12);
-  overflow: hidden;
-}
-
-.xp-groove-fill {
-  height: 100%;
-  width: 0%;
-  background: linear-gradient(270deg, #ffe2a4 0%, var(--ember-bright) 55%, var(--ember) 100%);
-  box-shadow: 0 0 8px rgba(245, 181, 93, 0.55);
-  transition: width 0.12s ease-out;
 }
 
 /* ==================== LIVING SUBTERRANEAN START SCREEN ==================== */
@@ -728,9 +773,9 @@ kbd {
 }
 
 /* ==================== CARVED BASALT MONOLITH TABLETS (UPGRADE DRAFT) ==================== */
-/* Zero CSS 1px boxes: uses real hand-inked weathered stone tablet_frame.png & PNG relic icons */
+/* Strictly zero CSS overlay badges or footer strips: content sits cleanly inside recessed stone cavity */
 .relic-sanctum {
-  width: min(860px, 95vw);
+  width: min(820px, 95vw);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -751,12 +796,13 @@ kbd {
 }
 
 .relic-tablets {
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  gap: 18px;
 }
 
+/* Preserves natural 3:4 proportion of tablet_frame.png (384x512) with zero distortion */
 .relic-tablet {
   position: relative;
   border: none;
@@ -764,27 +810,32 @@ kbd {
   color: var(--bone);
   font-family: var(--font-ui);
   cursor: pointer;
-  padding: 36px 40px 34px;
-  min-height: 326px;
+  width: 244px;
+  height: 325px;
+  /* Generous uniform inset strictly inside the carved inner stone recess (16% Y, 19% X) */
+  padding: 52px 46px 48px;
   display: flex;
   flex-direction: column;
-  filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.84));
+  filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.86));
   transition: transform 0.14s ease, filter 0.16s ease;
 }
 
 .tablet-inner {
+  position: relative;
   flex: 1;
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
+  gap: 12px;
   text-align: center;
 }
 
 .relic-tablet:hover {
   transform: translateY(-4px);
-  filter: brightness(1.12) drop-shadow(0 18px 28px rgba(0, 0, 0, 0.9))
-    drop-shadow(0 0 14px rgba(245, 181, 93, 0.28));
+  filter: brightness(1.1) drop-shadow(0 18px 28px rgba(0, 0, 0, 0.92))
+    drop-shadow(0 0 14px color-mix(in srgb, var(--relic-accent, var(--ember)) 38%, transparent));
 }
 
 .relic-tablet:active {
@@ -793,104 +844,76 @@ kbd {
 
 .relic-tablet.chosen {
   transform: scale(1.03);
-  filter: brightness(1.26) drop-shadow(0 0 22px rgba(245, 181, 93, 0.55));
-}
-
-.tablet-head {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
-  font-size: 10.5px;
-}
-
-.tablet-epithet {
-  color: var(--bone-muted);
-  font-weight: 600;
-}
-
-.tablet-rank {
-  font-family: var(--font-display);
-  font-weight: 700;
-  color: var(--relic-accent, var(--ember-bright));
-}
-
-.tablet-emblem {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 42%, rgba(230, 152, 74, 0.16), rgba(9, 7, 8, 0.72) 72%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 8px;
+  filter: brightness(1.24)
+    drop-shadow(0 0 22px color-mix(in srgb, var(--relic-accent, var(--ember)) 60%, transparent));
 }
 
 .tablet-icon-img {
-  width: 56px;
-  height: 56px;
+  width: 68px;
+  height: 68px;
   object-fit: contain;
   display: block;
-  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.85));
+  flex-shrink: 0;
+  /* Soft rarity-colored aura directly on the carved icon itself — zero CSS circle/box! */
+  filter:
+    drop-shadow(0 0 14px var(--relic-accent, var(--ember-bright)))
+    drop-shadow(0 4px 10px rgba(0, 0, 0, 0.9));
 }
 
 .tablet-name {
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
   line-height: 1.25;
   color: var(--bone-bright);
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.94);
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
 }
 
-.tablet-rule {
-  width: 56px;
-  height: 1.5px;
-  margin: 7px 0 8px;
-  background: linear-gradient(90deg, transparent, var(--relic-accent, var(--ember)), transparent);
-  opacity: 0.72;
+.tablet-stack {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--relic-accent, var(--ember-bright));
 }
 
 .tablet-desc {
   font-size: 12.5px;
-  line-height: 1.52;
-  color: #ccc2b2;
-  flex: 1;
-  margin-bottom: 10px;
-  padding: 0 4px;
+  line-height: 1.55;
+  color: #d8cebe;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 100%;
 }
 
-.tablet-foot {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-top: 7px;
-  border-top: 1px solid rgba(232, 222, 200, 0.12);
-}
-
-.tablet-effect {
-  font-family: var(--font-ui);
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--relic-accent, var(--ember-bright));
-}
-
+/* Strictly hidden by default & on touch screens; shown only when desktop keyboard input is active */
 .tablet-key {
-  width: 21px;
-  height: 21px;
-  border-radius: 4px;
-  background: rgba(8, 6, 7, 0.8);
-  box-shadow: inset 0 0 0 1px rgba(232, 222, 200, 0.22);
-  font-size: 11px;
+  display: none;
+  position: absolute;
+  bottom: -2px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--bone-muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  color: rgba(232, 222, 200, 0.45);
+  letter-spacing: 0.04em;
+}
+
+body.input-keyboard .tablet-key {
+  display: inline-block;
+}
+
+@media (pointer: coarse) {
+  body.input-keyboard .tablet-key {
+    display: none !important;
+  }
 }
 
 /* ==================== CARVED ALTAR SLABS (PAUSE & GAME OVER) ==================== */
@@ -1027,13 +1050,15 @@ kbd {
   }
 
   .relic-tablets {
-    grid-template-columns: 1fr;
+    flex-direction: column;
+    align-items: center;
     gap: 10px;
   }
 
   .relic-tablet {
-    min-height: 170px;
-    padding: 18px 22px;
+    width: min(260px, 82vw);
+    height: 196px;
+    padding: 30px 38px 28px;
   }
 
   .epitaph-stats {
@@ -1047,8 +1072,12 @@ kbd {
     padding:
       max(6px, env(safe-area-inset-top))
       max(12px, env(safe-area-inset-right))
-      max(5px, env(safe-area-inset-bottom))
+      max(6px, env(safe-area-inset-bottom))
       max(12px, env(safe-area-inset-left));
+  }
+
+  .hud-masks-cluster {
+    gap: 5px;
   }
 
   .carapace-mask {
@@ -1056,14 +1085,23 @@ kbd {
     height: 28px;
   }
 
+  .hud-subrow {
+    gap: 5px;
+  }
+
   .rank-sigil {
+    height: 23px;
     font-size: 10px;
-    padding: 1px 8px;
+    padding: 0 8px;
+  }
+
+  .relic-strip {
+    gap: 5px;
   }
 
   .hud-relic-pip {
-    width: 22px;
-    height: 22px;
+    width: 23px;
+    height: 23px;
   }
 
   .hud-relic-pip .pip-icon-img {
@@ -1072,31 +1110,51 @@ kbd {
   }
 
   .wave-crest {
-    min-width: 172px;
-    padding: 6px 24px 6px;
-    gap: 2px;
+    width: 178px;
+    height: 58px;
+    padding: 0 32px;
   }
 
   .wave-label {
-    font-size: 11.5px;
+    font-size: 12px;
   }
 
   .wave-timer {
     font-size: 14px;
   }
 
-  .wave-progress-track {
-    width: 96px;
-    height: 2.5px;
+  .hud-xp-vein {
+    width: 118px;
+    margin-top: -3px;
+  }
+
+  .xp-groove-track {
+    height: 4px;
+  }
+
+  .hud-controls-cluster {
+    gap: 6px;
+    padding-top: 1px;
   }
 
   .kills-crest,
+  .hud-tool-group,
   .stone-btn {
     height: 30px;
   }
 
+  .kills-crest {
+    padding: 0 9px;
+    font-size: 12.5px;
+  }
+
+  .tool-btn,
   .stone-btn {
     width: 30px;
+  }
+
+  .tool-divider {
+    height: 14px;
   }
 
   .icon-svg {
@@ -1105,7 +1163,7 @@ kbd {
   }
 
   .wave-banner {
-    top: 52px;
+    top: 72px;
     padding: 4px 18px;
   }
 
@@ -1169,10 +1227,10 @@ kbd {
     font-size: 11px;
   }
 
-  /* Carved Stone Monolith Tablets tightly balanced inside recessed stone frame for 915x412 */
+  /* Carved Stone Monolith Tablets (3:4 exact aspect) cleanly framed inside inner cavity at 915x412 */
   .relic-sanctum {
-    gap: 6px;
-    width: min(834px, 96vw);
+    gap: 8px;
+    width: min(740px, 95vw);
   }
 
   .sanctum-title {
@@ -1180,55 +1238,35 @@ kbd {
   }
 
   .relic-tablets {
-    gap: 10px;
+    gap: 16px;
   }
 
   .relic-tablet {
-    min-height: 274px;
-    padding: 32px 38px 30px;
+    width: 218px;
+    height: 290px;
+    padding: 46px 42px 42px;
   }
 
-  .tablet-head {
-    margin-bottom: 4px;
-    font-size: 9.5px;
-  }
-
-  .tablet-emblem {
-    width: 46px;
-    height: 46px;
-    margin-bottom: 4px;
+  .tablet-inner {
+    gap: 9px;
   }
 
   .tablet-icon-img {
-    width: 40px;
-    height: 40px;
+    width: 56px;
+    height: 56px;
   }
 
   .tablet-name {
-    font-size: 14px;
+    font-size: 15.5px;
   }
 
-  .tablet-rule {
-    margin: 4px 0 5px;
+  .tablet-stack {
+    font-size: 11.5px;
   }
 
   .tablet-desc {
-    font-size: 11px;
-    line-height: 1.45;
-    margin-bottom: 6px;
-  }
-
-  .tablet-foot {
-    padding-top: 5px;
-    justify-content: center;
-  }
-
-  .tablet-effect {
-    font-size: 10.5px;
-  }
-
-  .tablet-key {
-    display: none;
+    font-size: 11.5px;
+    line-height: 1.5;
   }
 
   .carved-slab {

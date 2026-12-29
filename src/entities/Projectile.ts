@@ -75,8 +75,24 @@ export class Projectile {
   }
 }
 
+export interface EmberCrackBranch {
+  pts: { x: number; y: number }[];
+  width: number;
+  phase: number;
+}
+
+export interface EmberCoalChunk {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  rot: number;
+  phase: number;
+}
+
 /**
- * Lingering cinder patch created by the Ember Wake (Fire Dash) upgrade.
+ * Lingering organic charred-earth & molten-crevice node created by the Ember Wake (Fire Dash) upgrade.
+ * Grouped by trailId in RenderSystem to render a continuous jagged fissure scar instead of repeating circles.
  */
 export class FirePatch {
   public readonly x: number;
@@ -87,9 +103,22 @@ export class FirePatch {
   public readonly dps: number;
   public tickTimer: number;
   public readonly seed: number;
+  public readonly trailId: number;
+  public readonly angle: number;
+  public readonly charContour: { x: number; y: number }[];
+  public readonly cracks: EmberCrackBranch[];
+  public readonly coals: EmberCoalChunk[];
   public alive = true;
 
-  constructor(x: number, y: number, radius: number, duration: number, dps: number) {
+  constructor(
+    x: number,
+    y: number,
+    radius: number,
+    duration: number,
+    dps: number,
+    trailId = 0,
+    angle = 0
+  ) {
     this.x = x;
     this.y = y;
     this.radius = radius;
@@ -98,6 +127,70 @@ export class FirePatch {
     this.dps = dps;
     this.tickTimer = 0.04;
     this.seed = Math.random() * Math.PI * 2;
+    this.trailId = trailId;
+    this.angle = angle;
+
+    // Pre-generate irregular jagged charred stone outline (non-circular organic patch)
+    this.charContour = [];
+    const sides = 11;
+    for (let i = 0; i < sides; i++) {
+      const a = (i / sides) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
+      // Elongate slightly along dash axis with irregular rock edges
+      const stretch = 0.66 + Math.random() * 0.48;
+      const lx = Math.cos(a) * radius * 1.12 * stretch;
+      const ly = Math.sin(a) * radius * 0.78 * stretch;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      this.charContour.push({
+        x: lx * cos - ly * sin,
+        y: lx * sin + ly * cos,
+      });
+    }
+
+    // Pre-generate 2-3 organic lateral basalt cracks branching naturally off the dash fissure spine
+    this.cracks = [];
+    const crackCount = 2 + (Math.random() > 0.55 ? 1 : 0);
+    for (let c = 0; c < crackCount; c++) {
+      const side = c % 2 === 0 ? 1 : -1;
+      const baseA = angle + side * (0.68 + Math.random() * 0.92);
+      const segs = 3;
+      const totalLen = radius * (0.48 + Math.random() * 0.44);
+      const pts: { x: number; y: number }[] = [
+        { x: (Math.random() - 0.5) * 5, y: (Math.random() - 0.5) * 5 },
+      ];
+      let cx = pts[0].x;
+      let cy = pts[0].y;
+      let curA = baseA;
+      for (let s = 1; s <= segs; s++) {
+        curA += (Math.random() - 0.5) * 0.78;
+        const step = totalLen / segs;
+        cx += Math.cos(curA) * step;
+        cy += Math.sin(curA) * step;
+        pts.push({ x: cx, y: cy });
+      }
+      this.cracks.push({
+        pts,
+        width: 1.0 + Math.random() * 0.9,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+
+    // Pre-generate 5-7 scattered irregular glowing ember coal fragments & tiny hot flecks
+    this.coals = [];
+    const coalCount = 5 + Math.floor(Math.random() * 3);
+    for (let k = 0; k < coalCount; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = (0.18 + Math.random() * 0.68) * radius;
+      const tiny = k >= 3;
+      this.coals.push({
+        x: Math.cos(a) * d,
+        y: Math.sin(a) * d * 0.78,
+        rx: tiny ? 1.2 + Math.random() * 1.4 : 2.2 + Math.random() * 2.8,
+        ry: tiny ? 0.9 + Math.random() * 1.0 : 1.4 + Math.random() * 1.8,
+        rot: Math.random() * Math.PI,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
   }
 
   public update(dt: number): boolean {

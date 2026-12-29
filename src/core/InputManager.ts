@@ -135,6 +135,9 @@ export class InputManager {
 
   private readonly handleKeyDown = (e: KeyboardEvent): void => {
     this.callbacks.onUserGesture();
+    if (!window.matchMedia('(pointer: coarse)').matches) {
+      document.body.classList.add('input-keyboard');
+    }
 
     if (
       e.code === 'ArrowUp' ||
@@ -192,6 +195,9 @@ export class InputManager {
 
   private readonly handlePointerDown = (e: PointerEvent): void => {
     this.callbacks.onUserGesture();
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      document.body.classList.remove('input-keyboard');
+    }
     if (!this.enabledForGameplay) return;
 
     const rect = this.canvas.getBoundingClientRect();

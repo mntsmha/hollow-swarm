@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import './style.css';
 import { Game } from './core/Game';
 
@@ -7,4 +8,7 @@ if (!canvas) {
 }
 
 // Instantiate the game engine
-new Game(canvas);
+const game = new Game(canvas);
+if (import.meta.env.DEV) {
+  (window as unknown as { __hollowSwarmGame?: Game }).__hollowSwarmGame = game;
+}

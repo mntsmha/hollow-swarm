@@ -34,7 +34,6 @@ export class UIManager {
   private readonly upgradeStripEl: HTMLElement;
   private readonly waveLabelEl: HTMLElement;
   private readonly waveTimerEl: HTMLElement;
-  private readonly waveProgressEl: HTMLElement;
   private readonly killsEl: HTMLElement;
   private readonly xpFillEl: HTMLElement;
   private readonly dashBtnEl: HTMLButtonElement;
@@ -84,7 +83,6 @@ export class UIManager {
     this.upgradeStripEl = this.mustGet('hud-upgrade-strip');
     this.waveLabelEl = this.mustGet('hud-wave-label');
     this.waveTimerEl = this.mustGet('hud-wave-timer');
-    this.waveProgressEl = this.mustGet('hud-wave-progress');
     this.killsEl = this.mustGet('hud-kills');
     this.xpFillEl = this.mustGet('hud-xp-fill');
     this.dashBtnEl = this.mustGet('btn-dash') as HTMLButtonElement;
@@ -321,12 +319,6 @@ export class UIManager {
       this.lastTimerText = timerText;
     }
 
-    const waveProg =
-      snapshot.waveDuration > 0
-        ? Math.max(0, Math.min(1, 1 - snapshot.waveTimeRemaining / snapshot.waveDuration))
-        : 0;
-    this.waveProgressEl.style.width = `${(waveProg * 100).toFixed(1)}%`;
-
     if (snapshot.kills !== this.lastKills) {
       this.killsEl.textContent = `${snapshot.kills}`;
       this.lastKills = snapshot.kills;
@@ -414,7 +406,9 @@ export class UIManager {
   }
 
   /**
-   * Renders 3 Carved Basalt Monolith Relic Tablets using real hand-inked PNG frames & icons.
+   * Renders 3 Clean Carved Basalt Monolith Relic Tablets:
+   * Zero CSS overlay badges, zero footer strips, keyboard hint strictly hidden on touch.
+   * Purely: rarity-glowing icon -> crisp bold title -> concise 2-line description inside cavity.
    */
   public showUpgradeDraft(
     clearedWave: number,
@@ -436,27 +430,15 @@ export class UIManager {
       tablet.setAttribute('role', 'listitem');
       tablet.style.setProperty('--relic-accent', upgrade.accentColor);
 
-      const rankMarkup =
-        currentStack === 0
-          ? STRINGS.upgrade.newRelic
-          : STRINGS.upgrade.nextRank(nextStack);
+      const stackInline =
+        currentStack > 0 ? `<span class="tablet-stack" dir="ltr">×${nextStack}</span>` : '';
 
       tablet.innerHTML = `
         <div class="tablet-inner">
-          <div class="tablet-head">
-            <span class="tablet-epithet">${upgrade.epithet}</span>
-            <span class="tablet-rank">${rankMarkup}</span>
-          </div>
-          <div class="tablet-emblem" aria-hidden="true">
-            <img class="tablet-icon-img" src="${upgrade.iconPath}" alt="" draggable="false" />
-          </div>
-          <h3 class="tablet-name">${upgrade.name}</h3>
-          <span class="tablet-rule" aria-hidden="true"></span>
+          <img class="tablet-icon-img" src="${upgrade.iconPath}" alt="" draggable="false" />
+          <h3 class="tablet-name">${upgrade.name}${stackInline}</h3>
           <p class="tablet-desc">${upgrade.description(nextStack)}</p>
-          <div class="tablet-foot">
-            <span class="tablet-effect">${upgrade.shortEffect}</span>
-            <span class="tablet-key" dir="ltr" aria-hidden="true">${index + 1}</span>
-          </div>
+          <span class="tablet-key" dir="ltr" aria-hidden="true">${index + 1}</span>
         </div>
       `;
 

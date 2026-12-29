@@ -123,16 +123,17 @@ export class RenderSystem {
     // Dash / Charge subtle afterimages
     this.drawAfterimages(ctx, world.particles);
 
-    // Multi-frame animated insect sprites
+    // Procedural-legged insects & ~115ms directional death shatter animations
     this.drawEnemies(ctx, camera, world.enemies, world.time);
+    this.drawEnemyDeathShatters(ctx, camera, world.particles);
 
-    // Top-down armored Hunter (billowing tattered cloak + horned mask + held curved scythe-needle)
+    // Top-down armored Hunter (animated legs + Verlet cloak ribbon + anchored 3-phase scythe)
     this.drawPlayer(ctx, world.player, world.time);
     if (world.player.orbitalCount > 0) {
       this.drawOrbitalWisps(ctx, world.player, world.time);
     }
 
-    // Hand-inked crescent weapon slash smears & projectiles
+    // Tapered 180ms crescent blade slash smears & projectiles
     this.drawSlashArcs(ctx, world.particles);
     this.drawProjectiles(ctx, camera, world.projectiles, world.time);
 
@@ -541,7 +542,8 @@ export class RenderSystem {
   }
 
   /**
-   * Dash Ember Wake: cracked glowing molten basalt fissures on the floor (ZERO blurry orange rectangles).
+   * Dash Ember Wake: continuous organic charred-earth scar with jagged branching ember fissures
+   * and scattered glowing coals (zero repetitive orange circles in a straight line!).
    */
   private drawFirePatches(
     ctx: CanvasRenderingContext2D,
@@ -549,51 +551,197 @@ export class RenderSystem {
     firePatches: FirePatch[],
     time: number
   ): void {
-    const fissureImg = this.assets.get('emberFissure');
+    if (firePatches.length === 0) return;
+
+    // Group active patches by dash trailId so consecutive dash points weld into one continuous ground scar
+    const trails = new Map<number, FirePatch[]>();
     for (let i = 0; i < firePatches.length; i++) {
       const fp = firePatches[i];
-      if (!camera.isPointVisible(fp.x, fp.y, fp.radius + 24)) continue;
+      if (!camera.isPointVisible(fp.x, fp.y, fp.radius + 54)) continue;
+      let list = trails.get(fp.trailId);
+      if (!list) {
+        list = [];
+        trails.set(fp.trailId, list);
+      }
+      list.push(fp);
+    }
 
-      const lifeRatio = clamp(fp.lifetime / fp.maxLifetime, 0, 1);
-      const fade = Math.min(1, lifeRatio * 2.8);
-      const pulse = 0.94 + Math.sin(time * 14 + fp.seed) * 0.06;
-      const size = fp.radius * 2.35 * pulse;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
 
-      ctx.save();
-      ctx.translate(fp.x, fp.y);
-      ctx.rotate(fp.seed);
+    for (const nodes of trails.values()) {
+      if (nodes.length === 0) continue;
 
-      if (fissureImg) {
-        // Cracked dark basalt floor fissure with glowing molten lava crevices
-        ctx.globalAlpha = 0.92 * fade;
-        ctx.drawImage(fissureImg, -size * 0.5, -size * 0.5, size, size);
-
-        // Subtle warm heat-shimmer core glow inside the cracks only
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = (0.24 + Math.sin(time * 18 + fp.seed) * 0.08) * fade;
-        const coreGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, fp.radius * 0.72);
-        coreGrad.addColorStop(0, 'rgba(255, 198, 96, 0.9)');
-        coreGrad.addColorStop(0.6, 'rgba(230, 108, 28, 0.35)');
-        coreGrad.addColorStop(1, 'rgba(230, 108, 28, 0)');
-        ctx.fillStyle = coreGrad;
-        ctx.beginPath();
-        ctx.arc(0, 0, fp.radius * 0.72, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        // Fallback jagged glowing crack lines (never a blurry rectangle)
-        ctx.strokeStyle = `rgba(245, 181, 93, ${0.85 * fade})`;
-        ctx.lineWidth = 2.2;
-        for (let k = 0; k < 5; k++) {
-          const a = fp.seed + (k / 5) * Math.PI * 2;
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(Math.cos(a) * fp.radius * 0.8, Math.sin(a) * fp.radius * 0.8);
-          ctx.stroke();
+      // 1. Continuous jagged blackened charcoal ground scar bed connecting the entire dash wake
+      if (nodes.length >= 2) {
+        let maxFade = 0;
+        let avgR = 0;
+        for (let i = 0; i < nodes.length; i++) {
+          const lr = clamp(nodes[i].lifetime / nodes[i].maxLifetime, 0, 1);
+          maxFade = Math.max(maxFade, Math.min(1, lr * 2.6));
+          avgR += nodes[i].radius;
         }
+        avgR /= nodes.length;
+
+        ctx.save();
+        ctx.globalAlpha = 0.66 * maxFade;
+        ctx.strokeStyle = '#090605';
+        ctx.lineWidth = avgR * 1.18;
+        ctx.beginPath();
+        ctx.moveTo(nodes[0].x, nodes[0].y);
+        for (let i = 1; i < nodes.length; i++) {
+          const prev = nodes[i - 1];
+          const curr = nodes[i];
+          const mx = (prev.x + curr.x) * 0.5 + Math.cos(curr.seed) * 6;
+          const my = (prev.y + curr.y) * 0.5 + Math.sin(curr.seed) * 6;
+          ctx.quadraticCurveTo(mx, my, curr.x, curr.y);
+        }
+        ctx.stroke();
+        ctx.restore();
       }
 
-      ctx.restore();
+      // 2. Irregular jagged scorched basalt patches around each node (non-circular polygons)
+      for (let i = 0; i < nodes.length; i++) {
+        const fp = nodes[i];
+        const lifeRatio = clamp(fp.lifetime / fp.maxLifetime, 0, 1);
+        const fade = Math.min(1, lifeRatio * 2.5);
+
+        ctx.save();
+        ctx.translate(fp.x, fp.y);
+        ctx.globalAlpha = 0.72 * fade;
+        ctx.fillStyle = '#0c0807';
+        ctx.beginPath();
+        for (let p = 0; p < fp.charContour.length; p++) {
+          const pt = fp.charContour[p];
+          if (p === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // Subtle heat-scorched soot rim
+        ctx.strokeStyle = 'rgba(46, 22, 12, 0.58)';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 3. Continuous jagged molten magma fracture spine connecting consecutive dash points
+      if (nodes.length >= 2) {
+        const drawSpinePath = () => {
+          ctx.beginPath();
+          ctx.moveTo(nodes[0].x, nodes[0].y);
+          for (let i = 1; i < nodes.length; i++) {
+            const a = nodes[i - 1];
+            const b = nodes[i];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const perpX = -dy * 0.22;
+            const perpY = dx * 0.22;
+            const j1 = Math.sin(a.seed * 3.1) * 0.65;
+            const j2 = Math.cos(b.seed * 2.7) * 0.65;
+            ctx.lineTo(a.x + dx * 0.34 + perpX * j1, a.y + dy * 0.34 + perpY * j1);
+            ctx.lineTo(a.x + dx * 0.68 + perpX * j2, a.y + dy * 0.68 + perpY * j2);
+            ctx.lineTo(b.x, b.y);
+          }
+        };
+
+        let avgLife = 0;
+        for (let i = 0; i < nodes.length; i++) {
+          avgLife += clamp(nodes[i].lifetime / nodes[i].maxLifetime, 0, 1);
+        }
+        avgLife /= nodes.length;
+        const fade = Math.min(1, avgLife * 2.6);
+        const flicker = 0.85 + Math.sin(time * 13 + nodes[0].seed) * 0.15;
+
+        ctx.save();
+        drawSpinePath();
+        ctx.strokeStyle = `rgba(176, 52, 12, ${0.3 * fade * flicker})`;
+        ctx.lineWidth = 7.4;
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(236, 118, 28, ${0.84 * fade * flicker})`;
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        if (avgLife > 0.24) {
+          ctx.strokeStyle = `rgba(255, 224, 148, ${0.86 * clamp((avgLife - 0.18) * 1.4, 0, 1) * flicker})`;
+          ctx.lineWidth = 1.0;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 4. Organic branching lava cracks & glowing angular ember coals at each patch
+      for (let i = 0; i < nodes.length; i++) {
+        const fp = nodes[i];
+        const lifeRatio = clamp(fp.lifetime / fp.maxLifetime, 0, 1);
+        const fade = Math.min(1, lifeRatio * 2.6);
+        const heat = clamp(lifeRatio * 1.25, 0, 1);
+
+        ctx.save();
+        ctx.translate(fp.x, fp.y);
+
+        for (let c = 0; c < fp.cracks.length; c++) {
+          const crack = fp.cracks[c];
+          const pulse = 0.78 + Math.sin(time * 11 + crack.phase) * 0.22;
+          const pts = crack.pts;
+          if (pts.length < 2) continue;
+
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let k = 1; k < pts.length; k++) {
+            ctx.lineTo(pts[k].x, pts[k].y);
+          }
+
+          // Outer subtle scorched heat bleed
+          ctx.strokeStyle = `rgba(176, 50, 12, ${0.24 * fade * pulse})`;
+          ctx.lineWidth = crack.width * 3.1;
+          ctx.stroke();
+
+          // Crisp glowing molten crevice
+          ctx.strokeStyle = `rgba(238, 122, 32, ${0.82 * fade * pulse})`;
+          ctx.lineWidth = crack.width * 1.1;
+          ctx.stroke();
+
+          // Hairline hot gold core while fresh
+          if (heat > 0.3) {
+            ctx.strokeStyle = `rgba(255, 228, 156, ${0.82 * (heat - 0.24) * pulse})`;
+            ctx.lineWidth = Math.max(0.65, crack.width * 0.45);
+            ctx.stroke();
+          }
+        }
+
+        // Irregular angular glowing charcoal coal flecks (cools from gold -> crimson -> soot)
+        for (let k = 0; k < fp.coals.length; k++) {
+          const coal = fp.coals[k];
+          const glow = 0.55 + Math.sin(time * 9.5 + coal.phase) * 0.45;
+          ctx.save();
+          ctx.translate(coal.x, coal.y);
+          ctx.rotate(coal.rot);
+          ctx.globalAlpha = fade * (0.58 + 0.42 * glow);
+          ctx.fillStyle =
+            heat > 0.58 && glow > 0.65
+              ? '#ffd67d'
+              : heat > 0.3
+                ? '#e67522'
+                : '#963112';
+          ctx.beginPath();
+          ctx.moveTo(-coal.rx, 0);
+          ctx.lineTo(-coal.rx * 0.2, -coal.ry);
+          ctx.lineTo(coal.rx, -coal.ry * 0.25);
+          ctx.lineTo(coal.rx * 0.35, coal.ry);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
     }
+
+    ctx.restore();
   }
 
   private drawPendingBurrows(
@@ -841,8 +989,9 @@ export class RenderSystem {
   }
 
   /**
-   * Renders all 3 subterranean insects from their hand-inked 4-frame walk-cycle sprite sheets
-   * with clear floor separation shadows and crisp hit-flash silhouettes.
+   * Renders all 3 subterranean insects with procedural articulated scuttling legs underneath
+   * clean hand-inked carapace bodies, velocity-synced gait sway, Charger backstep/charge/brake
+   * kinematics, and Spitter venom-sac inflation + firing recoil.
    */
   private drawEnemies(
     ctx: CanvasRenderingContext2D,
@@ -850,62 +999,113 @@ export class RenderSystem {
     enemies: Enemy[],
     time: number
   ): void {
-    const swarmerSheet = this.assets.get('enemySwarmerSheet');
-    const chargerSheet = this.assets.get('enemyChargerSheet');
-    const spitterSheet = this.assets.get('enemySpitterSheet');
+    const swarmerBody = this.assets.get('enemySwarmerBody');
+    const chargerBody = this.assets.get('enemyChargerBody');
+    const spitterBody = this.assets.get('enemySpitterBody');
+    const swarmerFallback = this.assets.get('enemySwarmerSheet');
+    const chargerFallback = this.assets.get('enemyChargerSheet');
+    const spitterFallback = this.assets.get('enemySpitterSheet');
 
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
-      if (!e.alive || !camera.isPointVisible(e.x, e.y, e.radius + 48)) continue;
+      if (!e.alive || !camera.isPointVisible(e.x, e.y, e.radius + 54)) continue;
 
       const flash = e.hitFlashTimer > 0;
-      const squash = e.squashTimer > 0 ? 1 + (e.squashTimer / 0.11) * 0.16 : 1;
+      const hitSquash = e.squashTimer > 0 ? (e.squashTimer / 0.11) * 0.16 : 0;
+      const breath = Math.sin(time * 4.4 + e.weaveSeed) * 0.028;
 
       ctx.save();
       ctx.translate(e.x, e.y);
 
-      // Ground drop shadow + subtle dark rim contrast pad so chitin reads cleanly off dark stone
-      ctx.fillStyle = 'rgba(3, 2, 3, 0.68)';
+      // Ground drop shadow + subtle dark contrast pad so chitin reads cleanly off dark basalt
+      ctx.fillStyle = 'rgba(3, 2, 3, 0.66)';
       ctx.beginPath();
-      ctx.ellipse(2, e.radius * 0.42, e.radius * 1.18, e.radius * 0.72, 0, 0, Math.PI * 2);
+      ctx.ellipse(2, e.radius * 0.44, e.radius * 1.24, e.radius * 0.76, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Subtle atmospheric threat glow for charging Goliath or aiming Venom Tick
+      // Atmospheric threat glow for charging Goliath or aiming Venom Tick
       if (e.archetype === 'charger' && (e.state === 'windup' || e.state === 'charge')) {
-        const shake = e.state === 'windup' ? 1.5 + e.telegraphProgress * 2.5 : 0;
+        const shake = e.state === 'windup' ? 1.8 + e.telegraphProgress * 3.8 : 0;
         if (shake > 0) {
           ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
         }
-        const g = ctx.createRadialGradient(0, 0, 6, 0, 0, e.radius * 1.65);
-        g.addColorStop(0, 'rgba(232, 77, 94, 0.32)');
+        const g = ctx.createRadialGradient(0, 0, 6, 0, 0, e.radius * 1.75);
+        g.addColorStop(0, `rgba(232, 77, 94, ${0.24 + e.telegraphProgress * 0.24})`);
         g.addColorStop(1, 'rgba(232, 77, 94, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(0, 0, e.radius * 1.65, 0, Math.PI * 2);
+        ctx.arc(0, 0, e.radius * 1.75, 0, Math.PI * 2);
         ctx.fill();
       } else if (e.archetype === 'spitter' && e.spitChargeRatio > 0.08) {
-        const g = ctx.createRadialGradient(0, 0, 4, 0, 0, e.radius * 1.5);
-        g.addColorStop(0, `rgba(164, 199, 114, ${0.32 * e.spitChargeRatio})`);
+        const g = ctx.createRadialGradient(0, 0, 4, 0, 0, e.radius * 1.6);
+        g.addColorStop(0, `rgba(164, 199, 114, ${0.36 * e.spitChargeRatio})`);
         g.addColorStop(1, 'rgba(164, 199, 114, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(0, 0, e.radius * 1.5, 0, Math.PI * 2);
+        ctx.arc(0, 0, e.radius * 1.6, 0, Math.PI * 2);
         ctx.fill();
       }
 
+      // Compute archetype-specific physical body kinematics
+      let scaleX = 1 + hitSquash + breath;
+      let scaleY = 1 - hitSquash * 0.85 - breath * 0.5;
+      let yawWobble = 0;
+      let localShiftX = 0;
+      let localShiftY = 0;
+
+      if (e.archetype === 'swarmer') {
+        const speedAmp = clamp(e.moveSpeedRatio, 0.2, 1.3);
+        yawWobble = Math.sin(e.animPhase * 1.15 + e.weaveSeed) * 0.16 * speedAmp;
+        localShiftY = Math.cos(e.animPhase * 1.15 + e.weaveSeed) * 1.8 * speedAmp;
+      } else if (e.archetype === 'charger') {
+        if (e.state === 'windup') {
+          const p = e.telegraphProgress;
+          scaleX *= 1 - 0.24 * p;
+          scaleY *= 1 + 0.26 * p;
+          localShiftX = -e.chargeBackstep * 6.5;
+          yawWobble = Math.sin(time * 42 + e.weaveSeed) * 0.06 * p;
+        } else if (e.state === 'charge') {
+          scaleX *= 1.22;
+          scaleY *= 0.84;
+          localShiftX = 4;
+        } else if (e.chargeBrakeTimer > 0) {
+          const brake = clamp(e.chargeBrakeTimer / 0.36, 0, 1);
+          scaleX *= 1 - 0.16 * brake;
+          scaleY *= 1 + 0.17 * brake;
+          localShiftX = 3 * brake;
+        } else {
+          // Heavy deliberate lumbering steps
+          const stepBob = Math.sin(e.animPhase) * 0.055 * clamp(e.moveSpeedRatio, 0, 1);
+          yawWobble = stepBob;
+          localShiftY = Math.sin(e.animPhase) * 1.5 * clamp(e.moveSpeedRatio, 0, 1);
+        }
+      } else if (e.archetype === 'spitter') {
+        const speedAmp = clamp(e.moveSpeedRatio, 0.15, 1.1);
+        yawWobble = Math.sin(e.animPhase * 0.9 + e.weaveSeed) * 0.075 * speedAmp;
+        if (e.spitRecoilTimer > 0) {
+          const rec = Math.sin((e.spitRecoilTimer / 0.22) * Math.PI);
+          localShiftX = -rec * 5.8;
+          scaleX *= 1 - rec * 0.13;
+          scaleY *= 1 + rec * 0.14;
+        }
+      }
+
       ctx.save();
-      ctx.rotate(e.facingAngle);
-      ctx.scale(squash, 1 / squash);
+      ctx.rotate(e.facingAngle + yawWobble);
 
-      // Select crisp 4-frame walk-cycle sprite frame driven by real movement stride phase
-      const frame = Math.abs(Math.floor((e.animPhase / (Math.PI * 2)) * 4)) % 4;
+      // 1. Procedural Articulated Scuttling Legs drawn underneath the carapace body
+      this.drawInsectLegs(ctx, e, flash);
 
-      if (e.archetype === 'swarmer' && swarmerSheet) {
-        const drawSize = 52;
+      ctx.translate(localShiftX, localShiftY);
+      ctx.scale(scaleX, scaleY);
+
+      // 2. Clean Hand-Inked Carapace Body (with Spitter independent venom-sac inflation!)
+      if (e.archetype === 'swarmer' && swarmerBody) {
+        const drawSize = 54;
         this.drawSpriteFrameWithFlash(
           ctx,
-          swarmerSheet,
-          frame * 128,
+          swarmerBody,
+          0,
           0,
           128,
           128,
@@ -915,12 +1115,12 @@ export class RenderSystem {
           drawSize,
           flash
         );
-      } else if (e.archetype === 'charger' && chargerSheet) {
-        const drawSize = 96;
+      } else if (e.archetype === 'charger' && chargerBody) {
+        const drawSize = 98;
         this.drawSpriteFrameWithFlash(
           ctx,
-          chargerSheet,
-          frame * 192,
+          chargerBody,
+          0,
           0,
           192,
           192,
@@ -930,35 +1130,77 @@ export class RenderSystem {
           drawSize,
           flash
         );
-      } else if (e.archetype === 'spitter' && spitterSheet) {
-        const pulseScale = 1 + e.spitChargeRatio * 0.14 + Math.sin(time * 6 + e.weaveSeed) * 0.025;
-        const drawSize = 62 * pulseScale;
+      } else if (e.archetype === 'spitter' && spitterBody) {
+        const baseDraw = 64;
+        const sacScaleX = 1 + e.spitSacInflate * 0.28 + Math.sin(time * 6.5 + e.weaveSeed) * 0.03;
+        const sacScaleY = 1 + e.spitSacInflate * 0.36 + Math.sin(time * 6.5 + e.weaveSeed) * 0.035;
+
+        // Rear glowing venom sac drawn independently from waist seam (sx=0..61) so it visibly inflates & contracts
+        ctx.save();
+        ctx.translate(-3, 0);
+        ctx.scale(sacScaleX, sacScaleY);
+        const sacW = baseDraw * (61 / 128);
         this.drawSpriteFrameWithFlash(
           ctx,
-          spitterSheet,
-          frame * 128,
+          spitterBody,
           0,
+          0,
+          61,
           128,
-          128,
-          -drawSize * 0.5,
-          -drawSize * 0.5,
-          drawSize,
-          drawSize,
+          -sacW + 1.5,
+          -baseDraw * 0.5,
+          sacW,
+          baseDraw,
           flash
         );
 
-        // Glowing venom droplet charging at mouth right before firing
+        // Pulsating pressurized bioluminescent glow inside the swollen venom sac before firing
+        if (!flash && e.spitChargeRatio > 0.06) {
+          const glowAlpha = 0.22 + e.spitChargeRatio * 0.45;
+          const sacGlow = ctx.createRadialGradient(-12, 0, 2, -12, 0, 18);
+          sacGlow.addColorStop(0, `rgba(218, 255, 130, ${glowAlpha})`);
+          sacGlow.addColorStop(0.65, `rgba(148, 206, 72, ${glowAlpha * 0.5})`);
+          sacGlow.addColorStop(1, 'rgba(148, 206, 72, 0)');
+          ctx.fillStyle = sacGlow;
+          ctx.beginPath();
+          ctx.ellipse(-12, 0, 16, 13, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Front armored thorax, head, eyes, and mandibles (sx=56..128) cleanly overlapping waist seam
+        const frontW = baseDraw * (72 / 128);
+        this.drawSpriteFrameWithFlash(
+          ctx,
+          spitterBody,
+          56,
+          0,
+          72,
+          128,
+          -4.5,
+          -baseDraw * 0.5,
+          frontW,
+          baseDraw,
+          flash
+        );
+
+        // Glowing venom glob gathering at jaws right before firing
         if (!flash && e.spitChargeRatio > 0.12) {
           ctx.fillStyle = PALETTE.venomBright;
           ctx.strokeStyle = PALETTE.ink;
           ctx.lineWidth = 1.4;
           ctx.beginPath();
-          ctx.arc(e.radius * 1.15, 0, 2.2 + e.spitChargeRatio * 3.8, 0, Math.PI * 2);
+          ctx.arc(e.radius * 1.18, 0, 2.2 + e.spitChargeRatio * 4.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
+      } else if (e.archetype === 'swarmer' && swarmerFallback) {
+        this.drawSpriteFrameWithFlash(ctx, swarmerFallback, 0, 0, 128, 128, -26, -26, 52, 52, flash);
+      } else if (e.archetype === 'charger' && chargerFallback) {
+        this.drawSpriteFrameWithFlash(ctx, chargerFallback, 0, 0, 192, 192, -48, -48, 96, 96, flash);
+      } else if (e.archetype === 'spitter' && spitterFallback) {
+        this.drawSpriteFrameWithFlash(ctx, spitterFallback, 0, 0, 128, 128, -31, -31, 62, 62, flash);
       } else {
-        // Minimal safe fallback while PNGs decode
         ctx.fillStyle = flash ? PALETTE.boneHighlight : e.def.plateColor;
         ctx.strokeStyle = PALETTE.ink;
         ctx.lineWidth = 2;
@@ -970,7 +1212,7 @@ export class RenderSystem {
 
       ctx.restore();
 
-      // Subtle engraved shell-integrity bar on damaged Horned Goliath / Venom Tick
+      // Engraved shell-integrity bar on damaged Horned Goliath / Venom Tick
       if (e.hp < e.maxHp && e.archetype !== 'swarmer') {
         const bw = e.radius * 1.9;
         const bh = 4;
@@ -987,10 +1229,235 @@ export class RenderSystem {
   }
 
   /**
-   * Top-Down Armored Hunter Warrior (v0.3 — zero worm silhouette!):
-   * 1. Heavy tattered triangular woven cloak anchored to broad shoulders & billowing naturally behind.
-   * 2. Broad-shouldered armored chitin pauldrons + horned bone skull mask (4-frame stride sheet).
-   * 3. Curved bone-and-iron scythe-needle blade held visibly in hand, swinging through sharp fast arcs.
+   * Draws articulated 2-joint procedural scuttling insect legs synchronized to ground gait phase.
+   */
+  private drawInsectLegs(ctx: CanvasRenderingContext2D, e: Enemy, flash: boolean): void {
+    const isCharger = e.archetype === 'charger';
+    const isSpitter = e.archetype === 'spitter';
+
+    // Leg mounts along local X (front -> rear) and natural reach/gait tuning per species
+    const pairs = isCharger
+      ? [
+          { hipX: 11, hipY: 13, baseAngle: 0.78, femur: 13, tibia: 13, phase: 0 },
+          { hipX: -2, hipY: 15, baseAngle: 1.52, femur: 14, tibia: 14, phase: Math.PI },
+          { hipX: -16, hipY: 13, baseAngle: 2.28, femur: 13.5, tibia: 14, phase: 0.3 },
+        ]
+      : isSpitter
+        ? [
+            { hipX: 8, hipY: 7, baseAngle: 0.64, femur: 12.5, tibia: 13.5, phase: 0 },
+            { hipX: 3, hipY: 8, baseAngle: 1.24, femur: 13.5, tibia: 14, phase: Math.PI },
+            { hipX: -3, hipY: 8, baseAngle: 1.88, femur: 13.5, tibia: 14, phase: 0.45 },
+            { hipX: -9, hipY: 7, baseAngle: 2.46, femur: 12.5, tibia: 13, phase: Math.PI + 0.45 },
+          ]
+        : [
+            // Skitter Mite: 6 nimble rapid scuttling legs
+            { hipX: 6, hipY: 7, baseAngle: 0.7, femur: 9.5, tibia: 10.5, phase: 0 },
+            { hipX: -1, hipY: 8, baseAngle: 1.55, femur: 10.5, tibia: 11, phase: Math.PI },
+            { hipX: -8, hipY: 7, baseAngle: 2.34, femur: 10, tibia: 11, phase: 0.25 },
+          ];
+
+    const speedAmp = clamp(0.28 + e.moveSpeedRatio * 0.85, 0.25, 1.35);
+    const swingFreq = isCharger ? 1.0 : isSpitter ? 1.15 : 1.55;
+    const baseSwingRad = isCharger
+      ? e.state === 'windup'
+        ? 0.28
+        : e.state === 'charge'
+          ? 0.56
+          : 0.34
+      : isSpitter
+        ? 0.34
+        : 0.46;
+
+    const legStrokeOuter = PALETTE.ink;
+    const legStrokeMid = flash
+      ? PALETTE.boneHighlight
+      : isCharger
+        ? '#4c262d'
+        : isSpitter
+          ? '#343c2e'
+          : '#693c28';
+    const legStrokeHi = flash
+      ? '#ffffff'
+      : isCharger
+        ? '#9d6c6a'
+        : isSpitter
+          ? '#70805e'
+          : '#b47c5b';
+
+    const outerW = isCharger ? 5.6 : isSpitter ? 3.2 : 3.5;
+    const midW = isCharger ? 3.2 : isSpitter ? 1.7 : 1.9;
+    const tipW = isCharger ? 2.1 : 1.25;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (let side = -1; side <= 1; side += 2) {
+      for (let p = 0; p < pairs.length; p++) {
+        const leg = pairs[p];
+        // Tripod gait: opposite side alternates phase by PI
+        const gaitPhase = e.animPhase * swingFreq + leg.phase + (side === 1 ? Math.PI : 0);
+        const swing = Math.sin(gaitPhase) * baseSwingRad * speedAmp;
+        const lift = Math.max(0, Math.cos(gaitPhase)) * 0.16 * speedAmp;
+
+        // Charger braces legs wide during windup, sweeps back during charge
+        let postureShift = 0;
+        if (isCharger && e.state === 'windup') {
+          postureShift = -0.18 * e.telegraphProgress;
+        } else if (isCharger && e.state === 'charge') {
+          postureShift = 0.28;
+        }
+
+        const hipX = leg.hipX;
+        const hipY = leg.hipY * side;
+
+        const femurAngle = (leg.baseAngle + swing + postureShift) * side;
+        const kneeX = hipX + Math.cos(femurAngle) * leg.femur * (1 + lift * 0.35);
+        const kneeY = hipY + Math.sin(femurAngle) * leg.femur * (1 + lift * 0.35);
+
+        // Tibia bends back slightly toward the rear for a natural arachnid/beetle stance
+        const kneeBend = (0.42 - swing * 0.35 + (isSpitter ? 0.18 : 0)) * side;
+        const tibiaAngle = femurAngle + kneeBend;
+        const footX = kneeX + Math.cos(tibiaAngle) * leg.tibia;
+        const footY = kneeY + Math.sin(tibiaAngle) * leg.tibia;
+
+        // Crisp black ink outline
+        ctx.strokeStyle = legStrokeOuter;
+        ctx.lineWidth = outerW;
+        ctx.beginPath();
+        ctx.moveTo(hipX, hipY);
+        ctx.lineTo(kneeX, kneeY);
+        ctx.lineTo(footX, footY);
+        ctx.stroke();
+
+        // Armored chitin femur/tibia fill
+        ctx.strokeStyle = legStrokeMid;
+        ctx.lineWidth = midW;
+        ctx.beginPath();
+        ctx.moveTo(hipX, hipY);
+        ctx.lineTo(kneeX, kneeY);
+        ctx.lineTo(footX, footY);
+        ctx.stroke();
+
+        // Subtle chitin highlight on upper femur & knee joint
+        ctx.strokeStyle = legStrokeHi;
+        ctx.lineWidth = tipW;
+        ctx.beginPath();
+        ctx.moveTo(hipX + (kneeX - hipX) * 0.18, hipY + (kneeY - hipY) * 0.18);
+        ctx.lineTo(kneeX, kneeY);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Renders the ~115ms enemy death squash & carapace split shatter animation
+   * so enemies break apart dramatically along the impact vector instead of vanishing in 1 frame.
+   */
+  private drawEnemyDeathShatters(
+    ctx: CanvasRenderingContext2D,
+    camera: Camera,
+    particles: ParticleSystem
+  ): void {
+    const swarmerBody = this.assets.get('enemySwarmerBody');
+    const chargerBody = this.assets.get('enemyChargerBody');
+    const spitterBody = this.assets.get('enemySpitterBody');
+
+    for (let i = 0; i < particles.deathShatters.length; i++) {
+      const ds = particles.deathShatters[i];
+      if (!camera.isPointVisible(ds.x, ds.y, ds.radius + 48)) continue;
+
+      const prog = clamp(1 - ds.lifetime / ds.maxLifetime, 0, 1);
+      const img =
+        ds.archetype === 'charger'
+          ? chargerBody
+          : ds.archetype === 'spitter'
+            ? spitterBody
+            : swarmerBody;
+      const srcSize = ds.archetype === 'charger' ? 192 : 128;
+      const drawSize = ds.archetype === 'charger' ? 98 : ds.archetype === 'spitter' ? 64 : 54;
+
+      ctx.save();
+      ctx.translate(ds.x, ds.y);
+
+      if (prog < 0.36) {
+        // Phase A (0..40ms): Sudden bone-white impact crunch squashed along hit vector
+        const t = prog / 0.36;
+        const hitAngle = Math.atan2(ds.hitDirY, ds.hitDirX);
+        ctx.rotate(hitAngle);
+        ctx.scale(1 - 0.34 * t, 1 + 0.34 * t);
+        ctx.rotate(ds.facingAngle - hitAngle);
+
+        if (img) {
+          this.drawSpriteFrameWithFlash(
+            ctx,
+            img,
+            0,
+            0,
+            srcSize,
+            srcSize,
+            -drawSize * 0.5,
+            -drawSize * 0.5,
+            drawSize,
+            drawSize,
+            true
+          );
+        }
+      } else {
+        // Phase B (40..115ms): Carapace cracks cleanly into 2 flying shell halves separating in hit direction
+        const t = (prog - 0.36) / 0.64;
+        const fade = Math.pow(1 - t, 1.3);
+        const sep = 10 + t * (ds.radius * 1.15);
+        const shrink = 1 - t * 0.32;
+        const perpX = -ds.hitDirY;
+        const perpY = ds.hitDirX;
+
+        for (let half = -1; half <= 1; half += 2) {
+          ctx.save();
+          ctx.globalAlpha = fade;
+          ctx.translate(
+            ds.hitDirX * t * 14 + perpX * half * sep * 0.55,
+            ds.hitDirY * t * 14 + perpY * half * sep * 0.55
+          );
+          ctx.rotate(ds.facingAngle + half * (0.32 + t * 0.75));
+          ctx.scale(shrink, shrink);
+
+          if (img) {
+            const halfSrc = srcSize * 0.5;
+            const halfDraw = drawSize * 0.5;
+            const sy = half < 0 ? 0 : halfSrc;
+            const dy = half < 0 ? -halfDraw : 0;
+            this.drawSpriteFrameWithFlash(
+              ctx,
+              img,
+              0,
+              sy,
+              srcSize,
+              halfSrc,
+              -drawSize * 0.5,
+              dy,
+              drawSize,
+              halfDraw,
+              t < 0.22
+            );
+          }
+          ctx.restore();
+        }
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Top-Down Armored Hunter Warrior (v0.4):
+   * 1. Animated lower armored greaves/boots stepping along movement heading.
+   * 2. Multi-joint Verlet cloth cloak ribbon bending fluidly behind shoulders & during dash.
+   * 3. Broad-shouldered torso + horned bone skull mask with walk sway & Squash-and-Stretch.
+   * 4. Curved scythe physically held in an anchored armored forearm/gauntlet with 3-phase melee:
+   *    Anticipation (~45ms) -> 150-degree Active Swing (~110ms) -> Follow-through (~120ms).
    */
   private drawPlayer(ctx: CanvasRenderingContext2D, player: Player, time: number): void {
     const r = player.radius;
@@ -998,9 +1465,82 @@ export class RenderSystem {
     const invulnBlink =
       !player.isDashing && player.invulnTimer > 0 && Math.floor(time * 22) % 2 === 0;
 
-    const cloakSheet = this.assets.get('playerCloakSheet');
     const bodySheet = this.assets.get('playerBodySheet');
     const weaponImg = this.assets.get('playerWeapon');
+
+    // Compute 3-phase anchored melee pose (all in torso-local space so weapon NEVER floats!)
+    const dir = player.weaponSwingDir;
+    const restHandX = 12;
+    const restHandY = 18.5;
+    const restBladeAngle = 0.34 + Math.sin(time * 3.1) * 0.045;
+    const halfArc = (75 * Math.PI) / 180; // +/- 75 deg = 150 degree wide cleave!
+    const startSweep = -dir * halfArc;
+    const endSweep = dir * halfArc;
+
+    let handX = restHandX;
+    let handY = restHandY;
+    let bladeAngle = restBladeAngle;
+    let bladeFlipY = 1;
+    let torsoTwist = 0;
+    let bodyScaleX = 1;
+    let bodyScaleY = 1;
+
+    if (player.meleePhase === 'anticipation') {
+      const t = player.meleePhaseProgress;
+      const ease = 1 - (1 - t) * (1 - t);
+      const cockAngle = startSweep - dir * 0.18;
+      const targetHX = 4 + Math.cos(cockAngle) * 16.5;
+      const targetHY = Math.sin(cockAngle) * 16.5;
+      handX = restHandX + (targetHX - restHandX) * ease;
+      handY = restHandY + (targetHY - restHandY) * ease;
+      bladeAngle = restBladeAngle + (cockAngle - dir * 0.22 - restBladeAngle) * ease;
+      bladeFlipY = dir < 0 ? -1 : 1;
+      torsoTwist = -dir * 0.24 * ease;
+      bodyScaleX = 1 - 0.07 * ease;
+      bodyScaleY = 1 + 0.08 * ease;
+    } else if (player.meleePhase === 'swing') {
+      const t = player.meleePhaseProgress;
+      const ease = 1 - Math.pow(1 - t, 2.6);
+      const sweepAngle = startSweep + (endSweep - startSweep) * ease;
+      const reach = 18.5 + Math.sin(t * Math.PI) * 3.0;
+      handX = 5 + Math.cos(sweepAngle) * reach;
+      handY = Math.sin(sweepAngle) * reach;
+      bladeAngle = sweepAngle + dir * (0.16 - 0.24 * ease);
+      bladeFlipY = dir < 0 ? -1 : 1;
+      torsoTwist = -dir * 0.24 + dir * 0.54 * ease;
+      const stretch = Math.sin(t * Math.PI);
+      bodyScaleX = 1 + stretch * 0.11;
+      bodyScaleY = 1 - stretch * 0.085;
+    } else if (player.meleePhase === 'followthrough') {
+      const t = player.meleePhaseProgress;
+      const overshoot = Math.sin(Math.min(1, t * 2.6) * Math.PI) * 0.11;
+      const smoothReturn = t * t * (3 - 2 * t);
+      const endAngle = endSweep + dir * overshoot;
+      const endHX = 5 + Math.cos(endAngle) * 17.5;
+      const endHY = Math.sin(endAngle) * 17.5;
+      handX = endHX + (restHandX - endHX) * smoothReturn;
+      handY = endHY + (restHandY - endHY) * smoothReturn;
+      bladeAngle = endAngle + (restBladeAngle - endAngle) * smoothReturn;
+      bladeFlipY = t < 0.45 && dir < 0 ? -1 : 1;
+      torsoTwist = dir * 0.3 * (1 - smoothReturn);
+      // Elastic Squash & Stretch recovery settle
+      const settle = Math.sin(t * Math.PI) * (1 - t) * 0.09;
+      bodyScaleX = 1 - settle;
+      bodyScaleY = 1 + settle;
+    } else {
+      const breath = Math.sin(time * 3.1) * 0.025;
+      bodyScaleX = 1 + breath;
+      bodyScaleY = 1 - breath * 0.65;
+    }
+
+    if (player.isDashing) {
+      bodyScaleX *= 1.18;
+      bodyScaleY *= 0.86;
+    }
+
+    const stride = player.strideAmount;
+    const walkRoll = Math.sin(player.walkPhase) * 0.085 * stride;
+    const walkSwayY = Math.sin(player.walkPhase) * 1.6 * stride;
 
     ctx.save();
     ctx.translate(player.x, player.y);
@@ -1025,10 +1565,10 @@ export class RenderSystem {
       ctx.stroke();
     }
 
-    // Ground drop shadow beneath warrior & cape
+    // Ground drop shadow beneath warrior & boots
     ctx.fillStyle = 'rgba(3, 2, 3, 0.66)';
     ctx.beginPath();
-    ctx.ellipse(2, r * 0.52, r * 1.4, r * 0.85, 0, 0, Math.PI * 2);
+    ctx.ellipse(2, r * 0.52, r * 1.38, r * 0.86, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Subtle crisp bone/ember ring during dash i-frames
@@ -1047,77 +1587,26 @@ export class RenderSystem {
       ctx.globalAlpha = 0.54;
     }
 
-    // 1. Heavy tattered triangular cloth cloak draped behind broad shoulders (4-frame animated billow)
-    if (cloakSheet) {
-      ctx.save();
-      ctx.rotate(player.cloakAngle);
-      const cloakFrame = Math.abs(Math.floor(player.cloakPhase)) % 4;
-      const dashStretchX = player.isDashing ? 1.24 : 1.0;
-      const dashSquashY = player.isDashing ? 0.9 : 1.0;
-      ctx.scale(dashStretchX, dashSquashY);
-      const cloakSize = 68;
-      // Right anchor of cloak sits directly tucked beneath the broad armored shoulders
-      this.drawSpriteFrameWithFlash(
-        ctx,
-        cloakSheet,
-        cloakFrame * 128,
-        0,
-        128,
-        128,
-        -cloakSize + 12,
-        -cloakSize * 0.5,
-        cloakSize,
-        cloakSize,
-        flash
-      );
-      ctx.restore();
-    }
+    // 1. Animated Lower Armored Boots/Legs stepping along actual locomotion direction
+    this.drawPlayerBoots(ctx, player, flash);
 
-    // 2. Curved Scythe-Needle Weapon held in the Hunter's right gauntlet & swinging on attack!
-    if (weaponImg) {
-      ctx.save();
-      let swingOffset = 0;
-      if (player.weaponSwingTimer > 0) {
-        const prog = 1 - player.weaponSwingTimer / player.weaponSwingDuration;
-        // Snappy ease-out cleave sweep across 136 degrees
-        const eased = 1 - Math.pow(1 - prog, 2.4);
-        swingOffset = player.weaponSwingDir * (-1.18 + eased * 2.36);
-      } else {
-        // Poised ready-stance slight angle with calm breathing sway
-        swingOffset = 0.32 + Math.sin(time * 3.2) * 0.04;
-      }
+    // 2. Multi-Joint Verlet Cloth Cloak Ribbon bending smoothly behind shoulders & dash
+    this.drawVerletCloak(ctx, player, flash);
 
-      const handAngle = player.hasTarget ? player.aimAngle : player.facingAngle;
-      ctx.rotate(handAngle);
-      // Anchor hilt right in the Hunter's right armored gauntlet
-      const gripX = 11 - player.muzzleRecoil * 3;
-      const gripY = 19;
-      ctx.translate(gripX, gripY);
-      ctx.rotate(swingOffset);
-
-      // Flip vertically on backhand swings so curved razor edge leads the slash!
-      if (player.weaponSwingTimer > 0 && player.weaponSwingDir < 0) {
-        ctx.scale(1, -1);
-      }
-
-      const wW = 50;
-      const wH = 25;
-      ctx.drawImage(weaponImg, -8, -wH * 0.5, wW, wH);
-      ctx.restore();
-    }
-
-    // 3. Broad-shouldered armored Hunter body + horned bone mask (4-frame walk-cycle sheet)
+    // 3. Broad-shouldered Armored Torso + Anchored Right Arm & Scythe in unified torso space
     ctx.save();
-    ctx.rotate(player.facingAngle);
+    ctx.rotate(player.bodyAngle + walkRoll + torsoTwist);
+    ctx.translate(0, walkSwayY);
+
+    // 3a. Armored Torso & Horned Bone Skull Mask (Squash & Stretch applied cleanly)
+    ctx.save();
+    ctx.scale(bodyScaleX, bodyScaleY);
     if (bodySheet) {
-      const bodyFrame = player.isMoving
-        ? Math.abs(Math.floor((player.walkPhase / (Math.PI * 2)) * 4)) % 4
-        : 0;
       const bodySize = 64;
       this.drawSpriteFrameWithFlash(
         ctx,
         bodySheet,
-        bodyFrame * 128,
+        0,
         0,
         128,
         128,
@@ -1138,6 +1627,266 @@ export class RenderSystem {
     }
     ctx.restore();
 
+    // 3b. Physically Anchored Armored Forearm + Gauntlet + Curved Scythe (ZERO floating!)
+    const shoulderX = 2;
+    const shoulderY = 14.5;
+    // Elbow curves gracefully outward from right shoulder toward the hand
+    const midX = (shoulderX + handX) * 0.5 + 3;
+    const midY = (shoulderY + handY) * 0.5 + (handY < 0 ? 4 : 3);
+
+    // Curved Scythe blade held strictly by its wrapped leather grip inside the gauntlet
+    if (weaponImg) {
+      ctx.save();
+      ctx.translate(handX, handY);
+      ctx.rotate(bladeAngle);
+      if (bladeFlipY < 0) {
+        ctx.scale(1, -1);
+      }
+      const wW = 54;
+      const wH = 27;
+      // Hilt grip sits at (x=10, y=13.5) inside the 54x27 weapon sprite -> anchored at (0,0) = palm!
+      ctx.drawImage(weaponImg, -10, -wH * 0.5, wW, wH);
+      ctx.restore();
+    }
+
+    // Armored chitin forearm connecting shoulder socket cleanly to the gauntlet gripping the hilt
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 9.5;
+    ctx.beginPath();
+    ctx.moveTo(shoulderX, shoulderY);
+    ctx.quadraticCurveTo(midX, midY, handX, handY);
+    ctx.stroke();
+
+    ctx.strokeStyle = flash ? PALETTE.boneHighlight : '#3d3336';
+    ctx.lineWidth = 5.6;
+    ctx.beginPath();
+    ctx.moveTo(shoulderX, shoulderY);
+    ctx.quadraticCurveTo(midX, midY, handX, handY);
+    ctx.stroke();
+
+    // Gauntlet cuff + clenched armored fist visually wrapping around the scythe handle
+    ctx.fillStyle = flash ? '#ffffff' : '#4a3f41';
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(handX, handY, 5.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle bone knuckle highlight on gauntlet
+    ctx.fillStyle = flash ? '#ffffff' : PALETTE.boneMuted;
+    ctx.beginPath();
+    ctx.arc(handX + 1.2, handY - 0.8, 2.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  /**
+   * Draws two animated dark-armored hunter greaves/boots stepping in sync with velocity.
+   */
+  private drawPlayerBoots(
+    ctx: CanvasRenderingContext2D,
+    player: Player,
+    flash: boolean
+  ): void {
+    const stride = player.strideAmount;
+    if (stride < 0.04 && !player.isDashing) return;
+
+    ctx.save();
+    ctx.rotate(player.moveAngle);
+
+    const stepDist = player.isDashing ? 11 : 10.5 * stride;
+    const leftForward = player.isDashing ? 6 : Math.sin(player.walkPhase) * stepDist;
+    const rightForward = player.isDashing ? -8 : -leftForward;
+    const leftLift = player.isDashing ? 0.5 : Math.max(0, Math.cos(player.walkPhase)) * stride;
+    const rightLift = player.isDashing ? 0.5 : Math.max(0, -Math.cos(player.walkPhase)) * stride;
+
+    const drawBoot = (fx: number, fy: number, lift: number) => {
+      const s = 1 + lift * 0.14;
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.scale(s, s);
+      // Boot shadow
+      ctx.fillStyle = 'rgba(4, 3, 4, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(-1, 2.5, 7.2, 4.1, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Armored boot plate
+      ctx.fillStyle = flash ? PALETTE.boneHighlight : lift > 0.35 ? '#352c30' : '#231d20';
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 6.8, 3.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle iron toe cap rim
+      ctx.strokeStyle = flash ? '#ffffff' : 'rgba(182, 168, 148, 0.45)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(2.5, 0, 2.4, -0.9, 0.9);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    drawBoot(leftForward, -9.2, leftLift);
+    drawBoot(rightForward, 9.2, rightLift);
+    ctx.restore();
+  }
+
+  /**
+   * Renders the multi-joint Verlet cloth cloak ribbon anchored behind the Hunter's shoulders
+   * with tattered swallowtail hem notches, hand-inked folds, and weathered bone trim.
+   */
+  private drawVerletCloak(
+    ctx: CanvasRenderingContext2D,
+    player: Player,
+    flash: boolean
+  ): void {
+    const nodes = player.cloakNodes;
+    if (nodes.length < 3) return;
+
+    // Local coordinates relative to player (since ctx is already translated to player.x, player.y)
+    const halfWidths = [15.5, 17.5, 19.2, 20.0, 18.6, 15.0, 9.5];
+    const leftPts: { x: number; y: number }[] = [];
+    const rightPts: { x: number; y: number }[] = [];
+    const spinePts: { x: number; y: number }[] = [];
+
+    for (let i = 0; i < nodes.length; i++) {
+      const lx = nodes[i].x - player.x;
+      const ly = nodes[i].y - player.y;
+      spinePts.push({ x: lx, y: ly });
+
+      const prev = i > 0 ? nodes[i - 1] : nodes[0];
+      const next = i < nodes.length - 1 ? nodes[i + 1] : nodes[nodes.length - 1];
+      let tx = next.x - prev.x;
+      let ty = next.y - prev.y;
+      const len = Math.hypot(tx, ty);
+      if (len < 0.001) {
+        tx = -Math.cos(player.bodyAngle);
+        ty = -Math.sin(player.bodyAngle);
+      } else {
+        tx /= len;
+        ty /= len;
+      }
+      const nx = -ty;
+      const ny = tx;
+      const hw = halfWidths[Math.min(i, halfWidths.length - 1)] * (player.isDashing ? 0.88 : 1);
+      leftPts.push({ x: lx + nx * hw, y: ly + ny * hw });
+      rightPts.push({ x: lx - nx * hw, y: ly - ny * hw });
+    }
+
+    const lastIdx = nodes.length - 1;
+    const tipPrev = spinePts[lastIdx - 1];
+    const tipEnd = spinePts[lastIdx];
+    let dirX = tipEnd.x - tipPrev.x;
+    let dirY = tipEnd.y - tipPrev.y;
+    const dLen = Math.max(0.001, Math.hypot(dirX, dirY));
+    dirX /= dLen;
+    dirY /= dLen;
+    const perpX = -dirY;
+    const perpY = dirX;
+
+    // Build tattered swallowtail polygon path
+    const traceCloakPath = (offX: number, offY: number) => {
+      ctx.beginPath();
+      ctx.moveTo(leftPts[0].x + offX, leftPts[0].y + offY);
+      for (let i = 1; i < leftPts.length; i++) {
+        ctx.lineTo(leftPts[i].x + offX, leftPts[i].y + offY);
+      }
+      // Three ragged tattered swallowtail notches along trailing hem
+      ctx.lineTo(tipEnd.x + perpX * 8.5 + dirX * 7 + offX, tipEnd.y + perpY * 8.5 + dirY * 7 + offY);
+      ctx.lineTo(tipEnd.x + perpX * 3.5 - dirX * 2.5 + offX, tipEnd.y + perpY * 3.5 - dirY * 2.5 + offY);
+      ctx.lineTo(tipEnd.x + dirX * 9.5 + offX, tipEnd.y + dirY * 9.5 + offY);
+      ctx.lineTo(tipEnd.x - perpX * 3.5 - dirX * 2.5 + offX, tipEnd.y - perpY * 3.5 - dirY * 2.5 + offY);
+      ctx.lineTo(tipEnd.x - perpX * 8.5 + dirX * 6.5 + offX, tipEnd.y - perpY * 8.5 + dirY * 6.5 + offY);
+
+      for (let i = rightPts.length - 1; i >= 0; i--) {
+        ctx.lineTo(rightPts[i].x + offX, rightPts[i].y + offY);
+      }
+      ctx.closePath();
+    };
+
+    ctx.save();
+    // 1. Soft floor cast shadow directly beneath the flowing cloak
+    traceCloakPath(3, 5.5);
+    ctx.fillStyle = 'rgba(4, 2, 4, 0.45)';
+    ctx.fill();
+
+    // 2. Main woven charcoal-plum cloth fill with directional collar-to-hem gradient
+    const cloakGrad = ctx.createLinearGradient(
+      spinePts[0].x,
+      spinePts[0].y,
+      tipEnd.x + dirX * 8,
+      tipEnd.y + dirY * 8
+    );
+    if (flash) {
+      cloakGrad.addColorStop(0, '#fff4df');
+      cloakGrad.addColorStop(1, '#d8cab4');
+    } else {
+      cloakGrad.addColorStop(0, '#362a31');
+      cloakGrad.addColorStop(0.45, '#271e24');
+      cloakGrad.addColorStop(1, '#161115');
+    }
+
+    traceCloakPath(0, 0);
+    ctx.fillStyle = cloakGrad;
+    ctx.fill();
+
+    // 3. Hand-inked inner fabric pleats & weathered bone trim lines
+    if (!flash) {
+      ctx.strokeStyle = 'rgba(84, 66, 74, 0.42)';
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      for (const side of [-0.42, 0.42]) {
+        ctx.beginPath();
+        for (let i = 0; i < spinePts.length; i++) {
+          const px = spinePts[i].x + (leftPts[i].x - spinePts[i].x) * side;
+          const py = spinePts[i].y + (leftPts[i].y - spinePts[i].y) * side;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+
+      // Faint stitched antique-bone accent hem along outer cloak edges
+      ctx.strokeStyle =
+        player.isDashing && player.emberWakeStacks > 0
+          ? 'rgba(245, 168, 72, 0.72)'
+          : 'rgba(186, 168, 134, 0.36)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let i = 0; i < leftPts.length; i++) {
+        const px = spinePts[i].x + (leftPts[i].x - spinePts[i].x) * 0.84;
+        const py = spinePts[i].y + (leftPts[i].y - spinePts[i].y) * 0.84;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+
+      ctx.beginPath();
+      for (let i = 0; i < rightPts.length; i++) {
+        const px = spinePts[i].x + (rightPts[i].x - spinePts[i].x) * 0.84;
+        const py = spinePts[i].y + (rightPts[i].y - spinePts[i].y) * 0.84;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    // 4. Crisp hand-inked dark outline around entire tattered cloth silhouette
+    traceCloakPath(0, 0);
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 2.1;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1178,32 +1927,96 @@ export class RenderSystem {
   }
 
   /**
-   * Hand-inked curved blade slash crescent smear synchronized with each strike.
+   * Wide 150-degree Tapered Slash Smear Arc:
+   * Sweeps rapidly behind the scythe blade tip, starts bold & sharp at the leading edge,
+   * tapers smoothly to a vanishing point at the tail, and dissolves gracefully over 180ms.
    */
   private drawSlashArcs(ctx: CanvasRenderingContext2D, particles: ParticleSystem): void {
-    const slashImg = this.assets.get('slashArc');
-
     for (let i = 0; i < particles.slashArcs.length; i++) {
       const sl = particles.slashArcs[i];
-      const ratio = clamp(sl.lifetime / sl.maxLifetime, 0, 1);
+      const elapsed = sl.maxLifetime - sl.lifetime;
+      const lifeRatio = clamp(sl.lifetime / sl.maxLifetime, 0, 1);
+
+      const leadRaw = clamp(elapsed / sl.sweepDuration, 0, 1);
+      const leadT = 1 - Math.pow(1 - leadRaw, 2.5);
+      const tailRaw = clamp((elapsed - 0.016) / (sl.maxLifetime - 0.016), 0, 1);
+      const tailT = Math.pow(tailRaw, 1.35);
+
+      if (leadT <= tailT + 0.02) continue;
+
+      const halfSpan = sl.arcSpan * 0.5;
+      const startA = -sl.dir * halfSpan;
+      const endA = sl.dir * halfSpan;
+      const a0 = startA + (endA - startA) * tailT;
+      const a1 = startA + (endA - startA) * leadT;
+
+      const fade = Math.pow(lifeRatio, 1.35);
+      const segments = 16;
 
       ctx.save();
       ctx.translate(sl.x, sl.y);
       ctx.rotate(sl.angle);
-      ctx.scale(1.0 + (1 - ratio) * 0.16, sl.flip);
-      ctx.globalAlpha = clamp(ratio * 1.15, 0, 0.94);
 
-      if (slashImg) {
-        const size = sl.radius * 2.55;
-        ctx.drawImage(slashImg, -size * 0.38, -size * 0.5, size, size);
-      } else {
-        ctx.strokeStyle = sl.color;
-        ctx.lineWidth = 3.2 * ratio;
-        ctx.lineCap = 'round';
+      // Draw graduated tapered smear segments from tail (u=0, alpha=0) to razor leading tip (u=1)
+      for (let s = 0; s < segments; s++) {
+        const u0 = s / segments;
+        const u1 = (s + 1) / segments;
+        const ang0 = a0 + (a1 - a0) * u0;
+        const ang1 = a0 + (a1 - a0) * u1;
+
+        // Tapered crescent thickness: needle-thin at tail, broad near leading edge, razor point at tip
+        const widthProfile = (u: number): number => {
+          const rise = Math.pow(u, 0.85);
+          const tipTaper = u > 0.84 ? (1 - u) / 0.16 : 1;
+          return rise * Math.max(0.06, Math.sqrt(tipTaper));
+        };
+
+        const w0 = widthProfile(u0);
+        const w1 = widthProfile(u1);
+        const maxThick = (sl.outerRadius - sl.innerRadius) * (0.55 + 0.45 * lifeRatio);
+        const outerR0 = sl.outerRadius - (1 - u0) * 4;
+        const outerR1 = sl.outerRadius - (1 - u1) * 4;
+        const innerR0 = outerR0 - maxThick * w0;
+        const innerR1 = outerR1 - maxThick * w1;
+
+        const segAlpha = Math.pow((u0 + u1) * 0.5, 1.15) * fade;
+        if (segAlpha < 0.015) continue;
+
+        // 1. Wide smoky warm ember/amber outer smear band
+        ctx.fillStyle = sl.empowered
+          ? `rgba(242, 134, 38, ${(segAlpha * 0.62).toFixed(3)})`
+          : `rgba(222, 166, 94, ${(segAlpha * 0.48).toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(-10, 0, sl.radius, -0.85, 0.85);
-        ctx.stroke();
+        ctx.moveTo(Math.cos(ang0) * outerR0, Math.sin(ang0) * outerR0);
+        ctx.lineTo(Math.cos(ang1) * outerR1, Math.sin(ang1) * outerR1);
+        ctx.lineTo(Math.cos(ang1) * innerR1, Math.sin(ang1) * innerR1);
+        ctx.lineTo(Math.cos(ang0) * innerR0, Math.sin(ang0) * innerR0);
+        ctx.closePath();
+        ctx.fill();
+
+        // 2. Crisp razor-sharp ivory-bone outer cutting edge
+        const edgeInnerR0 = outerR0 - Math.max(1.5, maxThick * 0.34 * w0);
+        const edgeInnerR1 = outerR1 - Math.max(1.5, maxThick * 0.34 * w1);
+        ctx.fillStyle = sl.empowered
+          ? `rgba(255, 232, 176, ${(segAlpha * 0.92).toFixed(3)})`
+          : `rgba(252, 245, 232, ${(segAlpha * 0.9).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang0) * outerR0, Math.sin(ang0) * outerR0);
+        ctx.lineTo(Math.cos(ang1) * outerR1, Math.sin(ang1) * outerR1);
+        ctx.lineTo(Math.cos(ang1) * edgeInnerR1, Math.sin(ang1) * edgeInnerR1);
+        ctx.lineTo(Math.cos(ang0) * edgeInnerR0, Math.sin(ang0) * edgeInnerR0);
+        ctx.closePath();
+        ctx.fill();
       }
+
+      // 3. Delicate crisp inner wind-line highlight along the blade's mid-curve
+      ctx.strokeStyle = `rgba(255, 244, 222, ${(fade * 0.42).toFixed(3)})`;
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      const midR = sl.outerRadius - 8;
+      ctx.arc(0, 0, midR, Math.min(a0, a1), Math.max(a0, a1));
+      ctx.stroke();
 
       ctx.restore();
     }
@@ -1395,56 +2208,145 @@ export class RenderSystem {
     }
   }
 
+  /**
+   * Sculpted dark basalt & weathered-bone touch joystick matching the carved Dash medallion.
+   */
   private drawTouchJoystick(ctx: CanvasRenderingContext2D, joy: TouchJoystickState): void {
+    const ox = joy.originX;
+    const oy = joy.originY;
+    const r = joy.maxRadius;
+
     ctx.save();
 
-    ctx.fillStyle = 'rgba(14, 12, 13, 0.48)';
-    ctx.strokeStyle = 'rgba(232, 222, 200, 0.36)';
+    // 1. Deep shadow & chiseled dark basalt outer base ring
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 4;
+
+    const baseGrad = ctx.createRadialGradient(ox, oy - r * 0.25, r * 0.15, ox, oy, r);
+    baseGrad.addColorStop(0, 'rgba(18, 16, 18, 0.62)');
+    baseGrad.addColorStop(0.76, 'rgba(28, 25, 27, 0.76)');
+    baseGrad.addColorStop(1, 'rgba(14, 12, 14, 0.88)');
+    ctx.fillStyle = baseGrad;
+    ctx.beginPath();
+    ctx.arc(ox, oy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Outer dark ink bevel + weathered stone rim
+    ctx.strokeStyle = 'rgba(8, 6, 7, 0.92)';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(ox, oy, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(104, 96, 86, 0.52)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(joy.originX, joy.originY, joy.maxRadius, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.arc(ox, oy, r - 2.5, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(232, 222, 200, 0.16)';
-    ctx.lineWidth = 1.2;
+    // Recessed antique-bone carved inner ring (matching dash_seal.png gold/bone fretwork)
+    ctx.strokeStyle = 'rgba(176, 156, 122, 0.42)';
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
-    ctx.arc(joy.originX, joy.originY, joy.maxRadius - 8, 0, Math.PI * 2);
+    ctx.arc(ox, oy, r - 9, 0, Math.PI * 2);
     ctx.stroke();
 
+    ctx.strokeStyle = 'rgba(8, 6, 7, 0.85)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(ox, oy, r - 11.2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 4 carved cardinal directional bone chevrons inset along the stone rim
+    ctx.fillStyle = 'rgba(196, 178, 142, 0.52)';
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2;
+      ctx.save();
+      ctx.translate(ox + Math.cos(a) * (r - 9), oy + Math.sin(a) * (r - 9));
+      ctx.rotate(a);
       ctx.beginPath();
-      ctx.moveTo(
-        joy.originX + Math.cos(a) * (joy.maxRadius - 6),
-        joy.originY + Math.sin(a) * (joy.maxRadius - 6)
-      );
-      ctx.lineTo(
-        joy.originX + Math.cos(a) * (joy.maxRadius + 2),
-        joy.originY + Math.sin(a) * (joy.maxRadius + 2)
-      );
+      ctx.moveTo(4.2, 0);
+      ctx.lineTo(-2.5, -3.2);
+      ctx.lineTo(-1.1, 0);
+      ctx.lineTo(-2.5, 3.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Subtle glowing ember direction groove when thumb is displaced
+    const dx = joy.currentX - ox;
+    const dy = joy.currentY - oy;
+    const disp = Math.hypot(dx, dy);
+    if (disp > 6) {
+      const tGrad = ctx.createLinearGradient(ox, oy, joy.currentX, joy.currentY);
+      tGrad.addColorStop(0, 'rgba(230, 138, 46, 0.08)');
+      tGrad.addColorStop(1, 'rgba(245, 181, 93, 0.48)');
+      ctx.strokeStyle = tGrad;
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.lineTo(joy.currentX, joy.currentY);
       ctx.stroke();
     }
 
-    ctx.strokeStyle = 'rgba(230, 138, 46, 0.45)';
-    ctx.lineWidth = 1.8;
+    // 2. Sculpted dark iron-stone & bone-rimmed thumb medallion
+    const kx = joy.currentX;
+    const ky = joy.currentY;
+    const kr = 21;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 3;
+
+    const knobGrad = ctx.createRadialGradient(kx - 4, ky - 5, 2, kx, ky, kr);
+    knobGrad.addColorStop(0, '#3c3638');
+    knobGrad.addColorStop(0.58, '#201c1e');
+    knobGrad.addColorStop(1, '#100d0f');
+    ctx.fillStyle = knobGrad;
     ctx.beginPath();
-    ctx.moveTo(joy.originX, joy.originY);
-    ctx.lineTo(joy.currentX, joy.currentY);
+    ctx.arc(kx, ky, kr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Carved weathered bone collar + crisp ink border
+    ctx.strokeStyle = '#090708';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(kx, ky, kr, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(28, 23, 25, 0.9)';
-    ctx.strokeStyle = PALETTE.bone;
-    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = 'rgba(206, 188, 152, 0.72)';
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.arc(joy.currentX, joy.currentY, 21, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.arc(kx, ky, kr - 2.4, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.fillStyle = PALETTE.ember;
+    // Warm carved ember diamond sigil in center of thumb medallion
+    const glow = ctx.createRadialGradient(kx, ky, 1, kx, ky, 9);
+    glow.addColorStop(0, 'rgba(245, 181, 93, 0.65)');
+    glow.addColorStop(1, 'rgba(230, 138, 46, 0)');
+    ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(joy.currentX, joy.currentY, 4.5, 0, Math.PI * 2);
+    ctx.arc(kx, ky, 9, 0, Math.PI * 2);
     ctx.fill();
+
+    ctx.fillStyle = PALETTE.emberBright;
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(kx, ky - 5.2);
+    ctx.lineTo(kx + 4.4, ky);
+    ctx.lineTo(kx, ky + 5.2);
+    ctx.lineTo(kx - 4.4, ky);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
     ctx.restore();
   }
