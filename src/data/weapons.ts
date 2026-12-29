@@ -1,10 +1,11 @@
 import { WeaponDefinition } from '../core/types';
 import { PALETTE } from './config';
+import { STRINGS } from './strings';
 
 export const WEAPONS: Record<string, WeaponDefinition> = {
   chitin_needle: {
     id: 'chitin_needle',
-    name: 'Bone Needle',
+    name: STRINGS.weapon.chitinNeedle,
     damage: 16,
     fireRate: 3.1,
     range: 355,

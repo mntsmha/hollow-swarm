@@ -1,4 +1,5 @@
 import { WaveBeat, WaveDefinition } from '../core/types';
+import { STRINGS } from './strings';
 
 export const WAVE_DURATION_SECONDS = 32;
 
@@ -36,7 +37,7 @@ const HANDCRAFTED_WAVES: readonly WaveDefinition[] = [
         breatherAfter: 2.8,
       },
     ],
-    subtitle: 'Hollow Skitter',
+    subtitle: STRINGS.waves.subtitles[0],
   },
   {
     // Wave 2: Introduces Horned Goliath (max 1-2 alive at any moment) as a dramatic tension beat
@@ -85,7 +86,7 @@ const HANDCRAFTED_WAVES: readonly WaveDefinition[] = [
         breatherAfter: 3.0,
       },
     ],
-    subtitle: 'Iron Vanguard',
+    subtitle: STRINGS.waves.subtitles[1],
   },
   {
     // Wave 3: Introduces Venom Tick Spitters along the arena perimeter with strict caps
@@ -130,7 +131,7 @@ const HANDCRAFTED_WAVES: readonly WaveDefinition[] = [
         breatherAfter: 2.8,
       },
     ],
-    subtitle: 'Bile Perimeter',
+    subtitle: STRINGS.waves.subtitles[2],
   },
   {
     // Wave 4: Tactical ambushes, pincers, and shielded spitter screens
@@ -178,7 +179,7 @@ const HANDCRAFTED_WAVES: readonly WaveDefinition[] = [
         breatherAfter: 2.7,
       },
     ],
-    subtitle: 'Pincer Nest',
+    subtitle: STRINGS.waves.subtitles[3],
   },
   {
     // Wave 5: Coordinated Chitin Siege with disciplined caps for readability
@@ -226,7 +227,7 @@ const HANDCRAFTED_WAVES: readonly WaveDefinition[] = [
         breatherAfter: 2.8,
       },
     ],
-    subtitle: 'Chitin Siege',
+    subtitle: STRINGS.waves.subtitles[4],
   },
 ];
 
@@ -291,6 +292,6 @@ export function getWaveDefinition(waveNumber: number): WaveDefinition {
       maxSpitters,
     },
     beats,
-    subtitle: `Abyssal Depths ${waveNumber}`,
+    subtitle: STRINGS.waves.endlessSubtitle(waveNumber),
   };
 }

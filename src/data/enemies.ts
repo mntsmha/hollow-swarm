@@ -1,10 +1,11 @@
 import { EnemyArchetypeId, EnemyDefinition } from '../core/types';
 import { PALETTE } from './config';
+import { STRINGS } from './strings';
 
 export const ENEMIES: Record<EnemyArchetypeId, EnemyDefinition> = {
   swarmer: {
     id: 'swarmer',
-    name: 'Skitter Mite',
+    name: STRINGS.enemies.swarmer,
     maxHp: 22,
     speed: 158,
     radius: 13.5,
@@ -12,16 +13,16 @@ export const ENEMIES: Record<EnemyArchetypeId, EnemyDefinition> = {
     xpValue: 11,
     xpTier: 'small',
     knockbackResist: 0.08,
-    bodyColor: '#191516',
-    plateColor: '#292221',
-    rimColor: '#6b5a52',
-    specularColor: '#c9b7a3',
+    bodyColor: '#3a2219',
+    plateColor: '#563122',
+    rimColor: '#9c6e50',
+    specularColor: '#e5d1ba',
     accentColor: PALETTE.ember,
-    ichorColor: '#3a2214',
+    ichorColor: '#2d1a10',
   },
   charger: {
     id: 'charger',
-    name: 'Horned Goliath',
+    name: STRINGS.enemies.charger,
     maxHp: 90,
     speed: 86,
     radius: 24,
@@ -29,12 +30,12 @@ export const ENEMIES: Record<EnemyArchetypeId, EnemyDefinition> = {
     xpValue: 38,
     xpTier: 'large',
     knockbackResist: 0.78,
-    bodyColor: '#171316',
-    plateColor: '#292026',
-    rimColor: '#755c65',
-    specularColor: '#d4c3be',
+    bodyColor: '#2c191e',
+    plateColor: '#422229',
+    rimColor: '#9a7a78',
+    specularColor: '#e4d5cc',
     accentColor: PALETTE.crimson,
-    ichorColor: '#3b1620',
+    ichorColor: '#33121b',
     chargeTriggerRange: 325,
     chargeWindup: 0.74,
     chargeDuration: 0.52,
@@ -44,7 +45,7 @@ export const ENEMIES: Record<EnemyArchetypeId, EnemyDefinition> = {
   },
   spitter: {
     id: 'spitter',
-    name: 'Venom Tick',
+    name: STRINGS.enemies.spitter,
     maxHp: 40,
     speed: 110,
     radius: 16.5,

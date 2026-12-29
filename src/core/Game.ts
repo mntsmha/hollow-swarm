@@ -11,6 +11,7 @@ import { ParticleSystem } from '../systems/ParticleSystem';
 import { RenderSystem } from '../systems/RenderSystem';
 import { WaveSystem } from '../systems/WaveSystem';
 import { UIManager } from '../ui/UIManager';
+import { AssetLoader } from './AssetLoader';
 import { Camera } from './Camera';
 import { GameLoop } from './GameLoop';
 import { InputManager } from './InputManager';
@@ -20,6 +21,7 @@ export class Game {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
 
+  private readonly assets: AssetLoader;
   private readonly loop: GameLoop;
   private readonly camera: Camera;
   private readonly input: InputManager;
@@ -56,10 +58,11 @@ export class Game {
     }
     this.ctx = context;
 
+    this.assets = new AssetLoader();
     this.camera = new Camera();
     this.audio = new AudioEngine();
     this.particles = new ParticleSystem();
-    this.renderer = new RenderSystem();
+    this.renderer = new RenderSystem(this.assets);
     this.combat = new CombatSystem();
     this.collision = new CollisionSystem();
     this.waves = new WaveSystem();
@@ -122,6 +125,7 @@ export class Game {
     this.xpGems = [];
     this.particles.clear();
     this.waves.clearBurrows();
+    this.ui.resetHudState();
 
     this.runTimeSurvived = 0;
     this.kills = 0;
@@ -141,6 +145,7 @@ export class Game {
   private setState(next: GameState): void {
     this.state = next;
     this.input.setGameplayActive(next === 'PLAYING' || next === 'WAVE_CLEAR');
+    this.audio.setAmbientDucked(next === 'PAUSED' || next === 'UPGRADE' || next === 'GAMEOVER');
     this.ui.setState(next);
   }
 
@@ -247,7 +252,8 @@ export class Game {
       this.player.facingAngle = Math.sin(this.elapsedTime * 0.42) * 0.35;
       this.player.aimAngle = this.player.facingAngle;
       this.player.updateCloakIdle(dt);
-      this.camera.update(dt, this.player.x, this.player.y, 0, 0, ARENA_CONFIG);
+      // Showcase the armored Hunter cleanly on the left side of the cavern looking toward the title
+      this.camera.update(dt, this.player.x + 210, this.player.y, 0, 0, ARENA_CONFIG);
       return;
     }
 

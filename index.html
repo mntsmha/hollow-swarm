@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="ar" dir="rtl">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -7,85 +7,92 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#090708" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta
       name="description"
-      content="Hollow Swarm — Subterranean ink, bone & ember landscape action wave roguelike."
+      content="سِرب الأعماق — لعبة بقاء وموجات سوداوية في كهوف الحشرات المدرّعة."
     />
-    <title>Hollow Swarm — Action Wave Roguelike</title>
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23090708'/%3E%3Cpath d='M9 9C6 13 6 19 10 22M23 9C26 13 26 19 22 22' stroke='%23e8dec8' stroke-width='2.5' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='16' cy='17' r='7.2' fill='%23e8dec8' stroke='%23090708' stroke-width='1.8'/%3E%3Ccircle cx='13' cy='16' r='1.7' fill='%23090708'/%3E%3Ccircle cx='19' cy='16' r='1.7' fill='%23090708'/%3E%3Ccircle cx='13' cy='16' r='0.6' fill='%23e68a2e'/%3E%3Ccircle cx='19' cy='16' r='0.6' fill='%23e68a2e'/%3E%3C/svg%3E"
-    />
+    <title>سِرب الأعماق — صيد الكُهوف المظلمة</title>
+    <link rel="icon" type="image/png" href="./assets/ui/mask_full.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=DM+Sans:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Cairo:wght@400..800&family=Reem+Kufi:wght@400..700&display=swap"
       rel="stylesheet"
     />
   </head>
   <body>
     <main id="app-root" class="app-root">
-      <canvas id="game-canvas" class="game-canvas" aria-label="Hollow Swarm game arena"></canvas>
+      <canvas id="game-canvas" class="game-canvas" aria-label="ساحة معركة سرب الأعماق"></canvas>
 
-      <!-- Sculpted Subterranean HUD -->
-      <header id="hud-overlay" class="hud hidden" aria-label="Game status">
+      <!-- Sculpted Subterranean Arabic RTL HUD -->
+      <header id="hud-overlay" class="hud hidden" dir="rtl" aria-label="حالة القتال">
         <div class="hud-top">
-          <!-- Top Left: Segmented Carved Shell Gauge & Active Relics -->
-          <div class="hud-left">
-            <div class="shell-gauge">
-              <div class="shell-gauge-head">
-                <span class="shell-title">
-                  <svg class="shell-crest-icon" viewBox="0 0 20 20" aria-hidden="true">
-                    <path
-                      d="M10 2L17 5.5V10.5C17 14.5 14 17.5 10 19C6 17.5 3 14.5 3 10.5V5.5L10 2Z"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                    />
-                    <path d="M10 5.5V15.5" stroke="currentColor" stroke-width="1.3" opacity="0.7" />
-                  </svg>
-                  SHELL
-                </span>
-                <span id="hud-hp-text" class="shell-value">100 / 100</span>
-              </div>
-              <div class="shell-track">
-                <div id="hud-hp-ghost" class="shell-ghost"></div>
-                <div id="hud-hp-fill" class="shell-fill"></div>
-                <div class="shell-notches" aria-hidden="true">
-                  <span></span><span></span><span></span><span></span>
-                </div>
-              </div>
-            </div>
+          <!-- Start edge (Top Right in RTL): Sculpted Carapace Masks & Active Relics -->
+          <div class="hud-masks-cluster">
+            <div id="hud-masks" class="carapace-masks" aria-label="أقنعة الصحة العظمية"></div>
             <div class="hud-subrow">
-              <span id="hud-level-badge" class="rank-sigil">LV 1</span>
-              <div id="hud-upgrade-strip" class="relic-strip" aria-label="Active relics"></div>
+              <span id="hud-level-badge" class="rank-sigil">رتبة 1</span>
+              <div id="hud-upgrade-strip" class="relic-strip" aria-label="الآثار النشطة"></div>
             </div>
           </div>
 
-          <!-- Top Center: Compact Chiseled Wave Crest -->
+          <!-- Top Center: Carved Basalt Stone Wave Crest + Integrated Progress Vein -->
           <div class="hud-center">
             <div class="wave-crest">
-              <span id="hud-wave-label" class="wave-label">WAVE I</span>
-              <span class="wave-sep" aria-hidden="true"></span>
-              <span id="hud-wave-timer" class="wave-timer">0:30</span>
+              <div class="wave-crest-row">
+                <span id="hud-wave-label" class="wave-label">الموجة 1</span>
+                <span class="wave-sep" aria-hidden="true"></span>
+                <span id="hud-wave-timer" class="wave-timer" dir="ltr">0:30</span>
+              </div>
+              <div class="wave-progress-track" aria-hidden="true">
+                <div id="hud-wave-progress" class="wave-progress-fill"></div>
+              </div>
             </div>
           </div>
 
-          <!-- Top Right: Kills, Mute, Pause -->
-          <div class="hud-right">
-            <div class="kills-crest" title="Insects Slain">
+          <!-- End edge (Top Left in RTL): Kills Counter + Fullscreen + Sound + Pause -->
+          <div class="hud-controls-cluster">
+            <div class="kills-crest" title="الحشرات المصطادة">
               <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
                 <path
                   d="M12 3c-4.2 0-7.5 3-7.5 7.2 0 2.6 1.4 4.8 3.5 6L7.3 20.5h9.4L16 16.2c2.1-1.2 3.5-3.4 3.5-6C19.5 6 16.2 3 12 3zm-2.8 8.2a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5.6 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"
                   fill="currentColor"
                 />
               </svg>
-              <span id="hud-kills">0</span>
+              <span id="hud-kills" dir="ltr">0</span>
             </div>
-            <button id="btn-mute" class="stone-btn" type="button" aria-label="Toggle audio" title="Toggle audio">
+
+            <button
+              id="btn-fullscreen"
+              class="stone-btn"
+              type="button"
+              aria-label="ملء الشاشة"
+              title="ملء الشاشة"
+            >
+              <svg id="icon-fs-enter" class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 9V4h5v2H6v3H4zm14-3h-3V4h5v5h-2V6zM6 18h3v2H4v-5h2v3zm12-3h2v5h-5v-2h3v-3z"
+                  fill="currentColor"
+                />
+              </svg>
+              <svg id="icon-fs-exit" class="icon-svg hidden" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M7 9H4V7h5v5H7V9zm10 0v3h-2V7h5v2h-3zM7 15v-2h2v5H4v-2h3v-1zm8 3v-5h5v2h-3v3h-2z"
+                  fill="currentColor"
+                />
+              </svg>
+            </button>
+
+            <button
+              id="btn-mute"
+              class="stone-btn"
+              type="button"
+              aria-label="كتم أو تشغيل الصوت"
+              title="كتم أو تشغيل الصوت"
+            >
               <svg id="icon-sound-on" class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
                 <path
                   d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4.03v8.06A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z"
@@ -99,7 +106,14 @@
                 />
               </svg>
             </button>
-            <button id="btn-pause" class="stone-btn" type="button" aria-label="Pause game" title="Pause (Esc)">
+
+            <button
+              id="btn-pause"
+              class="stone-btn"
+              type="button"
+              aria-label="إيقاف مؤقت"
+              title="إيقاف مؤقت (Esc)"
+            >
               <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M6.5 5h3.5v14H6.5V5zm7.5 0h3.5v14H14V5z" fill="currentColor" />
               </svg>
@@ -110,126 +124,154 @@
         <!-- Engraved Wave Announcement Banner -->
         <div id="wave-banner" class="wave-banner hidden" aria-live="polite">
           <span class="banner-rule" aria-hidden="true"></span>
-          <span id="wave-banner-text" class="wave-banner-text">WAVE I — HOLLOW SKITTER</span>
+          <span id="wave-banner-text" class="wave-banner-text">الموجة 1 — زحفُ الجُحور</span>
           <span class="banner-rule" aria-hidden="true"></span>
         </div>
 
-        <!-- Sculpted Translucent Right-Side Dash Medallion -->
-        <button id="btn-dash" class="dash-medallion" type="button" aria-label="Dash">
-          <svg class="dash-ring-svg" viewBox="0 0 88 88" aria-hidden="true">
-            <circle class="dash-ring-groove" cx="44" cy="44" r="38" />
-            <circle id="dash-ring-progress" class="dash-ring-progress" cx="44" cy="44" r="38" />
-          </svg>
-          <span class="dash-medallion-core">
-            <svg class="dash-glyph" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M14 2.5L4.5 13.5h6.2L9.6 21.5l9.9-11h-6.2L14 2.5z"
-                fill="currentColor"
-              />
+        <!-- Fixed LTR Touch Gameplay Controls Layer (Joystick LEFT half, Dash strictly RIGHT) -->
+        <div id="controls-layer" class="controls-layer" dir="ltr">
+          <button id="btn-dash" class="dash-medallion" type="button" aria-label="اندفاع سريع">
+            <svg class="dash-ring-svg" viewBox="0 0 92 92" aria-hidden="true">
+              <circle class="dash-ring-groove" cx="46" cy="46" r="41" />
+              <circle id="dash-ring-progress" class="dash-ring-progress" cx="46" cy="46" r="41" />
             </svg>
-            <span class="dash-label">DASH</span>
-          </span>
-        </button>
+            <span class="dash-medallion-core" dir="rtl">
+              <svg class="dash-glyph" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M14 2.5L4.5 13.5h6.2L9.6 21.5l9.9-11h-6.2L14 2.5z"
+                  fill="currentColor"
+                />
+              </svg>
+              <span class="dash-label">اندفاع</span>
+            </span>
+          </button>
+        </div>
 
-        <!-- Bottom Carved Essence Groove -->
-        <div class="xp-groove-wrap" aria-label="Experience progress">
+        <!-- Sleek Recessed Bottom Essence Vein (XP) -->
+        <div class="xp-groove-wrap" aria-label="تقدّم الخبرة">
           <div class="xp-groove-track">
             <div id="hud-xp-fill" class="xp-groove-fill"></div>
           </div>
         </div>
       </header>
 
-      <!-- Living Canvas Start Screen Overlay -->
-      <section id="screen-start" class="screen-overlay start-screen" aria-label="Start screen">
-        <div class="title-stage">
-          <p class="engraved-kicker">SUBTERRANEAN CHITIN ARENA</p>
-          <h1 class="game-title">HOLLOW SWARM</h1>
-          <div class="bone-divider" aria-hidden="true">
-            <span></span>
-            <svg viewBox="0 0 24 12" width="22" height="11">
-              <path d="M12 1L17 6L12 11L7 6L12 1Z" fill="currentColor" />
-            </svg>
-            <span></span>
-          </div>
-          <p class="start-tagline">Outlast sculpted insect waves. Carve new relics between every swarm.</p>
-          <button id="btn-start" class="carved-cta" type="button">
-            <span>DESCEND</span>
-            <svg class="cta-chevron" viewBox="0 0 24 24" aria-hidden="true">
+      <!-- Living Subterranean Start Screen Overlay -->
+      <section id="screen-start" class="screen-overlay start-screen" dir="rtl" aria-label="شاشة البداية">
+        <div class="start-corner-tools">
+          <button
+            id="btn-start-fullscreen"
+            class="stone-btn"
+            type="button"
+            aria-label="ملء الشاشة"
+            title="ملء الشاشة"
+          >
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
               <path
-                d="M5 12h14m-5.5-5.5L19 12l-5.5 5.5"
-                stroke="currentColor"
-                stroke-width="2.1"
-                fill="none"
-                stroke-linecap="round"
-                stroke-linejoin="round"
+                d="M4 9V4h5v2H6v3H4zm14-3h-3V4h5v5h-2V6zM6 18h3v2H4v-5h2v3zm12-3h2v5h-5v-2h3v-3z"
+                fill="currentColor"
               />
             </svg>
           </button>
+        </div>
+
+        <div class="title-stage">
+          <p id="start-kicker" class="engraved-kicker">سَاحَة الكُهُوف السُّفْلِيَّة</p>
+          <h1 id="start-title" class="game-title">سِرْب الأعماق</h1>
+          <div class="bone-divider" aria-hidden="true">
+            <span></span>
+            <img class="divider-mask-icon" src="./assets/ui/mask_full.png" alt="" />
+            <span></span>
+          </div>
+          <p id="start-tagline" class="start-tagline">
+            اصمُد أمام موجات الحشرات المدرّعة، وانتزع آثار العظم بين كل غارة.
+          </p>
+          <button id="btn-start" class="carved-cta" type="button">
+            <span id="start-cta-label">ابدأ الصيد</span>
+          </button>
           <div class="controls-strip">
-            <span><kbd>WASD</kbd> / Left Thumb Move</span>
-            <span class="dot-sep" aria-hidden="true">•</span>
-            <span><kbd>SPACE</kbd> / Dash Seal</span>
-            <span class="dot-sep" aria-hidden="true">•</span>
-            <span>Auto-Aim Bone Needles</span>
+            <span id="ctrl-move">التحرك: <kbd dir="ltr">WASD</kbd> أو الإبهام الأيسر</span>
+            <span class="dot-sep" aria-hidden="true">◆</span>
+            <span id="ctrl-dash">الاندفاع: <kbd dir="ltr">SPACE</kbd> أو اليمين</span>
+            <span class="dot-sep" aria-hidden="true">◆</span>
+            <span id="ctrl-aim">تصويبٌ تلقائي نحو الأقرب</span>
           </div>
         </div>
       </section>
 
-      <!-- Carved Relic Tablets Overlay (1 of 3 between waves) -->
-      <section id="screen-upgrade" class="screen-overlay modal-screen hidden" aria-label="Choose a relic">
+      <!-- Carved Basalt Stone Monolith Tablets (Upgrade Selection) -->
+      <section
+        id="screen-upgrade"
+        class="screen-overlay modal-screen hidden"
+        dir="rtl"
+        aria-label="اختيار أثر عظمي"
+      >
         <div class="relic-sanctum">
           <div class="sanctum-header">
-            <p id="upgrade-subtitle" class="engraved-kicker">WAVE I CLEARED</p>
-            <h2 class="sanctum-title">CHOOSE A RELIC</h2>
+            <p id="upgrade-subtitle" class="engraved-kicker">انقشعت الموجة 1 — استعدّ للموجة 2</p>
+            <h2 id="upgrade-title" class="sanctum-title">اختر أثراً عظميّاً</h2>
           </div>
           <div id="upgrade-cards" class="relic-tablets" role="list"></div>
         </div>
       </section>
 
-      <!-- Carved Stone Pause Overlay -->
-      <section id="screen-pause" class="screen-overlay modal-screen hidden" aria-label="Game paused">
+      <!-- Carved Basalt Altar Pause Overlay -->
+      <section
+        id="screen-pause"
+        class="screen-overlay modal-screen hidden"
+        dir="rtl"
+        aria-label="توقف اللعب مؤقتاً"
+      >
         <div class="carved-slab compact-slab">
-          <p class="engraved-kicker">DESCENT SUSPENDED</p>
-          <h2 class="sanctum-title">PAUSED</h2>
+          <p id="pause-kicker" class="engraved-kicker">توقّفَ الصيد</p>
+          <h2 id="pause-title" class="sanctum-title">استراحةٌ في الكهف</h2>
           <div class="slab-actions">
-            <button id="btn-resume" class="carved-cta" type="button">RESUME HUNT</button>
-            <button id="btn-pause-restart" class="carved-secondary" type="button">RESTART RUN</button>
+            <button id="btn-resume" class="carved-cta" type="button">
+              <span id="pause-resume-label">مواصلة الصيد</span>
+            </button>
+            <button id="btn-pause-restart" class="carved-secondary" type="button">
+              <span id="pause-restart-label">إعادة الهبوط</span>
+            </button>
           </div>
         </div>
       </section>
 
-      <!-- Carved Epitaph Game Over Overlay -->
-      <section id="screen-gameover" class="screen-overlay modal-screen hidden" aria-label="Game over">
+      <!-- Carved Epitaph Altar Game Over Overlay -->
+      <section
+        id="screen-gameover"
+        class="screen-overlay modal-screen hidden"
+        dir="rtl"
+        aria-label="نهاية الجولة"
+      >
         <div class="carved-slab epitaph-slab">
-          <p class="engraved-kicker crimson-kicker">SHELL SHATTERED</p>
-          <h2 class="sanctum-title">THE SWARM PREVAILED</h2>
+          <p id="gameover-kicker" class="engraved-kicker crimson-kicker">تَهشّمت القِشرة</p>
+          <h2 id="gameover-title" class="sanctum-title">ابتلعكَ السِّرب</h2>
           <div class="epitaph-stats">
             <div class="epitaph-stat">
-              <span class="stat-label">WAVE</span>
-              <span id="stat-wave" class="stat-value">1</span>
+              <span id="stat-wave-label" class="stat-label">الموجة</span>
+              <span id="stat-wave" class="stat-value" dir="ltr">1</span>
             </div>
             <div class="epitaph-stat">
-              <span class="stat-label">SURVIVED</span>
-              <span id="stat-time" class="stat-value">0:00</span>
+              <span id="stat-time-label" class="stat-label">البقاء</span>
+              <span id="stat-time" class="stat-value" dir="ltr">0:00</span>
             </div>
             <div class="epitaph-stat">
-              <span class="stat-label">SLAIN</span>
-              <span id="stat-kills" class="stat-value">0</span>
+              <span id="stat-kills-label" class="stat-label">الصيد</span>
+              <span id="stat-kills" class="stat-value" dir="ltr">0</span>
             </div>
             <div class="epitaph-stat">
-              <span class="stat-label">RANK</span>
-              <span id="stat-level" class="stat-value">1</span>
+              <span id="stat-level-label" class="stat-label">الرتبة</span>
+              <span id="stat-level" class="stat-value" dir="ltr">1</span>
             </div>
           </div>
           <div id="gameover-upgrades" class="epitaph-relics"></div>
           <button id="btn-retry" class="carved-cta" type="button">
-            <span>RISE AGAIN</span>
+            <span id="gameover-retry-label">عُد إلى الصيد</span>
           </button>
         </div>
       </section>
 
       <!-- Portrait Orientation Hint (Mobile) -->
-      <div id="portrait-hint" class="portrait-hint" aria-live="polite">
+      <div id="portrait-hint" class="portrait-hint" dir="rtl" aria-live="polite">
         <div class="portrait-hint-box">
           <svg class="rotate-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -237,7 +279,7 @@
               fill="currentColor"
             />
           </svg>
-          <span>Rotate to Landscape for cavern view</span>
+          <span id="portrait-hint-text">أدِرْ الشاشة للوضع العرضي لتجربة الكهف الكاملة</span>
         </div>
       </div>
     </main>

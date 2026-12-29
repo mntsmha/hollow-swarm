@@ -170,14 +170,15 @@ export class CombatSystem {
     const pierce = player.pierceCount;
 
     player.fireCooldown = 1 / player.fireRate;
-    player.muzzleRecoil = 1;
+    player.triggerWeaponSwing();
 
-    // Crisp sweeping slash flash at Hunter's blade front
+    // Crisp sweeping slash flash synced with Hunter's curved scythe-needle strike
     ctx.particles.spawnSlashArc(
-      player.x + Math.cos(player.aimAngle) * (player.radius + 7),
-      player.y + Math.sin(player.aimAngle) * (player.radius + 7),
+      player.x + Math.cos(player.aimAngle) * (player.radius + 14),
+      player.y + Math.sin(player.aimAngle) * (player.radius + 14),
       player.aimAngle,
-      pierce > 0 ? PALETTE.emberBright : PALETTE.boneHighlight
+      pierce > 0 ? PALETTE.emberBright : PALETTE.boneHighlight,
+      player.weaponSwingDir
     );
 
     const startOffset = -((count - 1) * spread) * 0.5;

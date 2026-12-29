@@ -1,10 +1,17 @@
-import { UpgradeId, Vec2, clamp, normalize } from '../core/types';
+import { UpgradeId, clamp, normalize } from '../core/types';
 import { ARENA_CONFIG, PLAYER_CONFIG } from '../data/config';
 import { ORBITAL_WISP_CONFIG, WEAPONS } from '../data/weapons';
 
 export interface LevelUpResult {
   leveledUp: boolean;
   levelsGained: number;
+}
+
+function wrapAngleDiff(target: number, current: number): number {
+  let diff = (target - current) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
 }
 
 export class Player {
@@ -29,11 +36,17 @@ export class Player {
   public targetX = 0;
   public targetY = 0;
   public walkPhase = 0;
+  public isMoving = false;
   public muzzleRecoil = 0;
-  public cloakTime = 0;
 
-  // Procedural multi-segment flowing cloak spine behind the Hunter
-  public readonly cloakNodes: Vec2[] = [];
+  // Heavy tattered cloth cloak orientation & billowing frame phase (no worm ribbon!)
+  public cloakAngle = 0;
+  public cloakPhase = 0;
+
+  // Curved scythe-needle melee/launch weapon swing kinematics
+  public weaponSwingTimer = 0;
+  public readonly weaponSwingDuration = 0.16;
+  public weaponSwingDir: 1 | -1 = 1;
 
   // Dash state
   public isDashing = false;
@@ -54,9 +67,13 @@ export class Player {
   constructor(startX: number, startY: number) {
     this.x = startX;
     this.y = startY;
-    for (let i = 0; i < 6; i++) {
-      this.cloakNodes.push({ x: startX - i * 7, y: startY });
-    }
+    this.cloakAngle = this.facingAngle;
+  }
+
+  public triggerWeaponSwing(): void {
+    this.weaponSwingDir = this.weaponSwingDir === 1 ? -1 : 1;
+    this.weaponSwingTimer = this.weaponSwingDuration;
+    this.muzzleRecoil = 1;
   }
 
   public getUpgradeStacks(id: UpgradeId): number {
@@ -202,6 +219,9 @@ export class Player {
     if (this.muzzleRecoil > 0) {
       this.muzzleRecoil = Math.max(0, this.muzzleRecoil - dt * 7);
     }
+    if (this.weaponSwingTimer > 0) {
+      this.weaponSwingTimer = Math.max(0, this.weaponSwingTimer - dt);
+    }
 
     for (const [enemyId, timer] of this.orbitalHitCooldowns) {
       const next = timer - dt;
@@ -236,7 +256,10 @@ export class Player {
       this.vy += (targetVy - this.vy) * factor;
 
       if (hasInput) {
-        this.facingAngle = Math.atan2(moveY, moveX);
+        const desiredFacing = Math.atan2(moveY, moveX);
+        this.facingAngle += wrapAngleDiff(desiredFacing, this.facingAngle) * (1 - Math.exp(-16 * dt));
+      } else if (this.hasTarget) {
+        this.facingAngle += wrapAngleDiff(this.aimAngle, this.facingAngle) * (1 - Math.exp(-10 * dt));
       }
     }
 
@@ -248,53 +271,29 @@ export class Player {
     this.y = clamp(this.y, pad, ARENA_CONFIG.height - pad);
 
     const speedMag = Math.hypot(this.vx, this.vy);
-    if (speedMag > 14) {
-      this.walkPhase += (speedMag / 48) * dt * Math.PI;
-    } else {
-      this.walkPhase += dt * 1.4;
+    this.isMoving = speedMag > 20;
+    if (this.isMoving) {
+      this.walkPhase += (speedMag / 54) * dt * Math.PI;
     }
 
-    this.updateCloakPhysics(dt, speedMag);
+    this.updateCloakMotion(dt, speedMag);
   }
 
   public updateCloakIdle(dt: number): void {
-    this.updateCloakPhysics(dt, 0);
+    this.isMoving = false;
+    this.updateCloakMotion(dt, 0);
   }
 
-  private updateCloakPhysics(dt: number, speedMag: number): void {
-    this.cloakTime += dt;
-    const backX = -Math.cos(this.facingAngle);
-    const backY = -Math.sin(this.facingAngle);
-    const perpX = -backY;
-    const perpY = backX;
+  private updateCloakMotion(dt: number, speedMag: number): void {
+    // Cloak sprite billows softly in idle cave breeze and vigorously when striding or dashing
+    const billowRate = this.isDashing ? 16 : speedMag > 25 ? 8.5 : 3.2;
+    this.cloakPhase += dt * billowRate;
 
-    // Anchor node 0 right behind the Hunter's shoulders
-    this.cloakNodes[0].x = this.x + backX * 7;
-    this.cloakNodes[0].y = this.y + backY * 7;
-
-    const segLen = this.isDashing ? 9.5 : 6.4;
-    const flutterAmp = this.isDashing ? 2.8 : speedMag > 30 ? 3.2 : 1.7;
-    const flutterFreq = this.isDashing ? 18 : speedMag > 30 ? 11 : 3.2;
-
-    for (let i = 1; i < this.cloakNodes.length; i++) {
-      const prev = this.cloakNodes[i - 1];
-      const curr = this.cloakNodes[i];
-
-      // Gentle ambient subterranean breeze + velocity drag
-      const wave = Math.sin(this.cloakTime * flutterFreq - i * 0.95) * flutterAmp;
-      const driftX = (backX * (speedMag < 25 ? 42 : 24) + perpX * wave * 12) * dt;
-      const driftY = (backY * (speedMag < 25 ? 42 : 24) + perpY * wave * 12) * dt;
-      curr.x += driftX;
-      curr.y += driftY;
-
-      const dx = curr.x - prev.x;
-      const dy = curr.y - prev.y;
-      const d = Math.hypot(dx, dy);
-      if (d > 0.001) {
-        curr.x = prev.x + (dx / d) * segLen;
-        curr.y = prev.y + (dy / d) * segLen;
-      }
-    }
+    // Cloak lags slightly behind movement/facing direction for natural heavy cloth inertia
+    const trailTarget =
+      speedMag > 30 ? Math.atan2(this.vy, this.vx) : this.facingAngle;
+    const lagRate = this.isDashing ? 14 : speedMag > 30 ? 7.5 : 5.0;
+    this.cloakAngle += wrapAngleDiff(trailTarget, this.cloakAngle) * (1 - Math.exp(-lagRate * dt));
   }
 
   public takeDamage(amount: number): boolean {
@@ -319,7 +318,7 @@ export class Player {
       this.xpToNext = Math.round(
         PLAYER_CONFIG.baseXpToLevel * Math.pow(PLAYER_CONFIG.xpLevelGrowth, this.level - 1)
       );
-      this.hp = Math.min(this.maxHp, this.hp + 6);
+      this.hp = Math.min(this.maxHp, this.hp + 8);
     }
 
     return {

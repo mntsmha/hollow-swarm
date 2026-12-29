@@ -1,7 +1,7 @@
 {
   "name": "hollow-swarm",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Dark Chitin & Bioluminescent Action Wave Roguelike for Mobile Landscape and Web",
   "type": "module",
   "scripts": {

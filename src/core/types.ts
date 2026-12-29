@@ -91,10 +91,10 @@ export interface EnemyDefinition {
 export interface UpgradeDefinition {
   id: UpgradeId;
   name: string;
-  epithet: string; // mythic flavor subtitle instead of SaaS category badge
+  epithet: string;
   maxStacks: number;
   accentColor: string;
-  iconSvg: string;
+  iconPath: string;
   shortEffect: string;
   description: (nextStack: number) => string;
 }

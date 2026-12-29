@@ -29,7 +29,7 @@ export const GAME_FEEL_CONFIG = {
   waveClearDelay: 1.0,
   burrowTelegraphDuration: 0.85, // 0.85s ground crack telegraph before enemy emerges
   maxParticles: 340,
-  maxDecals: 105,
+  maxDecals: 36,
   maxDamageNumbers: 48,
 } as const;
 

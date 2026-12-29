@@ -264,14 +264,7 @@ export class CollisionSystem {
 
         if (levelResult.leveledUp) {
           ctx.audio.playLevelUp();
-          ctx.particles.spawnShockwave(player.x, player.y, 108, PALETTE.bone, 3.8, 0.42);
-          ctx.particles.spawnFloatingText(
-            player.x,
-            player.y - 34,
-            `LEVEL ${player.level}`,
-            PALETTE.emberBright,
-            1.28
-          );
+          ctx.particles.spawnShockwave(player.x, player.y, 76, PALETTE.emberBright, 2.4, 0.34);
           callbacks.onPlayerLevelUp(player.level);
         }
       }

@@ -2,21 +2,21 @@
   --bg-void: #090708;
   --stone-deep: #120f11;
   --stone-mid: #1b1618;
-  --stone-elevated: #231d20;
   --ink-line: #070506;
   --bone: #e8dec8;
   --bone-bright: #f7f0e2;
-  --bone-muted: #9f9484;
-  --bone-line: rgba(232, 222, 200, 0.24);
-  --bone-line-subtle: rgba(232, 222, 200, 0.13);
+  --bone-muted: #aba08e;
   --ember: #e68a2e;
   --ember-bright: #f5b55d;
   --ember-deep: #9c4717;
   --crimson: #c4283c;
-  --crimson-bright: #e84d5e;
+  --crimson-bright: #ef5868;
   --venom: #7fa650;
-  --font-display: 'Cinzel', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
-  --font-ui: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Sculpted Arabic subterranean typography — zero Arial/Tahoma */
+  --font-display: 'Reem Kufi', 'Amiri', serif;
+  --font-editorial: 'Amiri', 'Reem Kufi', serif;
+  --font-ui: 'Cairo', sans-serif;
 }
 
 *,
@@ -36,6 +36,7 @@ body {
   background-color: var(--bg-void);
   color: var(--bone);
   font-family: var(--font-ui);
+  line-height: 1.5;
   user-select: none;
   -webkit-user-select: none;
   overscroll-behavior: none;
@@ -60,7 +61,7 @@ body {
   display: none !important;
 }
 
-/* ==================== SCULPTED HUD ==================== */
+/* ==================== SCULPTED SUBTERRANEAN HUD (RTL) ==================== */
 .hud {
   position: fixed;
   inset: 0;
@@ -69,9 +70,9 @@ body {
   flex-direction: column;
   justify-content: space-between;
   padding:
-    max(10px, env(safe-area-inset-top))
+    max(9px, env(safe-area-inset-top))
     max(14px, env(safe-area-inset-right))
-    max(8px, env(safe-area-inset-bottom))
+    max(7px, env(safe-area-inset-bottom))
     max(14px, env(safe-area-inset-left));
   z-index: 10;
 }
@@ -83,111 +84,87 @@ body {
   gap: 10px;
 }
 
-.hud-left {
+/* Top-Start (Right in RTL): Sculpted Carapace Health Masks */
+.hud-masks-cluster {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 5px;
-  max-width: 230px;
 }
 
-/* Carved Segmented Shell Health Plate */
-.shell-gauge {
-  background: linear-gradient(180deg, rgba(24, 20, 22, 0.88) 0%, rgba(14, 11, 13, 0.92) 100%);
-  border: 1px solid var(--bone-line);
-  box-shadow:
-    inset 0 1px 0 rgba(247, 240, 226, 0.08),
-    0 4px 14px rgba(0, 0, 0, 0.55);
-  clip-path: polygon(
-    7px 0,
-    calc(100% - 7px) 0,
-    100% 7px,
-    100% calc(100% - 7px),
-    calc(100% - 7px) 100%,
-    7px 100%,
-    0 calc(100% - 7px),
-    0 7px
-  );
-  padding: 5px 10px 7px;
-}
-
-.shell-gauge-head {
+.carapace-masks {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: 4px;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 0;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.85));
 }
 
-.shell-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-family: var(--font-display);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  color: var(--bone-muted);
+.carapace-mask {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  display: block;
+  transition: transform 0.18s ease, opacity 0.2s ease, filter 0.2s ease;
 }
 
-.shell-crest-icon {
-  width: 12px;
-  height: 12px;
-  color: var(--bone);
+.carapace-mask[data-state='broken'] {
+  opacity: 0.72;
+  transform: scale(0.92);
 }
 
-.shell-value {
-  font-size: 11px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--bone);
+.carapace-masks.critical .carapace-mask[data-state='full'],
+.carapace-masks.critical .carapace-mask[data-state='cracked'] {
+  animation: maskDangerPulse 0.72s ease-in-out infinite alternate;
 }
 
-.shell-track {
-  position: relative;
-  height: 9px;
-  background: rgba(7, 5, 6, 0.95);
-  border: 1px solid rgba(232, 222, 200, 0.14);
-  overflow: hidden;
+.carapace-mask.mask-shatter {
+  animation: maskShatter 0.38s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.shell-ghost {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 100%;
-  background: rgba(230, 138, 46, 0.62);
-  transition: width 0.36s ease-out;
+.carapace-mask.mask-gleam {
+  animation: maskGleam 0.52s ease-out;
 }
 
-.shell-fill {
-  position: relative;
-  height: 100%;
-  width: 100%;
-  background: linear-gradient(90deg, #8e1d2d 0%, #c4283c 65%, #de4b45 100%);
-  transition: width 0.09s linear;
+@keyframes maskShatter {
+  0% {
+    transform: scale(1.22) rotate(0deg);
+    filter: brightness(1.7) drop-shadow(0 0 8px rgba(232, 77, 94, 0.9));
+  }
+  25% {
+    transform: translate(-3px, 2px) rotate(-11deg) scale(1.08);
+  }
+  55% {
+    transform: translate(3px, -2px) rotate(8deg) scale(0.92);
+  }
+  100% {
+    transform: scale(0.94) rotate(0deg);
+    filter: none;
+  }
 }
 
-.shell-fill.critical {
-  background: linear-gradient(90deg, #b81d33 0%, #ef4f5e 100%);
-  animation: pulseShell 0.65s ease-in-out infinite alternate;
+@keyframes maskGleam {
+  0% {
+    transform: scale(0.86);
+    filter: brightness(2) drop-shadow(0 0 12px rgba(245, 181, 93, 0.95));
+  }
+  50% {
+    transform: scale(1.16) translateY(-2px);
+    filter: brightness(1.35) drop-shadow(0 0 8px rgba(247, 240, 226, 0.8));
+  }
+  100% {
+    transform: scale(1);
+    filter: none;
+  }
 }
 
-.shell-notches {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  pointer-events: none;
-}
-
-.shell-notches span {
-  border-right: 1.5px solid rgba(9, 7, 8, 0.78);
-}
-
-@keyframes pulseShell {
+@keyframes maskDangerPulse {
   from {
-    opacity: 0.78;
+    filter: drop-shadow(0 0 2px rgba(196, 40, 60, 0.4));
   }
   to {
-    opacity: 1;
+    filter: drop-shadow(0 0 8px rgba(239, 88, 104, 0.9));
   }
 }
 
@@ -201,14 +178,34 @@ body {
 .rank-sigil {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
-  background: rgba(16, 13, 15, 0.88);
-  border: 1px solid var(--bone-line-subtle);
-  clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 5px 100%, 0 50%);
-  font-size: 10.5px;
+  padding: 2px 10px;
+  background: radial-gradient(circle at 50% 0%, rgba(42, 34, 34, 0.92), rgba(14, 11, 13, 0.92));
+  box-shadow:
+    inset 0 0 0 1px rgba(232, 222, 200, 0.16),
+    0 3px 10px rgba(0, 0, 0, 0.65);
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%);
+  font-family: var(--font-display);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
   color: var(--ember-bright);
+  line-height: 1.3;
+}
+
+.rank-sigil.rank-gleam {
+  animation: rankGleam 0.6s ease-out;
+}
+
+@keyframes rankGleam {
+  0% {
+    transform: scale(1.18);
+    color: var(--bone-bright);
+    filter: drop-shadow(0 0 8px rgba(245, 181, 93, 0.9));
+  }
+  100% {
+    transform: scale(1);
+    filter: none;
+  }
 }
 
 .relic-strip {
@@ -220,86 +217,110 @@ body {
 
 .hud-relic-pip {
   position: relative;
-  width: 23px;
-  height: 23px;
-  background: rgba(16, 13, 15, 0.9);
-  border: 1px solid var(--bone-line-subtle);
-  clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px);
+  width: 26px;
+  height: 26px;
+  background: radial-gradient(circle, rgba(28, 22, 24, 0.94), rgba(10, 8, 9, 0.95));
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1px rgba(232, 222, 200, 0.2),
+    0 2px 6px rgba(0, 0, 0, 0.72);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--pip-accent, var(--bone));
 }
 
-.hud-relic-pip .pip-icon {
-  width: 16px;
-  height: 16px;
+.hud-relic-pip .pip-icon-img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
   display: block;
-}
-
-.hud-relic-pip .pip-icon svg {
-  width: 100%;
-  height: 100%;
 }
 
 .hud-relic-pip .pip-count {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  background: #090708;
-  color: var(--bone);
-  font-size: 8.5px;
+  left: -2px;
+  bottom: -2px;
+  background: #0a0809;
+  color: var(--ember-bright);
+  font-size: 9px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
-  padding: 1px 2.5px;
+  padding: 1.5px 3.5px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px rgba(232, 222, 200, 0.24);
 }
 
-/* Top Center: Compact Chiseled Wave Crest */
+/* Top Center: Carved Basalt Stone Wave Crest */
 .hud-center {
   display: flex;
   justify-content: center;
 }
 
 .wave-crest {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 196px;
+  padding: 9px 30px 8px;
+  background: var(--bg-wave-crest) center / 100% 100% no-repeat;
+  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.8));
+}
+
+.wave-crest-row {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
-  padding: 5px 18px;
-  background: linear-gradient(180deg, rgba(24, 20, 22, 0.9) 0%, rgba(13, 10, 12, 0.94) 100%);
-  border: 1px solid var(--bone-line);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
-  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 10px 100%, 0 50%);
 }
 
 .wave-label {
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.16em;
   color: var(--ember-bright);
   white-space: nowrap;
+  line-height: 1.2;
 }
 
 .wave-sep {
   width: 1px;
-  height: 14px;
-  background: var(--bone-line);
+  height: 13px;
+  background: rgba(232, 222, 200, 0.28);
 }
 
 .wave-timer {
-  font-size: 16px;
-  line-height: 1;
+  font-family: var(--font-ui);
+  font-size: 15.5px;
+  line-height: 1.1;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--bone-bright);
 }
 
 .wave-timer.urgent {
-  color: var(--ember-bright);
+  color: var(--crimson-bright);
 }
 
-/* Top Right: Kills & Carved Stone Controls */
-.hud-right {
+.wave-progress-track {
+  width: 112px;
+  height: 3px;
+  background: rgba(7, 5, 6, 0.85);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.wave-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(270deg, var(--ember-bright), var(--ember), #8c3c16);
+  transition: width 0.16s linear;
+}
+
+/* Top End (Left in RTL): Kills + Carved Utility Stones */
+.hud-controls-cluster {
   display: flex;
   justify-content: flex-end;
   align-items: center;
@@ -312,9 +333,11 @@ body {
   gap: 6px;
   height: 34px;
   padding: 0 12px;
-  background: rgba(18, 15, 17, 0.88);
-  border: 1px solid var(--bone-line-subtle);
-  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
+  background: radial-gradient(circle at 50% 0%, rgba(34, 28, 30, 0.9), rgba(14, 11, 13, 0.92));
+  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px);
+  box-shadow:
+    inset 0 0 0 1px rgba(232, 222, 200, 0.18),
+    0 4px 10px rgba(0, 0, 0, 0.65);
   font-size: 13.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -331,23 +354,26 @@ body {
   pointer-events: auto;
   width: 34px;
   height: 34px;
-  background: rgba(20, 16, 18, 0.88);
-  border: 1px solid var(--bone-line);
-  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
+  border: none;
+  background: radial-gradient(circle at 45% 25%, rgba(42, 34, 37, 0.94), rgba(14, 11, 13, 0.95));
+  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px);
+  box-shadow:
+    inset 0 0 0 1px rgba(232, 222, 200, 0.24),
+    0 4px 12px rgba(0, 0, 0, 0.7);
   color: var(--bone);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color 0.14s ease, transform 0.1s ease;
+  transition: transform 0.1s ease, filter 0.14s ease;
 }
 
 .stone-btn:hover {
-  background: rgba(38, 31, 34, 0.95);
+  filter: brightness(1.18);
 }
 
 .stone-btn:active {
-  transform: scale(0.92);
+  transform: scale(0.9);
 }
 
 .icon-svg {
@@ -355,19 +381,25 @@ body {
   height: 17px;
 }
 
-/* Engraved Wave Banner */
+/* Engraved Wave Announcement Banner */
 .wave-banner {
   position: fixed;
-  top: 56px;
+  top: 66px;
   left: 50%;
   transform: translateX(-50%) translateY(-6px);
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  padding: 5px 18px;
-  background: linear-gradient(90deg, transparent 0%, rgba(14, 11, 13, 0.84) 18%, rgba(14, 11, 13, 0.84) 82%, transparent 100%);
+  padding: 6px 24px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(12, 9, 11, 0.88) 18%,
+    rgba(12, 9, 11, 0.88) 82%,
+    transparent 100%
+  );
   opacity: 0;
-  transition: opacity 0.3s ease, transform 0.3s ease;
+  transition: opacity 0.32s ease, transform 0.32s ease;
   pointer-events: none;
 }
 
@@ -382,47 +414,53 @@ body {
 }
 
 .banner-rule {
-  width: 24px;
-  height: 1px;
+  width: 28px;
+  height: 1.5px;
   background: linear-gradient(90deg, transparent, var(--ember), transparent);
 }
 
 .wave-banner-text {
   font-family: var(--font-display);
-  font-size: 13.5px;
+  font-size: 16px;
   font-weight: 700;
-  letter-spacing: 0.2em;
   color: var(--bone-bright);
   white-space: nowrap;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.95);
 }
 
-/* Sculpted Translucent Dash Medallion */
+/* ==================== FIXED LTR TOUCH CONTROLS LAYER ==================== */
+/* Keeps Joystick strictly LEFT half and Dash strictly BOTTOM-RIGHT regardless of Arabic RTL */
+.controls-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  direction: ltr;
+}
+
 .dash-medallion {
   pointer-events: auto;
   position: fixed;
   right: max(18px, env(safe-area-inset-right));
+  left: auto;
   bottom: max(22px, env(safe-area-inset-bottom));
-  width: 78px;
-  height: 78px;
+  width: 82px;
+  height: 82px;
+  border: none;
   border-radius: 50%;
-  border: 1px solid rgba(232, 222, 200, 0.22);
-  background: radial-gradient(circle at 38% 32%, rgba(35, 29, 32, 0.72), rgba(12, 9, 11, 0.78));
+  background: var(--bg-dash-seal) center / 100% 100% no-repeat;
   color: var(--bone-muted);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow:
-    inset 0 1px 2px rgba(247, 240, 226, 0.14),
-    0 8px 22px rgba(0, 0, 0, 0.56);
-  transition: transform 0.08s ease, color 0.15s ease, border-color 0.15s ease;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.82));
+  transition: transform 0.08s ease, filter 0.15s ease, color 0.15s ease;
   touch-action: none;
 }
 
 .dash-medallion.ready {
   color: var(--bone-bright);
-  border-color: rgba(230, 138, 46, 0.45);
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.82)) drop-shadow(0 0 8px rgba(230, 138, 46, 0.34));
 }
 
 .dash-medallion.active,
@@ -432,23 +470,23 @@ body {
 
 .dash-ring-svg {
   position: absolute;
-  inset: -1px;
-  width: calc(100% + 2px);
-  height: calc(100% + 2px);
+  inset: -2px;
+  width: calc(100% + 4px);
+  height: calc(100% + 4px);
   transform: rotate(-90deg);
 }
 
 .dash-ring-groove {
   fill: none;
   stroke: rgba(232, 222, 200, 0.12);
-  stroke-width: 3.5;
+  stroke-width: 3.2;
 }
 
 .dash-ring-progress {
   fill: none;
-  stroke: var(--ember);
-  stroke-width: 3.5;
-  stroke-linecap: butt;
+  stroke: var(--ember-bright);
+  stroke-width: 3.2;
+  stroke-linecap: round;
   transition: stroke-dashoffset 0.04s linear;
 }
 
@@ -457,49 +495,51 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 1px;
 }
 
 .dash-glyph {
-  width: 21px;
-  height: 21px;
+  width: 20px;
+  height: 20px;
   color: var(--ember-bright);
 }
 
 .dash-medallion:not(.ready) .dash-glyph {
   color: var(--bone-muted);
-  opacity: 0.65;
+  opacity: 0.6;
 }
 
 .dash-label {
   font-family: var(--font-display);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.16em;
+  line-height: 1.1;
 }
 
-/* Bottom Carved Essence Groove */
+/* Sleek Recessed Bottom Essence Vein (XP) */
 .xp-groove-wrap {
-  width: min(460px, 56vw);
+  width: min(440px, 52vw);
   margin: 0 auto;
 }
 
 .xp-groove-track {
   width: 100%;
-  height: 5px;
-  background: rgba(9, 7, 8, 0.9);
-  border: 1px solid rgba(232, 222, 200, 0.18);
+  height: 4px;
+  background: rgba(7, 5, 6, 0.85);
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px rgba(232, 222, 200, 0.12);
   overflow: hidden;
 }
 
 .xp-groove-fill {
   height: 100%;
   width: 0%;
-  background: linear-gradient(90deg, var(--bone-muted) 0%, var(--bone) 55%, var(--ember-bright) 100%);
+  background: linear-gradient(270deg, #ffe2a4 0%, var(--ember-bright) 55%, var(--ember) 100%);
+  box-shadow: 0 0 8px rgba(245, 181, 93, 0.55);
   transition: width 0.12s ease-out;
 }
 
-/* ==================== LIVING START SCREEN ==================== */
+/* ==================== LIVING SUBTERRANEAN START SCREEN ==================== */
 .screen-overlay {
   position: fixed;
   inset: 0;
@@ -517,14 +557,22 @@ body {
 .start-screen {
   background: radial-gradient(
     ellipse at 50% 50%,
-    rgba(9, 7, 8, 0.12) 0%,
-    rgba(9, 7, 8, 0.64) 68%,
-    rgba(6, 4, 5, 0.88) 100%
+    rgba(9, 7, 8, 0.16) 0%,
+    rgba(9, 7, 8, 0.66) 66%,
+    rgba(6, 4, 5, 0.9) 100%
   );
 }
 
+.start-corner-tools {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  display: flex;
+  gap: 8px;
+}
+
 .modal-screen {
-  background: rgba(7, 5, 6, 0.78);
+  background: rgba(6, 4, 6, 0.8);
   backdrop-filter: blur(4px);
 }
 
@@ -533,18 +581,17 @@ body {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  max-width: 580px;
-  padding: 20px 28px;
+  max-width: 600px;
+  padding: 16px 26px;
 }
 
 .engraved-kicker {
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.28em;
   color: var(--ember-bright);
-  margin-bottom: 6px;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+  margin-bottom: 4px;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
 }
 
 .crimson-kicker {
@@ -553,110 +600,100 @@ body {
 
 .game-title {
   font-family: var(--font-display);
-  font-size: clamp(32px, 5.6vw, 58px);
-  font-weight: 800;
-  letter-spacing: 0.15em;
-  line-height: 1.06;
+  font-size: clamp(36px, 6vw, 62px);
+  font-weight: 700;
+  line-height: 1.15;
   color: var(--bone-bright);
   text-shadow:
-    0 2px 0 #090708,
-    0 6px 26px rgba(0, 0, 0, 0.92);
+    0 3px 0 #090708,
+    0 8px 28px rgba(0, 0, 0, 0.94),
+    0 0 32px rgba(230, 138, 46, 0.22);
 }
 
 .bone-divider {
   display: flex;
   align-items: center;
   gap: 12px;
-  width: min(290px, 68vw);
-  color: var(--ember);
-  margin: 10px 0 12px;
+  width: min(300px, 68vw);
+  margin: 8px 0 10px;
 }
 
 .bone-divider span {
   flex: 1;
-  height: 1px;
+  height: 1.5px;
   background: linear-gradient(90deg, transparent, rgba(232, 222, 200, 0.45), transparent);
 }
 
-.start-tagline {
-  font-size: 14px;
-  color: var(--bone);
-  opacity: 0.85;
-  max-width: 420px;
-  line-height: 1.45;
-  margin-bottom: 22px;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92);
+.divider-mask-icon {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.9));
 }
 
+.start-tagline {
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--bone);
+  opacity: 0.9;
+  max-width: 450px;
+  line-height: 1.6;
+  margin-bottom: 18px;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
+}
+
+/* Carved Bone-and-Basalt Stone Primary CTA Button (real PNG ornament, zero CSS box!) */
 .carved-cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  min-width: 212px;
-  padding: 13px 32px;
-  border: 1px solid rgba(247, 240, 226, 0.55);
-  background: linear-gradient(180deg, #e8dec8 0%, #c6b69b 100%);
-  color: #140f0c;
+  gap: 8px;
+  min-width: 230px;
+  min-height: 58px;
+  padding: 12px 38px;
+  border: none;
+  background: var(--bg-btn-carved) center / 100% 100% no-repeat;
+  color: var(--bone-bright);
   font-family: var(--font-display);
-  font-size: 14.5px;
-  font-weight: 800;
-  letter-spacing: 0.18em;
+  font-size: 18px;
+  font-weight: 700;
   cursor: pointer;
-  clip-path: polygon(
-    11px 0,
-    calc(100% - 11px) 0,
-    100% 50%,
-    calc(100% - 11px) 100%,
-    11px 100%,
-    0 50%
-  );
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.7);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.78));
   transition: transform 0.12s ease, filter 0.14s ease;
 }
 
 .carved-cta:hover {
-  filter: brightness(1.06);
+  filter: brightness(1.16) drop-shadow(0 10px 24px rgba(0, 0, 0, 0.85))
+    drop-shadow(0 0 12px rgba(245, 181, 93, 0.3));
   transform: translateY(-1px);
 }
 
 .carved-cta:active {
-  transform: translateY(1px) scale(0.97);
-}
-
-.cta-chevron {
-  width: 17px;
-  height: 17px;
+  transform: translateY(1px) scale(0.96);
 }
 
 .carved-secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 212px;
-  padding: 10px 26px;
-  border: 1px solid var(--bone-line);
-  background: rgba(24, 19, 21, 0.92);
-  color: var(--bone);
+  min-width: 210px;
+  padding: 9px 26px;
+  border: none;
+  background: radial-gradient(circle at 50% 0%, rgba(36, 30, 32, 0.94), rgba(16, 13, 15, 0.96));
+  color: var(--bone-muted);
   font-family: var(--font-display);
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: 0.16em;
   cursor: pointer;
-  clip-path: polygon(
-    9px 0,
-    calc(100% - 9px) 0,
-    100% 50%,
-    calc(100% - 9px) 100%,
-    9px 100%,
-    0 50%
-  );
-  transition: background-color 0.14s ease, border-color 0.14s ease;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 10px 100%, 0 50%);
+  box-shadow: inset 0 0 0 1px rgba(232, 222, 200, 0.22);
+  transition: color 0.14s ease, filter 0.14s ease;
 }
 
 .carved-secondary:hover {
-  background: rgba(38, 31, 34, 0.96);
-  border-color: rgba(232, 222, 200, 0.42);
+  color: var(--bone-bright);
+  filter: brightness(1.18);
 }
 
 .controls-strip {
@@ -665,34 +702,39 @@ body {
   justify-content: center;
   align-items: center;
   gap: 6px 10px;
-  margin-top: 18px;
+  margin-top: 16px;
   font-size: 12px;
   color: var(--bone-muted);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
 }
 
 .dot-sep {
   opacity: 0.45;
+  color: var(--ember);
+  font-size: 9px;
 }
 
 kbd {
   display: inline-block;
-  padding: 1.5px 6px;
+  padding: 1px 6px;
+  margin: 0 2px;
   font-family: var(--font-ui);
   font-size: 10.5px;
   font-weight: 700;
-  color: var(--bone);
-  background: rgba(22, 18, 20, 0.85);
-  border: 1px solid rgba(232, 222, 200, 0.24);
+  color: var(--bone-bright);
+  background: rgba(20, 16, 18, 0.9);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(232, 222, 200, 0.24);
 }
 
-/* ==================== CARVED RELIC TABLETS (UPGRADE DRAFT) ==================== */
+/* ==================== CARVED BASALT MONOLITH TABLETS (UPGRADE DRAFT) ==================== */
+/* Zero CSS 1px boxes: uses real hand-inked weathered stone tablet_frame.png & PNG relic icons */
 .relic-sanctum {
   width: min(860px, 95vw);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 
 .sanctum-header {
@@ -701,11 +743,11 @@ kbd {
 
 .sanctum-title {
   font-family: var(--font-display);
-  font-size: clamp(20px, 3.2vw, 31px);
-  font-weight: 800;
-  letter-spacing: 0.18em;
+  font-size: clamp(22px, 3.4vw, 32px);
+  font-weight: 700;
+  line-height: 1.2;
   color: var(--bone-bright);
-  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.95);
 }
 
 .relic-tablets {
@@ -717,70 +759,32 @@ kbd {
 
 .relic-tablet {
   position: relative;
+  border: none;
+  background: var(--bg-tablet-frame) center / 100% 100% no-repeat;
+  color: var(--bone);
+  font-family: var(--font-ui);
+  cursor: pointer;
+  padding: 36px 40px 34px;
+  min-height: 326px;
+  display: flex;
+  flex-direction: column;
+  filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.84));
+  transition: transform 0.14s ease, filter 0.16s ease;
+}
+
+.tablet-inner {
+  flex: 1;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 16px 15px 14px;
-  border: none;
-  color: var(--bone);
-  font-family: var(--font-ui);
-  cursor: pointer;
-  background:
-    radial-gradient(circle at 50% 18%, rgba(232, 222, 200, 0.08), transparent 62%),
-    linear-gradient(180deg, #241e20 0%, #161214 58%, #100d0e 100%);
-  /* Chamfered carved stone monolith silhouette */
-  clip-path: polygon(
-    14px 0,
-    calc(100% - 14px) 0,
-    100% 14px,
-    100% calc(100% - 14px),
-    calc(100% - 14px) 100%,
-    14px 100%,
-    0 calc(100% - 14px),
-    0 14px
-  );
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.72);
-  transition: transform 0.14s ease, filter 0.14s ease;
-}
-
-/* Recessed ink & bone double-carved inner tablet border */
-.tablet-frame {
-  position: absolute;
-  inset: 5px;
-  pointer-events: none;
-  border: 1px solid rgba(232, 222, 200, 0.22);
-  clip-path: polygon(
-    10px 0,
-    calc(100% - 10px) 0,
-    100% 10px,
-    100% calc(100% - 10px),
-    calc(100% - 10px) 100%,
-    10px 100%,
-    0 calc(100% - 10px),
-    0 10px
-  );
-  box-shadow: inset 0 0 0 1px rgba(7, 5, 6, 0.85);
-}
-
-.relic-tablet::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 18%;
-  right: 18%;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--relic-accent, var(--bone)), transparent);
-  opacity: 0.72;
 }
 
 .relic-tablet:hover {
   transform: translateY(-4px);
-  filter: brightness(1.08);
-}
-
-.relic-tablet:hover .tablet-frame {
-  border-color: var(--relic-accent, var(--ember));
+  filter: brightness(1.12) drop-shadow(0 18px 28px rgba(0, 0, 0, 0.9))
+    drop-shadow(0 0 14px rgba(245, 181, 93, 0.28));
 }
 
 .relic-tablet:active {
@@ -789,12 +793,7 @@ kbd {
 
 .relic-tablet.chosen {
   transform: scale(1.03);
-  filter: brightness(1.22);
-}
-
-.relic-tablet.chosen .tablet-frame {
-  border-color: var(--ember-bright);
-  box-shadow: inset 0 0 24px rgba(230, 138, 46, 0.34);
+  filter: brightness(1.26) drop-shadow(0 0 22px rgba(245, 181, 93, 0.55));
 }
 
 .tablet-head {
@@ -803,11 +802,8 @@ kbd {
   justify-content: space-between;
   align-items: center;
   gap: 6px;
-  margin-bottom: 10px;
-  padding: 0 4px;
-  font-size: 9.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  margin-bottom: 8px;
+  font-size: 10.5px;
 }
 
 .tablet-epithet {
@@ -822,48 +818,48 @@ kbd {
 }
 
 .tablet-emblem {
-  width: 54px;
-  height: 54px;
+  width: 64px;
+  height: 64px;
   border-radius: 50%;
-  background: radial-gradient(circle at 40% 32%, #1d1719, #0b090a);
-  border: 1.5px solid rgba(232, 222, 200, 0.26);
-  box-shadow:
-    inset 0 2px 8px rgba(0, 0, 0, 0.85),
-    0 2px 10px rgba(0, 0, 0, 0.55);
-  color: var(--relic-accent, var(--bone));
+  background: radial-gradient(circle at 50% 42%, rgba(230, 152, 74, 0.16), rgba(9, 7, 8, 0.72) 72%);
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
-.tablet-emblem svg {
-  width: 34px;
-  height: 34px;
+.tablet-icon-img {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.85));
 }
 
 .tablet-name {
   font-family: var(--font-display);
-  font-size: 15.5px;
+  font-size: 17px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  line-height: 1.25;
   color: var(--bone-bright);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
 }
 
 .tablet-rule {
-  width: 44px;
-  height: 1px;
+  width: 56px;
+  height: 1.5px;
   margin: 7px 0 8px;
-  background: linear-gradient(90deg, transparent, rgba(232, 222, 200, 0.42), transparent);
+  background: linear-gradient(90deg, transparent, var(--relic-accent, var(--ember)), transparent);
+  opacity: 0.72;
 }
 
 .tablet-desc {
   font-size: 12.5px;
-  line-height: 1.42;
-  color: #bfb5a5;
+  line-height: 1.52;
+  color: #ccc2b2;
   flex: 1;
-  margin-bottom: 12px;
-  padding: 0 2px;
+  margin-bottom: 10px;
+  padding: 0 4px;
 }
 
 .tablet-foot {
@@ -871,60 +867,57 @@ kbd {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 8px 4px 0;
-  border-top: 1px solid rgba(232, 222, 200, 0.11);
+  padding-top: 7px;
+  border-top: 1px solid rgba(232, 222, 200, 0.12);
 }
 
 .tablet-effect {
-  font-family: var(--font-display);
-  font-size: 10.5px;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
   font-weight: 700;
-  letter-spacing: 0.1em;
   color: var(--relic-accent, var(--ember-bright));
 }
 
 .tablet-key {
-  width: 20px;
-  height: 20px;
-  border: 1px solid rgba(232, 222, 200, 0.2);
-  background: rgba(9, 7, 8, 0.72);
-  font-size: 10.5px;
+  width: 21px;
+  height: 21px;
+  border-radius: 4px;
+  background: rgba(8, 6, 7, 0.8);
+  box-shadow: inset 0 0 0 1px rgba(232, 222, 200, 0.22);
+  font-size: 11px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   color: var(--bone-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-/* ==================== CARVED SLABS (PAUSE & GAME OVER) ==================== */
+/* ==================== CARVED ALTAR SLABS (PAUSE & GAME OVER) ==================== */
 .carved-slab {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   text-align: center;
-  width: min(490px, 92vw);
-  padding: 24px 26px;
-  background:
-    radial-gradient(circle at 50% 10%, rgba(232, 222, 200, 0.07), transparent 55%),
-    linear-gradient(180deg, #211b1d 0%, #120e10 100%);
-  border: 1px solid var(--bone-line);
-  clip-path: polygon(
-    14px 0,
-    calc(100% - 14px) 0,
-    100% 14px,
-    100% calc(100% - 14px),
-    calc(100% - 14px) 100%,
-    14px 100%,
-    0 calc(100% - 14px),
-    0 14px
-  );
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
+  width: min(540px, 92vw);
+  min-height: 330px;
+  padding: 36px 46px 34px;
+  border: none;
+  background: var(--bg-slab-panel) center / 100% 100% no-repeat;
+  filter: drop-shadow(0 22px 44px rgba(0, 0, 0, 0.9));
+}
+
+.compact-slab {
+  width: min(460px, 88vw);
+  min-height: 280px;
 }
 
 .slab-actions {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 10px;
   margin-top: 18px;
 }
@@ -934,31 +927,32 @@ kbd {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
-  margin: 16px 0 14px;
+  margin: 14px 0 12px;
 }
 
 .epitaph-stat {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 9px 6px;
-  background: rgba(9, 7, 8, 0.76);
-  border: 1px solid rgba(232, 222, 200, 0.14);
+  gap: 2px;
+  padding: 8px 6px;
+  background: rgba(8, 6, 7, 0.62);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(232, 222, 200, 0.12);
 }
 
 .stat-label {
   font-family: var(--font-display);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.14em;
   color: var(--bone-muted);
 }
 
 .stat-value {
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--bone-bright);
+  line-height: 1.2;
 }
 
 .epitaph-relics {
@@ -966,8 +960,8 @@ kbd {
   flex-wrap: wrap;
   justify-content: center;
   gap: 6px;
-  margin-bottom: 16px;
-  max-height: 62px;
+  margin-bottom: 14px;
+  max-height: 60px;
   overflow: hidden;
 }
 
@@ -975,37 +969,33 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 8px;
-  background: rgba(9, 7, 8, 0.84);
-  border: 1px solid rgba(232, 222, 200, 0.16);
-  font-size: 11px;
+  padding: 3px 9px;
+  background: rgba(8, 6, 7, 0.78);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(232, 222, 200, 0.14);
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--bone);
 }
 
-.epitaph-relic-chip .chip-icon {
-  width: 15px;
-  height: 15px;
-  color: var(--chip-accent, var(--bone));
-  display: inline-flex;
-}
-
-.epitaph-relic-chip .chip-icon svg {
-  width: 100%;
-  height: 100%;
+.chip-icon-img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  display: block;
 }
 
 .epitaph-relic-chip .chip-count {
-  font-family: var(--font-display);
   color: var(--chip-accent, var(--ember-bright));
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
-/* ==================== PORTRAIT HINT ==================== */
+/* ==================== PORTRAIT ORIENTATION HINT ==================== */
 .portrait-hint {
   display: none;
   position: fixed;
-  bottom: 10px;
+  bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
@@ -1016,17 +1006,18 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
-  background: rgba(16, 13, 15, 0.94);
-  border: 1px solid var(--bone-line);
-  font-size: 11.5px;
+  padding: 7px 16px;
+  background: rgba(14, 11, 13, 0.94);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(232, 222, 200, 0.22);
+  font-size: 12px;
   color: var(--bone);
   white-space: nowrap;
 }
 
 .rotate-icon {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   color: var(--ember-bright);
 }
 
@@ -1040,44 +1031,63 @@ kbd {
     gap: 10px;
   }
 
+  .relic-tablet {
+    min-height: 170px;
+    padding: 18px 22px;
+  }
+
   .epitaph-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-/* ==================== COMPACT MOBILE LANDSCAPE (800x400 / 915x412) ==================== */
-@media (max-height: 450px) {
+/* ==================== COMPACT MOBILE LANDSCAPE (915x412 / 800x400) ==================== */
+@media (max-height: 460px) {
   .hud {
     padding:
-      max(7px, env(safe-area-inset-top))
+      max(6px, env(safe-area-inset-top))
       max(12px, env(safe-area-inset-right))
-      max(6px, env(safe-area-inset-bottom))
+      max(5px, env(safe-area-inset-bottom))
       max(12px, env(safe-area-inset-left));
   }
 
-  .hud-left {
-    max-width: 196px;
+  .carapace-mask {
+    width: 28px;
+    height: 28px;
   }
 
-  .shell-gauge {
-    padding: 4px 8px 5px;
+  .rank-sigil {
+    font-size: 10px;
+    padding: 1px 8px;
   }
 
-  .shell-track {
-    height: 7px;
+  .hud-relic-pip {
+    width: 22px;
+    height: 22px;
+  }
+
+  .hud-relic-pip .pip-icon-img {
+    width: 17px;
+    height: 17px;
   }
 
   .wave-crest {
-    padding: 4px 14px;
-    gap: 8px;
+    min-width: 172px;
+    padding: 6px 24px 6px;
+    gap: 2px;
   }
 
   .wave-label {
-    font-size: 10px;
+    font-size: 11.5px;
   }
 
   .wave-timer {
-    font-size: 14.5px;
+    font-size: 14px;
+  }
+
+  .wave-progress-track {
+    width: 96px;
+    height: 2.5px;
   }
 
   .kills-crest,
@@ -1089,67 +1099,80 @@ kbd {
     width: 30px;
   }
 
+  .icon-svg {
+    width: 15px;
+    height: 15px;
+  }
+
   .wave-banner {
-    top: 44px;
-    padding: 4px 14px;
+    top: 52px;
+    padding: 4px 18px;
   }
 
   .wave-banner-text {
-    font-size: 12px;
+    font-size: 13.5px;
   }
 
   .dash-medallion {
-    width: 68px;
-    height: 68px;
+    width: 72px;
+    height: 72px;
     right: max(14px, env(safe-area-inset-right));
     bottom: max(16px, env(safe-area-inset-bottom));
   }
 
   .dash-glyph {
-    width: 18px;
-    height: 18px;
+    width: 17px;
+    height: 17px;
   }
 
   .dash-label {
-    font-size: 8.5px;
+    font-size: 9.5px;
   }
 
   .title-stage {
-    padding: 10px 20px;
+    padding: 8px 18px;
+  }
+
+  .engraved-kicker {
+    font-size: 11px;
+    margin-bottom: 2px;
   }
 
   .game-title {
-    font-size: clamp(28px, 4.8vw, 42px);
+    font-size: clamp(30px, 5vw, 44px);
   }
 
   .bone-divider {
-    margin: 7px 0 8px;
+    margin: 5px 0 7px;
+  }
+
+  .divider-mask-icon {
+    width: 22px;
+    height: 22px;
   }
 
   .start-tagline {
     font-size: 12.5px;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
+    line-height: 1.5;
   }
 
   .carved-cta {
-    padding: 10px 26px;
-    font-size: 13px;
+    min-width: 204px;
+    min-height: 48px;
+    padding: 9px 30px;
+    font-size: 15.5px;
   }
 
   .controls-strip {
-    margin-top: 11px;
+    margin-top: 10px;
     font-size: 11px;
   }
 
-  /* Carved Relic Tablets finely tuned for 400px-412px mobile landscape height */
+  /* Carved Stone Monolith Tablets tightly balanced inside recessed stone frame for 915x412 */
   .relic-sanctum {
-    gap: 9px;
-    width: min(760px, 95vw);
-  }
-
-  .engraved-kicker {
-    font-size: 9.5px;
-    margin-bottom: 3px;
+    gap: 6px;
+    width: min(834px, 96vw);
   }
 
   .sanctum-title {
@@ -1161,45 +1184,47 @@ kbd {
   }
 
   .relic-tablet {
-    padding: 10px 11px 9px;
+    min-height: 274px;
+    padding: 32px 38px 30px;
   }
 
   .tablet-head {
-    margin-bottom: 6px;
-    font-size: 8.5px;
+    margin-bottom: 4px;
+    font-size: 9.5px;
   }
 
   .tablet-emblem {
-    width: 40px;
-    height: 40px;
-    margin-bottom: 6px;
+    width: 46px;
+    height: 46px;
+    margin-bottom: 4px;
   }
 
-  .tablet-emblem svg {
-    width: 26px;
-    height: 26px;
+  .tablet-icon-img {
+    width: 40px;
+    height: 40px;
   }
 
   .tablet-name {
-    font-size: 13.5px;
+    font-size: 14px;
   }
 
   .tablet-rule {
-    margin: 5px 0;
+    margin: 4px 0 5px;
   }
 
   .tablet-desc {
     font-size: 11px;
-    line-height: 1.32;
-    margin-bottom: 7px;
+    line-height: 1.45;
+    margin-bottom: 6px;
   }
 
   .tablet-foot {
-    padding-top: 6px;
+    padding-top: 5px;
+    justify-content: center;
   }
 
   .tablet-effect {
-    font-size: 9.5px;
+    font-size: 10.5px;
   }
 
   .tablet-key {
@@ -1207,11 +1232,29 @@ kbd {
   }
 
   .carved-slab {
-    padding: 15px 18px;
+    width: min(510px, 88vw);
+    min-height: 274px;
+    padding: 28px 54px 26px;
+  }
+
+  .compact-slab {
+    width: min(420px, 84vw);
+    min-height: 236px;
+    padding: 26px 48px 24px;
+  }
+
+  .slab-actions {
+    margin-top: 12px;
+    gap: 8px;
   }
 
   .epitaph-stats {
-    margin: 10px 0 9px;
+    margin: 10px 0 8px;
+    gap: 6px;
+  }
+
+  .epitaph-stat {
+    padding: 5px 4px;
   }
 
   .stat-value {
@@ -1220,6 +1263,6 @@ kbd {
 
   .epitaph-relics {
     margin-bottom: 10px;
-    max-height: 44px;
+    max-height: 40px;
   }
 }

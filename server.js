@@ -19,6 +19,9 @@ const MIME_TYPES = {
   '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
 };
 
 const port = Number(process.env.PORT) || 8080;
@@ -38,6 +41,11 @@ const server = http.createServer((req, res) => {
 
   let filePath = path.join(distDir, safePath);
   if (!filePath.startsWith(distDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    if (safePath.startsWith('/assets/')) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Asset Not Found');
+      return;
+    }
     filePath = path.join(distDir, 'index.html');
   }
 

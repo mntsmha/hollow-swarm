@@ -1,7 +1,7 @@
 import { randRange } from '../core/types';
 import { GAME_FEEL_CONFIG, PALETTE } from '../data/config';
 
-export type ParticleShape = 'circle' | 'shard' | 'spark' | 'pebble';
+export type ParticleShape = 'circle' | 'shard' | 'spark' | 'pebble' | 'ember_spark';
 
 export interface Particle {
   x: number;
@@ -160,16 +160,22 @@ export class ParticleSystem {
     }
   }
 
-  public spawnSlashArc(x: number, y: number, angle: number, color: string): void {
-    this.slashFlip = -this.slashFlip;
+  public spawnSlashArc(
+    x: number,
+    y: number,
+    angle: number,
+    color: string,
+    flip?: number
+  ): void {
+    this.slashFlip = flip ?? -this.slashFlip;
     this.slashArcs.push({
       x,
       y,
       angle,
-      radius: 22,
+      radius: 34,
       color,
-      lifetime: 0.11,
-      maxLifetime: 0.11,
+      lifetime: 0.13,
+      maxLifetime: 0.13,
       flip: this.slashFlip,
     });
   }
@@ -286,22 +292,32 @@ export class ParticleSystem {
   }
 
   public spawnEmberPuff(x: number, y: number): void {
-    const life = randRange(0.28, 0.55);
-    this.pushParticle({
-      x: x + randRange(-14, 14),
-      y: y + randRange(-14, 14),
-      vx: randRange(-16, 16),
-      vy: randRange(-50, -18),
-      size: randRange(1.8, 3.8),
-      color: Math.random() > 0.45 ? PALETTE.emberBright : PALETTE.ember,
-      alpha: 1,
-      lifetime: life,
-      maxLifetime: life,
-      drag: 2.5,
-      rotation: 0,
-      spin: 0,
-      shape: 'circle',
-    });
+    const count = Math.random() > 0.45 ? 2 : 1;
+    for (let i = 0; i < count; i++) {
+      const life = randRange(0.24, 0.46);
+      const vx = randRange(-26, 26);
+      const vy = randRange(-115, -58);
+      this.pushParticle({
+        x: x + randRange(-16, 16),
+        y: y + randRange(-12, 12),
+        vx,
+        vy,
+        size: randRange(1.8, 3.2),
+        color:
+          Math.random() > 0.65
+            ? PALETTE.boneHighlight
+            : Math.random() > 0.35
+              ? PALETTE.emberBright
+              : PALETTE.ember,
+        alpha: 1,
+        lifetime: life,
+        maxLifetime: life,
+        drag: 1.8,
+        rotation: Math.atan2(vy, vx),
+        spin: 0,
+        shape: 'ember_spark',
+      });
+    }
   }
 
   public spawnAcidSplash(x: number, y: number): void {
@@ -475,26 +491,27 @@ export class ParticleSystem {
     if (this.decals.length >= GAME_FEEL_CONFIG.maxDecals) {
       this.decals.shift();
     }
+    const shrunk = radius * 0.72;
     const blobs: { ox: number; oy: number; r: number }[] = [];
-    const blobCount = 4 + Math.floor(Math.random() * 3);
+    const blobCount = 2 + Math.floor(Math.random() * 2);
     for (let i = 0; i < blobCount; i++) {
       const a = Math.random() * Math.PI * 2;
-      const d = randRange(0.28, 1.05) * radius;
+      const d = randRange(0.25, 0.9) * shrunk;
       blobs.push({
         ox: Math.cos(a) * d,
         oy: Math.sin(a) * d,
-        r: randRange(0.18, 0.45) * radius,
+        r: randRange(0.16, 0.34) * shrunk,
       });
     }
     this.decals.push({
       x,
       y,
-      radius,
+      radius: shrunk,
       rotation: Math.random() * Math.PI * 2,
       inkColor: PALETTE.ink,
       ichorColor,
-      lifetime: 22,
-      maxLifetime: 22,
+      lifetime: 4.2,
+      maxLifetime: 4.2,
       blobs,
     });
   }

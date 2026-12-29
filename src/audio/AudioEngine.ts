@@ -13,48 +13,123 @@ type SoundCategory =
   | 'hurt'
   | 'ui';
 
+type AudioAssetKey =
+  | 'slash_1'
+  | 'slash_2'
+  | 'hit_soft'
+  | 'hit_heavy'
+  | 'enemy_death'
+  | 'enemy_death_big'
+  | 'dash'
+  | 'dash_ember'
+  | 'xp_chime_1'
+  | 'xp_chime_2'
+  | 'xp_chime_3'
+  | 'player_hurt'
+  | 'burrow'
+  | 'telegraph'
+  | 'spit'
+  | 'explosion'
+  | 'wave_clear'
+  | 'relic_pick'
+  | 'gameover'
+  | 'ambient_cave';
+
+const AUDIO_FILES: Record<AudioAssetKey, string> = {
+  slash_1: './assets/audio/slash_1.ogg',
+  slash_2: './assets/audio/slash_2.ogg',
+  hit_soft: './assets/audio/hit_soft.ogg',
+  hit_heavy: './assets/audio/hit_heavy.ogg',
+  enemy_death: './assets/audio/enemy_death.ogg',
+  enemy_death_big: './assets/audio/enemy_death_big.ogg',
+  dash: './assets/audio/dash.ogg',
+  dash_ember: './assets/audio/dash_ember.ogg',
+  xp_chime_1: './assets/audio/xp_chime_1.ogg',
+  xp_chime_2: './assets/audio/xp_chime_2.ogg',
+  xp_chime_3: './assets/audio/xp_chime_3.ogg',
+  player_hurt: './assets/audio/player_hurt.ogg',
+  burrow: './assets/audio/burrow.ogg',
+  telegraph: './assets/audio/telegraph.ogg',
+  spit: './assets/audio/spit.ogg',
+  explosion: './assets/audio/explosion.ogg',
+  wave_clear: './assets/audio/wave_clear.ogg',
+  relic_pick: './assets/audio/relic_pick.ogg',
+  gameover: './assets/audio/gameover.ogg',
+  ambient_cave: './assets/audio/ambient_cave.ogg',
+};
+
 const THROTTLE_SECONDS: Record<SoundCategory, number> = {
-  shot: 0.085,
-  hit: 0.072,
-  death: 0.075,
-  xp: 0.068,
-  dash: 0.12,
-  spit: 0.11,
-  burrow: 0.22,
-  telegraph: 0.24,
-  explosion: 0.095,
-  hurt: 0.14,
-  ui: 0.05,
+  shot: 0.095,
+  hit: 0.075,
+  death: 0.085,
+  xp: 0.095, // Strictly capped so rapid XP bursts sound like a warm harp ripple, never spam
+  dash: 0.14,
+  spit: 0.13,
+  burrow: 0.28,
+  telegraph: 0.28,
+  explosion: 0.11,
+  hurt: 0.16,
+  ui: 0.06,
 };
 
 const MAX_POLYPHONY = 12;
+const MASTER_VOLUME = 0.62;
+const AMBIENT_PLAYING_VOLUME = 0.26;
+const AMBIENT_DUCKED_VOLUME = 0.15;
 
 /**
- * Organic subterranean Web Audio API foley & resonance engine.
- * - Eliminates harsh 8-bit square/sawtooth beeps in favor of warm low-passed body thuds,
- *   chitin shell crackles, sculpted wind shear, and soft crystalline XP chimes.
- * - Enforces strict per-category throttling (68-240ms) and a global polyphony cap
- *   routed through a DynamicsCompressorNode + warmth filter.
+ * Sample-based subterranean audio engine backed by real studio-baked OGG assets
+ * (convolution cave reverb, warm low-pass mastering, subtle pitch variation, and a
+ * seamless continuous ambient cave wind/drone loop).
  */
 export class AudioEngine {
   private ctx: AudioContext | null = null;
-  private masterInput: AudioNode | null = null;
   private masterGain: GainNode | null = null;
-  private whiteNoise: AudioBuffer | null = null;
-  private brownNoise: AudioBuffer | null = null;
-  private crackleNoise: AudioBuffer | null = null;
+  private sfxBus: GainNode | null = null;
+  private ambientGain: GainNode | null = null;
+  private ambientSource: AudioBufferSourceNode | null = null;
+
+  private readonly rawBytes = new Map<AudioAssetKey, ArrayBuffer>();
+  private readonly buffers = new Map<AudioAssetKey, AudioBuffer>();
+  private preloadStarted = false;
+  private decodingStarted = false;
   private muted = false;
+  private ambientDucked = false;
 
   private readonly lastPlayedAt = new Map<SoundCategory, number>();
   private readonly activeVoiceEnds: number[] = [];
 
-  private xpComboStep = 0;
+  private slashToggle = false;
+  private xpStep = 0;
   private lastXpTime = 0;
-  // Calm D-minor pentatonic scale for soft crystalline shard chimes
-  private readonly xpScaleHz = [587.33, 698.46, 783.99, 880.0, 1046.5, 1174.66];
+
+  constructor() {
+    // Begin fetching OGG files immediately in background (no AudioContext needed yet)
+    this.startRawPreload();
+  }
 
   public get isMuted(): boolean {
     return this.muted;
+  }
+
+  private startRawPreload(): void {
+    if (this.preloadStarted) return;
+    this.preloadStarted = true;
+
+    (Object.keys(AUDIO_FILES) as AudioAssetKey[]).forEach((key) => {
+      fetch(AUDIO_FILES[key])
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .then((buf) => {
+          if (!buf) return;
+          this.rawBytes.set(key, buf);
+          if (this.ctx) {
+            void this.decodeKey(key, buf);
+          }
+        })
+        .catch(() => {
+          // Graceful silence if offline/unavailable
+        });
+    });
   }
 
   public unlock(): void {
@@ -66,64 +141,118 @@ export class AudioEngine {
 
       this.ctx = new AudioCtx();
 
-      // Subtle warm subterranean master tone shaping (rolls off harsh digital fizz > 8.2kHz)
-      const warmthFilter = this.ctx.createBiquadFilter();
-      warmthFilter.type = 'lowpass';
-      warmthFilter.frequency.value = 8200;
-      warmthFilter.Q.value = 0.5;
-
       const compressor = this.ctx.createDynamicsCompressor();
-      compressor.threshold.value = -18;
-      compressor.knee.value = 20;
-      compressor.ratio.value = 6.5;
-      compressor.attack.value = 0.004;
-      compressor.release.value = 0.16;
+      compressor.threshold.value = -16;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 4.5;
+      compressor.attack.value = 0.006;
+      compressor.release.value = 0.18;
 
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.46;
+      this.masterGain.gain.value = this.muted ? 0 : MASTER_VOLUME;
 
-      warmthFilter.connect(compressor);
+      this.sfxBus = this.ctx.createGain();
+      this.sfxBus.gain.value = 1.0;
+
+      this.ambientGain = this.ctx.createGain();
+      this.ambientGain.gain.value = 0.0001;
+
+      this.sfxBus.connect(compressor);
+      this.ambientGain.connect(this.masterGain);
       compressor.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
-      this.masterInput = warmthFilter;
 
-      this.whiteNoise = this.buildWhiteNoise(this.ctx);
-      this.brownNoise = this.buildBrownNoise(this.ctx);
-      this.crackleNoise = this.buildChitinCrackleNoise(this.ctx);
+      this.decodeAllLoaded();
     }
 
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      void this.ctx.resume().then(() => {
+        this.ensureAmbientLoopPlaying();
+      });
+    } else {
+      this.ensureAmbientLoopPlaying();
     }
+  }
+
+  private decodeAllLoaded(): void {
+    if (this.decodingStarted || !this.ctx) return;
+    this.decodingStarted = true;
+    for (const [key, bytes] of this.rawBytes) {
+      void this.decodeKey(key, bytes);
+    }
+  }
+
+  private async decodeKey(key: AudioAssetKey, bytes: ArrayBuffer): Promise<void> {
+    if (!this.ctx || this.buffers.has(key)) return;
+    try {
+      // Slice a copy because decodeAudioData detaches the passed ArrayBuffer
+      const decoded = await this.ctx.decodeAudioData(bytes.slice(0));
+      this.buffers.set(key, decoded);
+      if (key === 'ambient_cave') {
+        this.ensureAmbientLoopPlaying();
+      }
+    } catch {
+      // Browser unable to decode codec — fail silently without interrupting gameplay
+    }
+  }
+
+  private ensureAmbientLoopPlaying(): void {
+    if (!this.ctx || !this.ambientGain || this.ambientSource) return;
+    if (this.ctx.state !== 'running') return;
+    const ambBuf = this.buffers.get('ambient_cave');
+    if (!ambBuf) return;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = ambBuf;
+    src.loop = true;
+    src.connect(this.ambientGain);
+    src.start(0);
+    this.ambientSource = src;
+
+    const target = this.ambientDucked ? AMBIENT_DUCKED_VOLUME : AMBIENT_PLAYING_VOLUME;
+    this.ambientGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.75);
+  }
+
+  public setAmbientDucked(ducked: boolean): void {
+    this.ambientDucked = ducked;
+    if (!this.ctx || !this.ambientGain || !this.ambientSource) return;
+    const target = ducked ? AMBIENT_DUCKED_VOLUME : AMBIENT_PLAYING_VOLUME;
+    this.ambientGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.25);
   }
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.46, this.ctx.currentTime, 0.025);
+      this.masterGain.gain.setTargetAtTime(
+        this.muted ? 0 : MASTER_VOLUME,
+        this.ctx.currentTime,
+        0.03
+      );
     }
     return this.muted;
   }
 
-  private acquireVoice(
+  private playBuffer(
     category: SoundCategory,
-    durationSec: number,
+    key: AudioAssetKey,
+    volume: number,
+    pitchMin = 0.94,
+    pitchMax = 1.06,
     priority = false
-  ): { ctx: AudioContext; out: AudioNode; now: number } | null {
-    if (this.muted || !this.ctx || !this.masterInput || this.ctx.state !== 'running') {
-      return null;
+  ): void {
+    if (this.muted || !this.ctx || !this.sfxBus || this.ctx.state !== 'running') {
+      return;
     }
+
+    const buffer = this.buffers.get(key);
+    if (!buffer) return;
 
     const now = this.ctx.currentTime;
-
-    // 1. Strict per-category minimum interval throttling
     const last = this.lastPlayedAt.get(category) ?? -10;
-    const minGap = THROTTLE_SECONDS[category];
-    if (now - last < minGap) {
-      return null;
+    if (now - last < THROTTLE_SECONDS[category]) {
+      return;
     }
 
-    // 2. Prune finished voices & enforce global polyphony cap
     for (let i = this.activeVoiceEnds.length - 1; i >= 0; i--) {
       if (this.activeVoiceEnds[i] <= now) {
         this.activeVoiceEnds.splice(i, 1);
@@ -131,593 +260,106 @@ export class AudioEngine {
     }
 
     if (!priority && this.activeVoiceEnds.length >= MAX_POLYPHONY) {
-      return null;
+      return;
     }
+
+    const rate = pitchMin + Math.random() * (pitchMax - pitchMin);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = rate;
+
+    const gain = this.ctx.createGain();
+    gain.gain.value = volume;
+
+    src.connect(gain);
+    gain.connect(this.sfxBus);
+    src.start(now);
 
     this.lastPlayedAt.set(category, now);
-    this.activeVoiceEnds.push(now + durationSec);
-
-    return { ctx: this.ctx, out: this.masterInput, now };
+    this.activeVoiceEnds.push(now + buffer.duration / Math.max(0.5, rate));
   }
 
-  private buildWhiteNoise(ctx: AudioContext): AudioBuffer {
-    const len = Math.floor(ctx.sampleRate * 0.5);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-    return buf;
-  }
-
-  private buildBrownNoise(ctx: AudioContext): AudioBuffer {
-    const len = Math.floor(ctx.sampleRate * 0.7);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < len; i++) {
-      const white = Math.random() * 2 - 1;
-      last = (last + 0.04 * white) / 1.04;
-      data[i] = Math.max(-1, Math.min(1, last * 3.4));
-    }
-    return buf;
-  }
-
-  private buildChitinCrackleNoise(ctx: AudioContext): AudioBuffer {
-    const len = Math.floor(ctx.sampleRate * 0.35);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      // Sparse organic granular impulses that sound like cracking insect shell when bandpassed
-      const spike = Math.random() < 0.14 ? (Math.random() * 2 - 1) : (Math.random() * 2 - 1) * 0.2;
-      data[i] = spike;
-    }
-    return buf;
-  }
-
-  /**
-   * Taut bone-quill release: soft woody pluck + delicate air flick (zero 8-bit chirp).
-   */
   public playShot(): void {
-    const v = this.acquireVoice('shot', 0.09);
-    if (!v) return;
-    const { ctx, out, now } = v;
-    const jitter = 0.93 + Math.random() * 0.14;
-
-    // Warm low-passed bowstring/quill body
-    const osc = ctx.createOscillator();
-    const lp = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(225 * jitter, now);
-    osc.frequency.exponentialRampToValueAtTime(102 * jitter, now + 0.06);
-
-    lp.type = 'lowpass';
-    lp.frequency.value = 640;
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.14, now + 0.006);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
-
-    osc.connect(lp);
-    lp.connect(gain);
-    gain.connect(out);
-    osc.start(now);
-    osc.stop(now + 0.075);
-
-    // Subtle crisp dart air-snap
-    if (this.whiteNoise) {
-      const noise = ctx.createBufferSource();
-      noise.buffer = this.whiteNoise;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = 1850 * jitter;
-      bp.Q.value = 2.4;
-
-      const nGain = ctx.createGain();
-      nGain.gain.setValueAtTime(0.001, now);
-      nGain.gain.linearRampToValueAtTime(0.085, now + 0.004);
-      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.036);
-
-      noise.connect(bp);
-      bp.connect(nGain);
-      nGain.connect(out);
-      noise.start(now);
-      noise.stop(now + 0.04);
-    }
+    this.slashToggle = !this.slashToggle;
+    const key: AudioAssetKey = this.slashToggle ? 'slash_1' : 'slash_2';
+    this.playBuffer('shot', key, 0.34, 0.95, 1.06);
   }
 
-  /**
-   * Muffled low-pass armor/chitin knock on hit.
-   */
   public playHit(heavy = false): void {
-    const v = this.acquireVoice('hit', 0.085);
-    if (!v) return;
-    const { ctx, out, now } = v;
-    const pitch = (heavy ? 122 : 172) * (0.9 + Math.random() * 0.2);
-
-    const osc = ctx.createOscillator();
-    const lp = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(pitch, now);
-    osc.frequency.exponentialRampToValueAtTime(heavy ? 44 : 62, now + 0.068);
-
-    lp.type = 'lowpass';
-    lp.frequency.value = heavy ? 460 : 720;
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(heavy ? 0.22 : 0.14, now + 0.004);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-
-    osc.connect(lp);
-    lp.connect(gain);
-    gain.connect(out);
-    osc.start(now);
-    osc.stop(now + 0.08);
-
-    if (this.crackleNoise) {
-      const crack = ctx.createBufferSource();
-      crack.buffer = this.crackleNoise;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = heavy ? 780 : 1240;
-      bp.Q.value = 1.9;
-
-      const cGain = ctx.createGain();
-      cGain.gain.setValueAtTime(heavy ? 0.14 : 0.08, now);
-      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
-
-      crack.connect(bp);
-      bp.connect(cGain);
-      cGain.connect(out);
-      crack.start(now);
-      crack.stop(now + 0.042);
-    }
+    this.playBuffer(
+      'hit',
+      heavy ? 'hit_heavy' : 'hit_soft',
+      heavy ? 0.56 : 0.38,
+      0.92,
+      1.08
+    );
   }
 
-  /**
-   * Layered organic chitin shell crunch + deep subterranean hollow pop on enemy death.
-   */
   public playEnemyDeath(archetype: EnemyArchetypeId): void {
     const isBig = archetype === 'charger';
-    const v = this.acquireVoice('death', isBig ? 0.26 : 0.16, isBig);
-    if (!v) return;
-    const { ctx, out, now } = v;
-    const jitter = 0.9 + Math.random() * 0.2;
-
-    // Dampened low body thud
-    const osc = ctx.createOscillator();
-    const lp = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    const startHz = isBig ? 118 : archetype === 'spitter' ? 190 : 155;
-    const endHz = isBig ? 34 : 52;
-    const dur = isBig ? 0.23 : 0.13;
-
-    osc.frequency.setValueAtTime(startHz * jitter, now);
-    osc.frequency.exponentialRampToValueAtTime(endHz, now + dur);
-
-    lp.type = 'lowpass';
-    lp.frequency.value = isBig ? 360 : 560;
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(isBig ? 0.32 : 0.19, now + 0.006);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-
-    osc.connect(lp);
-    lp.connect(gain);
-    gain.connect(out);
-    osc.start(now);
-    osc.stop(now + dur + 0.01);
-
-    // Chitin carapace fracture crunch
-    if (this.crackleNoise) {
-      const crack = ctx.createBufferSource();
-      crack.buffer = this.crackleNoise;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.setValueAtTime((isBig ? 860 : 1420) * jitter, now);
-      bp.frequency.exponentialRampToValueAtTime(isBig ? 380 : 620, now + (isBig ? 0.19 : 0.1));
-      bp.Q.value = 1.6;
-
-      const nGain = ctx.createGain();
-      nGain.gain.setValueAtTime(0.001, now);
-      nGain.gain.linearRampToValueAtTime(isBig ? 0.34 : 0.2, now + 0.008);
-      nGain.gain.exponentialRampToValueAtTime(0.001, now + (isBig ? 0.2 : 0.11));
-
-      crack.connect(bp);
-      bp.connect(nGain);
-      nGain.connect(out);
-      crack.start(now);
-      crack.stop(now + (isBig ? 0.22 : 0.12));
-    }
+    this.playBuffer(
+      'death',
+      isBig ? 'enemy_death_big' : 'enemy_death',
+      isBig ? 0.72 : 0.44,
+      0.92,
+      1.07,
+      isBig
+    );
   }
 
-  /**
-   * Sculpted sharp air-shear Dash whoosh (plus ember cinder hiss if Ember Wake is active).
-   */
   public playDash(withFire = false): void {
-    const v = this.acquireVoice('dash', 0.22, true);
-    if (!v) return;
-    const { ctx, out, now } = v;
-
-    if (this.whiteNoise) {
-      const air = ctx.createBufferSource();
-      air.buffer = this.whiteNoise;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(340, now);
-      bp.frequency.exponentialRampToValueAtTime(withFire ? 1750 : 2150, now + 0.065);
-      bp.frequency.exponentialRampToValueAtTime(420, now + 0.19);
-      bp.Q.value = 1.8;
-
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.28, now + 0.022);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-
-      air.connect(bp);
-      bp.connect(gain);
-      gain.connect(out);
-      air.start(now);
-      air.stop(now + 0.21);
-    }
-
-    if (withFire && this.brownNoise) {
-      const fire = ctx.createBufferSource();
-      fire.buffer = this.brownNoise;
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(980, now);
-      lp.frequency.exponentialRampToValueAtTime(240, now + 0.22);
-
-      const fGain = ctx.createGain();
-      fGain.gain.setValueAtTime(0.24, now);
-      fGain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
-
-      fire.connect(lp);
-      lp.connect(fGain);
-      fGain.connect(out);
-      fire.start(now);
-      fire.stop(now + 0.24);
-    }
+    this.playBuffer('dash', withFire ? 'dash_ember' : 'dash', 0.58, 0.96, 1.05, true);
   }
 
-  /**
-   * Calm, soft crystalline chime for bone/ember XP shards.
-   */
   public playXpPickup(): void {
-    const v = this.acquireVoice('xp', 0.19);
-    if (!v) return;
-    const { ctx, out, now } = v;
-
-    if (now - this.lastXpTime < 0.5) {
-      this.xpComboStep = Math.min(this.xpScaleHz.length - 1, this.xpComboStep + 1);
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastXpTime < 0.65) {
+      this.xpStep = (this.xpStep + 1) % 3;
     } else {
-      this.xpComboStep = 0;
+      this.xpStep = 0;
     }
     this.lastXpTime = now;
 
-    const baseHz = this.xpScaleHz[this.xpComboStep];
-
-    // Fundamental pure glass tone with gentle soft attack
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(baseHz, now);
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.09, now + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.18);
-
-    osc.connect(gain);
-    gain.connect(out);
-    osc.start(now);
-    osc.stop(now + 0.19);
-
-    // Subtle crystalline harmonic shimmer (2x frequency, whisper quiet)
-    const overtone = ctx.createOscillator();
-    const oGain = ctx.createGain();
-    overtone.type = 'sine';
-    overtone.frequency.setValueAtTime(baseHz * 2.0, now);
-
-    oGain.gain.setValueAtTime(0.001, now);
-    oGain.gain.linearRampToValueAtTime(0.025, now + 0.006);
-    oGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.09);
-
-    overtone.connect(oGain);
-    oGain.connect(out);
-    overtone.start(now);
-    overtone.stop(now + 0.1);
+    const keys: readonly AudioAssetKey[] = ['xp_chime_1', 'xp_chime_2', 'xp_chime_3'];
+    const subtleLift = 1.0 + this.xpStep * 0.03;
+    this.playBuffer('xp', keys[this.xpStep], 0.25, subtleLift * 0.98, subtleLift * 1.02);
   }
 
-  /**
-   * Quiet earthy subterranean stone fracture when a new wave formation burrows open.
-   */
   public playBurrowOpen(): void {
-    const v = this.acquireVoice('burrow', 0.22);
-    if (!v || !this.brownNoise) return;
-    const { ctx, out, now } = v;
-
-    const rumble = ctx.createBufferSource();
-    rumble.buffer = this.brownNoise;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(290, now);
-    lp.frequency.exponentialRampToValueAtTime(110, now + 0.2);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.18, now + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
-
-    rumble.connect(lp);
-    lp.connect(gain);
-    gain.connect(out);
-    rumble.start(now);
-    rumble.stop(now + 0.22);
+    this.playBuffer('burrow', 'burrow', 0.36, 0.9, 1.1);
   }
 
-  /**
-   * Heavy hollow subterranean rattle when Horned Goliath locks its crimson scratch lane.
-   */
   public playChargerTelegraph(): void {
-    const v = this.acquireVoice('telegraph', 0.34, true);
-    if (!v) return;
-    const { ctx, out, now } = v;
-
-    const osc = ctx.createOscillator();
-    const lp = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(84, now);
-    osc.frequency.exponentialRampToValueAtTime(132, now + 0.28);
-
-    lp.type = 'lowpass';
-    lp.frequency.value = 340;
-    lp.Q.value = 2.6;
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.22, now + 0.08);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
-
-    osc.connect(lp);
-    lp.connect(gain);
-    gain.connect(out);
-    osc.start(now);
-    osc.stop(now + 0.34);
-
-    if (this.brownNoise) {
-      const scrape = ctx.createBufferSource();
-      scrape.buffer = this.brownNoise;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(420, now);
-      bp.frequency.exponentialRampToValueAtTime(920, now + 0.26);
-      bp.Q.value = 2.0;
-
-      const sGain = ctx.createGain();
-      sGain.gain.setValueAtTime(0.001, now);
-      sGain.gain.linearRampToValueAtTime(0.16, now + 0.06);
-      sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-
-      scrape.connect(bp);
-      bp.connect(sGain);
-      sGain.connect(out);
-      scrape.start(now);
-      scrape.stop(now + 0.3);
-    }
+    this.playBuffer('telegraph', 'telegraph', 0.6, 0.96, 1.04, true);
   }
 
-  /**
-   * Damp organic bile glob lob for Venom Tick.
-   */
   public playSpit(): void {
-    const v = this.acquireVoice('spit', 0.14);
-    if (!v) return;
-    const { ctx, out, now } = v;
-
-    const osc = ctx.createOscillator();
-    const lp = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(290, now);
-    osc.frequency.exponentialRampToValueAtTime(125, now + 0.09);
-
-    lp.type = 'lowpass';
-    lp.frequency.value = 650;
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.13, now + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-
-    osc.connect(lp);
-    lp.connect(gain);
-    gain.connect(out);
-    osc.start(now);
-    osc.stop(now + 0.12);
+    this.playBuffer('spit', 'spit', 0.36, 0.93, 1.08);
   }
 
-  /**
-   * Pressurized hollow cavern ichor rupture (Volatile Ichor).
-   */
   public playExplosion(): void {
-    const v = this.acquireVoice('explosion', 0.32, true);
-    if (!v) return;
-    const { ctx, out, now } = v;
-
-    const sub = ctx.createOscillator();
-    const gain = ctx.createGain();
-    sub.type = 'sine';
-    sub.frequency.setValueAtTime(108, now);
-    sub.frequency.exponentialRampToValueAtTime(30, now + 0.28);
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.36, now + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-
-    sub.connect(gain);
-    gain.connect(out);
-    sub.start(now);
-    sub.stop(now + 0.31);
-
-    if (this.brownNoise) {
-      const boom = ctx.createBufferSource();
-      boom.buffer = this.brownNoise;
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(680, now);
-      lp.frequency.exponentialRampToValueAtTime(160, now + 0.27);
-
-      const nGain = ctx.createGain();
-      nGain.gain.setValueAtTime(0.28, now);
-      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-
-      boom.connect(lp);
-      lp.connect(nGain);
-      nGain.connect(out);
-      boom.start(now);
-      boom.stop(now + 0.29);
-    }
+    this.playBuffer('explosion', 'explosion', 0.68, 0.94, 1.05, true);
   }
 
-  /**
-   * Visceral low muffled bone-shell impact on player damage.
-   */
   public playPlayerHurt(): void {
-    const v = this.acquireVoice('hurt', 0.28, true);
-    if (!v) return;
-    const { ctx, out, now } = v;
-
-    const osc = ctx.createOscillator();
-    const lp = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(118, now);
-    osc.frequency.exponentialRampToValueAtTime(36, now + 0.24);
-
-    lp.type = 'lowpass';
-    lp.frequency.value = 340;
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.38, now + 0.006);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
-
-    osc.connect(lp);
-    lp.connect(gain);
-    gain.connect(out);
-    osc.start(now);
-    osc.stop(now + 0.27);
-
-    if (this.crackleNoise) {
-      const crack = ctx.createBufferSource();
-      crack.buffer = this.crackleNoise;
-      const lpN = ctx.createBiquadFilter();
-      lpN.type = 'lowpass';
-      lpN.frequency.value = 820;
-
-      const cGain = ctx.createGain();
-      cGain.gain.setValueAtTime(0.24, now);
-      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-
-      crack.connect(lpN);
-      lpN.connect(cGain);
-      cGain.connect(out);
-      crack.start(now);
-      crack.stop(now + 0.12);
-    }
+    this.playBuffer('hurt', 'player_hurt', 0.82, 0.96, 1.03, true);
   }
 
   public playLevelUp(): void {
-    const v = this.acquireVoice('ui', 0.45, true);
-    if (!v) return;
-    const { ctx, out, now } = v;
-    const notes = [440, 587.33, 880];
-    notes.forEach((hz, idx) => {
-      const t = now + idx * 0.065;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(hz, t);
-      gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.14, t + 0.014);
-      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.34);
-      osc.connect(gain);
-      gain.connect(out);
-      osc.start(t);
-      osc.stop(t + 0.36);
-    });
+    // Gentle warm resonance without intrusive fanfare
+    this.playBuffer('ui', 'xp_chime_3', 0.36, 1.0, 1.0, true);
   }
 
   public playWaveClear(): void {
-    const v = this.acquireVoice('ui', 0.72, true);
-    if (!v) return;
-    const { ctx, out, now } = v;
-    // Warm hollow D-Dorian resonant bell chord
-    const chord = [293.66, 440, 587.33, 659.25];
-    chord.forEach((hz, idx) => {
-      const t = now + idx * 0.07;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(hz, t);
-      gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.13, t + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.62);
-      osc.connect(gain);
-      gain.connect(out);
-      osc.start(t);
-      osc.stop(t + 0.65);
-    });
+    this.playBuffer('ui', 'wave_clear', 0.62, 1.0, 1.0, true);
   }
 
   public playUpgradeSelect(): void {
-    const v = this.acquireVoice('ui', 0.42, true);
-    if (!v) return;
-    const { ctx, out, now } = v;
-    // Carved stone seal click + warm resonant chime
-    const notes = [440, 659.25, 880];
-    notes.forEach((hz, idx) => {
-      const t = now + idx * 0.05;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(hz, t);
-      gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.15, t + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.28);
-      osc.connect(gain);
-      gain.connect(out);
-      osc.start(t);
-      osc.stop(t + 0.3);
-    });
+    this.playBuffer('ui', 'relic_pick', 0.64, 1.0, 1.0, true);
   }
 
   public playGameOver(): void {
-    const v = this.acquireVoice('ui', 0.85, true);
-    if (!v) return;
-    const { ctx, out, now } = v;
-    const notes = [293.66, 261.63, 220, 146.83];
-    notes.forEach((hz, idx) => {
-      const t = now + idx * 0.13;
-      const osc = ctx.createOscillator();
-      const lp = ctx.createBiquadFilter();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(hz, t);
-      lp.type = 'lowpass';
-      lp.frequency.value = 460;
-
-      gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.17, t + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.5);
-
-      osc.connect(lp);
-      lp.connect(gain);
-      gain.connect(out);
-      osc.start(t);
-      osc.stop(t + 0.52);
-    });
+    this.playBuffer('ui', 'gameover', 0.66, 1.0, 1.0, true);
   }
 }
