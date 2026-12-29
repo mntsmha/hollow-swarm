@@ -4,44 +4,44 @@ import { PALETTE } from './config';
 export const WEAPONS: Record<string, WeaponDefinition> = {
   chitin_needle: {
     id: 'chitin_needle',
-    name: 'Chitin Needle',
+    name: 'Bone Needle',
     damage: 16,
     fireRate: 3.1,
-    range: 350,
-    projectileSpeed: 710,
+    range: 355,
+    projectileSpeed: 730,
     projectileRadius: 6.5,
     projectileLifetime: 0.62,
     spreadAngle: 0.145,
-    colorCore: PALETTE.playerGlow,
-    colorGlow: PALETTE.playerCore,
+    colorCore: PALETTE.boneHighlight,
+    colorGlow: PALETTE.ember,
   },
 };
 
 export const ORBITAL_WISP_CONFIG = {
-  orbitRadius: 72,
-  baseAngularSpeed: 3.3, // rad/sec
-  speedPerStack: 0.45,
-  orbRadius: 10.5,
+  orbitRadius: 74,
+  baseAngularSpeed: 3.25,
+  speedPerStack: 0.44,
+  orbRadius: 11,
   baseDamage: 18,
   damagePerStack: 5,
   hitCooldownPerEnemy: 0.34,
-  colorCore: '#fff3c4',
-  colorGlow: '#f6b93b',
+  colorCore: PALETTE.boneHighlight,
+  colorGlow: PALETTE.ember,
 } as const;
 
 export const EMBER_WAKE_CONFIG = {
-  spawnInterval: 0.032, // seconds between patches during a dash
+  spawnInterval: 0.032,
   baseRadius: 34,
   radiusPerStack: 7,
-  baseDuration: 2.3,
+  baseDuration: 2.4,
   durationPerStack: 0.55,
-  baseDps: 24,
+  baseDps: 25,
   dpsPerStack: 11,
-  tickInterval: 0.22,
+  tickInterval: 0.24,
 } as const;
 
 export const VOLATILE_ICHOR_CONFIG = {
-  baseRadius: 82,
+  baseRadius: 84,
   radiusPerStack: 18,
   baseDamage: 24,
   damagePerStack: 14,

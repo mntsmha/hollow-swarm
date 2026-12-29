@@ -34,6 +34,7 @@ export class Projectile {
   public readonly angle: number;
   public readonly hitEnemyIds = new Set<number>();
   public alive = true;
+  public expiredInArena = false;
 
   constructor(init: ProjectileInit) {
     this.owner = init.owner;
@@ -61,20 +62,21 @@ export class Projectile {
     this.y += this.vy * dt;
     this.lifetime -= dt;
 
-    if (
-      this.lifetime <= 0 ||
-      this.x < ARENA_CONFIG.wallPadding - 10 ||
-      this.x > ARENA_CONFIG.width - ARENA_CONFIG.wallPadding + 10 ||
-      this.y < ARENA_CONFIG.wallPadding - 10 ||
-      this.y > ARENA_CONFIG.height - ARENA_CONFIG.wallPadding + 10
-    ) {
+    const hitWall =
+      this.x < ARENA_CONFIG.wallPadding - 6 ||
+      this.x > ARENA_CONFIG.width - ARENA_CONFIG.wallPadding + 6 ||
+      this.y < ARENA_CONFIG.wallPadding - 6 ||
+      this.y > ARENA_CONFIG.height - ARENA_CONFIG.wallPadding + 6;
+
+    if (this.lifetime <= 0 || hitWall) {
       this.alive = false;
+      this.expiredInArena = true;
     }
   }
 }
 
 /**
- * Lingering flame patch created by the Ember Wake (Fire Dash) upgrade.
+ * Lingering cinder patch created by the Ember Wake (Fire Dash) upgrade.
  */
 export class FirePatch {
   public readonly x: number;
@@ -95,6 +97,42 @@ export class FirePatch {
     this.maxLifetime = duration;
     this.dps = dps;
     this.tickTimer = 0.04;
+    this.seed = Math.random() * Math.PI * 2;
+  }
+
+  public update(dt: number): boolean {
+    if (!this.alive) return false;
+    this.lifetime -= dt;
+    if (this.lifetime <= 0) {
+      this.alive = false;
+      return false;
+    }
+    this.tickTimer -= dt;
+    return this.tickTimer <= 0;
+  }
+}
+
+/**
+ * Evaporating muted olive-green bile puddle left behind by Venom Tick acid globs.
+ */
+export class AcidPuddle {
+  public readonly x: number;
+  public readonly y: number;
+  public readonly radius: number;
+  public lifetime: number;
+  public readonly maxLifetime: number;
+  public readonly dps: number;
+  public tickTimer = 0.25;
+  public readonly seed: number;
+  public alive = true;
+
+  constructor(x: number, y: number, radius: number, duration: number, dps: number) {
+    this.x = x;
+    this.y = y;
+    this.radius = radius;
+    this.lifetime = duration;
+    this.maxLifetime = duration;
+    this.dps = dps;
     this.seed = Math.random() * Math.PI * 2;
   }
 

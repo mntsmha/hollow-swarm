@@ -1,4 +1,4 @@
-import { UpgradeId, clamp, normalize } from '../core/types';
+import { UpgradeId, Vec2, clamp, normalize } from '../core/types';
 import { ARENA_CONFIG, PLAYER_CONFIG } from '../data/config';
 import { ORBITAL_WISP_CONFIG, WEAPONS } from '../data/weapons';
 
@@ -30,6 +30,10 @@ export class Player {
   public targetY = 0;
   public walkPhase = 0;
   public muzzleRecoil = 0;
+  public cloakTime = 0;
+
+  // Procedural multi-segment flowing cloak spine behind the Hunter
+  public readonly cloakNodes: Vec2[] = [];
 
   // Dash state
   public isDashing = false;
@@ -50,6 +54,9 @@ export class Player {
   constructor(startX: number, startY: number) {
     this.x = startX;
     this.y = startY;
+    for (let i = 0; i < 6; i++) {
+      this.cloakNodes.push({ x: startX - i * 7, y: startY });
+    }
   }
 
   public getUpgradeStacks(id: UpgradeId): number {
@@ -193,10 +200,9 @@ export class Player {
       this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     }
     if (this.muzzleRecoil > 0) {
-      this.muzzleRecoil = Math.max(0, this.muzzleRecoil - dt * 6.5);
+      this.muzzleRecoil = Math.max(0, this.muzzleRecoil - dt * 7);
     }
 
-    // Decay per-enemy orbital hit cooldowns
     for (const [enemyId, timer] of this.orbitalHitCooldowns) {
       const next = timer - dt;
       if (next <= 0) {
@@ -237,7 +243,6 @@ export class Player {
     this.x += this.vx * dt;
     this.y += this.vy * dt;
 
-    // Clamp cleanly inside cavern arena walls
     const pad = ARENA_CONFIG.wallPadding + this.radius;
     this.x = clamp(this.x, pad, ARENA_CONFIG.width - pad);
     this.y = clamp(this.y, pad, ARENA_CONFIG.height - pad);
@@ -247,6 +252,48 @@ export class Player {
       this.walkPhase += (speedMag / 48) * dt * Math.PI;
     } else {
       this.walkPhase += dt * 1.4;
+    }
+
+    this.updateCloakPhysics(dt, speedMag);
+  }
+
+  public updateCloakIdle(dt: number): void {
+    this.updateCloakPhysics(dt, 0);
+  }
+
+  private updateCloakPhysics(dt: number, speedMag: number): void {
+    this.cloakTime += dt;
+    const backX = -Math.cos(this.facingAngle);
+    const backY = -Math.sin(this.facingAngle);
+    const perpX = -backY;
+    const perpY = backX;
+
+    // Anchor node 0 right behind the Hunter's shoulders
+    this.cloakNodes[0].x = this.x + backX * 7;
+    this.cloakNodes[0].y = this.y + backY * 7;
+
+    const segLen = this.isDashing ? 9.5 : 6.4;
+    const flutterAmp = this.isDashing ? 2.8 : speedMag > 30 ? 3.2 : 1.7;
+    const flutterFreq = this.isDashing ? 18 : speedMag > 30 ? 11 : 3.2;
+
+    for (let i = 1; i < this.cloakNodes.length; i++) {
+      const prev = this.cloakNodes[i - 1];
+      const curr = this.cloakNodes[i];
+
+      // Gentle ambient subterranean breeze + velocity drag
+      const wave = Math.sin(this.cloakTime * flutterFreq - i * 0.95) * flutterAmp;
+      const driftX = (backX * (speedMag < 25 ? 42 : 24) + perpX * wave * 12) * dt;
+      const driftY = (backY * (speedMag < 25 ? 42 : 24) + perpY * wave * 12) * dt;
+      curr.x += driftX;
+      curr.y += driftY;
+
+      const dx = curr.x - prev.x;
+      const dy = curr.y - prev.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 0.001) {
+        curr.x = prev.x + (dx / d) * segLen;
+        curr.y = prev.y + (dy / d) * segLen;
+      }
     }
   }
 
@@ -272,7 +319,6 @@ export class Player {
       this.xpToNext = Math.round(
         PLAYER_CONFIG.baseXpToLevel * Math.pow(PLAYER_CONFIG.xpLevelGrowth, this.level - 1)
       );
-      // Small mid-wave level-up reward: slight shell mend
       this.hp = Math.min(this.maxHp, this.hp + 6);
     }
 

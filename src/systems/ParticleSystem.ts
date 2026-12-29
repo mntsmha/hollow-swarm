@@ -1,7 +1,7 @@
 import { randRange } from '../core/types';
 import { GAME_FEEL_CONFIG, PALETTE } from '../data/config';
 
-export type ParticleShape = 'circle' | 'shard' | 'spark';
+export type ParticleShape = 'circle' | 'shard' | 'spark' | 'pebble';
 
 export interface Particle {
   x: number;
@@ -28,6 +28,17 @@ export interface Shockwave {
   lineWidth: number;
   lifetime: number;
   maxLifetime: number;
+}
+
+export interface SlashArc {
+  x: number;
+  y: number;
+  angle: number;
+  radius: number;
+  color: string;
+  lifetime: number;
+  maxLifetime: number;
+  flip: number;
 }
 
 export interface Afterimage {
@@ -59,7 +70,7 @@ export interface FloorDecal {
   radius: number;
   rotation: number;
   inkColor: string;
-  glowColor: string;
+  ichorColor: string;
   lifetime: number;
   maxLifetime: number;
   blobs: { ox: number; oy: number; r: number }[];
@@ -68,20 +79,22 @@ export interface FloorDecal {
 export class ParticleSystem {
   public readonly particles: Particle[] = [];
   public readonly shockwaves: Shockwave[] = [];
+  public readonly slashArcs: SlashArc[] = [];
   public readonly afterimages: Afterimage[] = [];
   public readonly floatingTexts: FloatingText[] = [];
   public readonly decals: FloorDecal[] = [];
+  private slashFlip = 1;
 
   public clear(): void {
     this.particles.length = 0;
     this.shockwaves.length = 0;
+    this.slashArcs.length = 0;
     this.afterimages.length = 0;
     this.floatingTexts.length = 0;
     this.decals.length = 0;
   }
 
   public update(dt: number): void {
-    // Particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.lifetime -= dt;
@@ -98,7 +111,6 @@ export class ParticleSystem {
       p.alpha = p.lifetime / p.maxLifetime;
     }
 
-    // Shockwaves
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const s = this.shockwaves[i];
       s.lifetime -= dt;
@@ -111,7 +123,14 @@ export class ParticleSystem {
       s.radius = s.maxRadius * eased;
     }
 
-    // Afterimages
+    for (let i = this.slashArcs.length - 1; i >= 0; i--) {
+      const sl = this.slashArcs[i];
+      sl.lifetime -= dt;
+      if (sl.lifetime <= 0) {
+        this.slashArcs.splice(i, 1);
+      }
+    }
+
     for (let i = this.afterimages.length - 1; i >= 0; i--) {
       const a = this.afterimages[i];
       a.lifetime -= dt;
@@ -120,7 +139,6 @@ export class ParticleSystem {
       }
     }
 
-    // Floating Damage / Callout Texts
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const ft = this.floatingTexts[i];
       ft.lifetime -= dt;
@@ -130,10 +148,9 @@ export class ParticleSystem {
       }
       ft.x += ft.vx * dt;
       ft.y += ft.vy * dt;
-      ft.vy *= Math.exp(-3.4 * dt);
+      ft.vy *= Math.exp(-3.8 * dt);
     }
 
-    // Floor Ink Decals
     for (let i = this.decals.length - 1; i >= 0; i--) {
       const d = this.decals[i];
       d.lifetime -= dt;
@@ -143,23 +160,38 @@ export class ParticleSystem {
     }
   }
 
-  public spawnHitSparks(x: number, y: number, dirX: number, dirY: number, glowColor: string): void {
+  public spawnSlashArc(x: number, y: number, angle: number, color: string): void {
+    this.slashFlip = -this.slashFlip;
+    this.slashArcs.push({
+      x,
+      y,
+      angle,
+      radius: 22,
+      color,
+      lifetime: 0.11,
+      maxLifetime: 0.11,
+      flip: this.slashFlip,
+    });
+  }
+
+  public spawnHitSparks(x: number, y: number, dirX: number, dirY: number, accentColor: string): void {
     const baseAngle = Math.atan2(dirY, dirX);
-    for (let i = 0; i < 6; i++) {
-      const spread = randRange(-0.9, 0.9);
-      const speed = randRange(120, 310);
+    for (let i = 0; i < 5; i++) {
+      const spread = randRange(-0.85, 0.85);
+      const speed = randRange(115, 280);
       const angle = baseAngle + spread;
+      const life = randRange(0.12, 0.24);
       this.pushParticle({
         x,
         y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        size: randRange(2.2, 4.8),
-        color: i % 2 === 0 ? glowColor : '#fff6d6',
+        size: randRange(2.0, 4.2),
+        color: i % 2 === 0 ? accentColor : PALETTE.boneHighlight,
         alpha: 1,
-        lifetime: randRange(0.14, 0.28),
-        maxLifetime: 0.28,
-        drag: 7,
+        lifetime: life,
+        maxLifetime: life,
+        drag: 7.5,
         rotation: angle,
         spin: 0,
         shape: 'spark',
@@ -167,15 +199,19 @@ export class ParticleSystem {
     }
   }
 
-  public spawnEnemyDeathBurst(x: number, y: number, glowColor: string, radius: number): void {
+  public spawnEnemyDeathBurst(
+    x: number,
+    y: number,
+    accentColor: string,
+    ichorColor: string,
+    radius: number
+  ): void {
     const count = radius > 19 ? 20 : 12;
 
-    // Ink droplets + chitin shards + bioluminescent sparks
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const speed = randRange(70, radius > 19 ? 360 : 250);
-      const isInk = i % 3 === 0;
-      const isShard = i % 3 === 1;
+      const speed = randRange(65, radius > 19 ? 340 : 235);
+      const mod = i % 3;
       const life = randRange(0.24, 0.54);
 
       this.pushParticle({
@@ -183,40 +219,40 @@ export class ParticleSystem {
         y: y + randRange(-4, 4),
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        size: isShard ? randRange(3.5, 6.8) : randRange(2.4, 5.2),
-        color: isInk ? PALETTE.ink : isShard ? '#232836' : glowColor,
+        size: mod === 1 ? randRange(3.4, 6.4) : randRange(2.2, 4.8),
+        color: mod === 0 ? PALETTE.ink : mod === 1 ? PALETTE.chitinPlate : accentColor,
         alpha: 1,
         lifetime: life,
         maxLifetime: life,
-        drag: isShard ? 4.5 : 6.2,
+        drag: mod === 1 ? 4.4 : 6.2,
         rotation: Math.random() * Math.PI * 2,
-        spin: randRange(-12, 12),
-        shape: isShard ? 'shard' : isInk ? 'circle' : 'spark',
+        spin: randRange(-11, 11),
+        shape: mod === 1 ? 'shard' : mod === 0 ? 'circle' : 'spark',
       });
     }
 
-    this.spawnShockwave(x, y, radius * 2.5, glowColor, radius > 19 ? 4 : 2.5, 0.24);
-    this.spawnFloorDecal(x, y, radius * 1.15, glowColor);
+    this.spawnShockwave(x, y, radius * 2.3, accentColor, radius > 19 ? 3.5 : 2.2, 0.24);
+    this.spawnFloorDecal(x, y, radius * 1.25, ichorColor);
   }
 
   public spawnExplosion(x: number, y: number, radius: number, color: string): void {
-    this.spawnShockwave(x, y, radius, color, 5.5, 0.34);
-    this.spawnShockwave(x, y, radius * 0.65, '#fff4cc', 3, 0.22);
-    for (let i = 0; i < 22; i++) {
+    this.spawnShockwave(x, y, radius, color, 4.5, 0.34);
+    this.spawnShockwave(x, y, radius * 0.62, PALETTE.boneHighlight, 2.5, 0.22);
+    for (let i = 0; i < 20; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const speed = randRange(90, radius * 3.4);
-      const life = randRange(0.22, 0.48);
+      const speed = randRange(85, radius * 3.1);
+      const life = randRange(0.22, 0.46);
       this.pushParticle({
         x,
         y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        size: randRange(3, 6.5),
-        color: i % 3 === 0 ? '#fff3c4' : color,
+        size: randRange(2.8, 6.0),
+        color: i % 3 === 0 ? PALETTE.bone : i % 3 === 1 ? PALETTE.ink : color,
         alpha: 1,
         lifetime: life,
         maxLifetime: life,
-        drag: 5,
+        drag: 5.2,
         rotation: angle,
         spin: randRange(-8, 8),
         shape: i % 2 === 0 ? 'spark' : 'shard',
@@ -226,18 +262,18 @@ export class ParticleSystem {
 
   public spawnDashBurst(x: number, y: number, dirX: number, dirY: number, fiery: boolean): void {
     const backAngle = Math.atan2(-dirY, -dirX);
-    this.spawnShockwave(x, y, 36, fiery ? PALETTE.fireOuter : PALETTE.playerCore, 2.8, 0.22);
-    for (let i = 0; i < 10; i++) {
+    this.spawnShockwave(x, y, 34, fiery ? PALETTE.ember : PALETTE.bone, 2.4, 0.22);
+    for (let i = 0; i < 9; i++) {
       const a = backAngle + randRange(-0.85, 0.85);
-      const sp = randRange(80, 220);
-      const life = randRange(0.18, 0.34);
+      const sp = randRange(75, 210);
+      const life = randRange(0.18, 0.32);
       this.pushParticle({
         x,
         y,
         vx: Math.cos(a) * sp,
         vy: Math.sin(a) * sp,
-        size: randRange(2.5, 5),
-        color: fiery ? (i % 2 === 0 ? PALETTE.fireCore : PALETTE.fireOuter) : PALETTE.playerGlow,
+        size: randRange(2.2, 4.6),
+        color: fiery ? (i % 2 === 0 ? PALETTE.emberBright : PALETTE.emberDeep) : PALETTE.bone,
         alpha: 1,
         lifetime: life,
         maxLifetime: life,
@@ -254,10 +290,10 @@ export class ParticleSystem {
     this.pushParticle({
       x: x + randRange(-14, 14),
       y: y + randRange(-14, 14),
-      vx: randRange(-18, 18),
-      vy: randRange(-55, -20),
-      size: randRange(2, 4.2),
-      color: Math.random() > 0.45 ? PALETTE.fireCore : PALETTE.fireOuter,
+      vx: randRange(-16, 16),
+      vy: randRange(-50, -18),
+      size: randRange(1.8, 3.8),
+      color: Math.random() > 0.45 ? PALETTE.emberBright : PALETTE.ember,
       alpha: 1,
       lifetime: life,
       maxLifetime: life,
@@ -268,26 +304,104 @@ export class ParticleSystem {
     });
   }
 
-  public spawnBurrowDust(x: number, y: number, glowColor: string): void {
-    this.spawnShockwave(x, y, 28, glowColor, 2, 0.32);
-    for (let i = 0; i < 6; i++) {
+  public spawnAcidSplash(x: number, y: number): void {
+    for (let i = 0; i < 7; i++) {
       const a = Math.random() * Math.PI * 2;
-      const sp = randRange(25, 80);
-      const life = randRange(0.24, 0.42);
+      const sp = randRange(45, 130);
+      const life = randRange(0.2, 0.38);
       this.pushParticle({
         x,
         y,
         vx: Math.cos(a) * sp,
         vy: Math.sin(a) * sp,
-        size: randRange(2.2, 4.5),
-        color: i < 2 ? glowColor : '#2c3240',
+        size: randRange(2.2, 4.2),
+        color: i % 2 === 0 ? PALETTE.venom : PALETTE.venomBright,
         alpha: 0.9,
         lifetime: life,
         maxLifetime: life,
-        drag: 4,
+        drag: 6.5,
         rotation: 0,
         spin: 0,
         shape: 'circle',
+      });
+    }
+  }
+
+  public spawnAcidVapor(x: number, y: number, spread: number): void {
+    const life = randRange(0.45, 0.78);
+    this.pushParticle({
+      x: x + randRange(-spread, spread),
+      y: y + randRange(-spread * 0.7, spread * 0.7),
+      vx: randRange(-8, 8),
+      vy: randRange(-26, -12),
+      size: randRange(2.2, 4.5),
+      color: PALETTE.venomBright,
+      alpha: 0.42,
+      lifetime: life,
+      maxLifetime: life,
+      drag: 1.5,
+      rotation: 0,
+      spin: 0,
+      shape: 'circle',
+    });
+  }
+
+  /**
+   * Dust & stone pebbles kicked up during the 0.85s ground burrow telegraph.
+   */
+  public spawnBurrowTelegraphDust(
+    x: number,
+    y: number,
+    accentColor: string,
+    progress: number
+  ): void {
+    const count = progress > 0.6 ? 3 : 2;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = randRange(22, 65 + progress * 45);
+      const life = randRange(0.22, 0.4);
+      this.pushParticle({
+        x: x + randRange(-8, 8),
+        y: y + randRange(-6, 6),
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 18,
+        size: randRange(2.0, 3.8),
+        color: i === 0 && progress > 0.45 ? accentColor : '#3a3134',
+        alpha: 0.85,
+        lifetime: life,
+        maxLifetime: life,
+        drag: 4.5,
+        rotation: Math.random() * Math.PI,
+        spin: randRange(-7, 7),
+        shape: 'pebble',
+      });
+    }
+  }
+
+  /**
+   * Dramatic rock-chip eruption when an insect finally bursts from its burrow.
+   */
+  public spawnBurrowErupt(x: number, y: number, accentColor: string, radius: number): void {
+    this.spawnShockwave(x, y, radius * 1.9, accentColor, 2.2, 0.28);
+    const count = radius > 19 ? 11 : 7;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = randRange(50, 145);
+      const life = randRange(0.26, 0.48);
+      this.pushParticle({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 20,
+        size: randRange(2.4, 4.8),
+        color: i < 2 ? accentColor : '#2c2527',
+        alpha: 0.95,
+        lifetime: life,
+        maxLifetime: life,
+        drag: 4.8,
+        rotation: Math.random() * Math.PI * 2,
+        spin: randRange(-10, 10),
+        shape: 'pebble',
       });
     }
   }
@@ -297,7 +411,7 @@ export class ParticleSystem {
     y: number,
     maxRadius: number,
     color: string,
-    lineWidth = 3,
+    lineWidth = 2.8,
     duration = 0.28
   ): void {
     this.shockwaves.push({
@@ -337,38 +451,39 @@ export class ParticleSystem {
     x: number,
     y: number,
     text: string,
-    color = '#fff4d4',
+    color: string = PALETTE.boneHighlight,
     scale = 1
   ): void {
     if (this.floatingTexts.length >= GAME_FEEL_CONFIG.maxDamageNumbers) {
       this.floatingTexts.shift();
     }
+    // Slight spacing jitter so rapid multi-hits remain tidy & crisp
     this.floatingTexts.push({
-      x: x + randRange(-8, 8),
-      y: y + randRange(-10, -4),
-      vx: randRange(-18, 18),
-      vy: randRange(-74, -52),
+      x: x + randRange(-10, 10),
+      y: y + randRange(-10, -3),
+      vx: randRange(-14, 14),
+      vy: randRange(-66, -46),
       text,
       color,
       scale,
-      lifetime: 0.62,
-      maxLifetime: 0.62,
+      lifetime: 0.56,
+      maxLifetime: 0.56,
     });
   }
 
-  private spawnFloorDecal(x: number, y: number, radius: number, glowColor: string): void {
+  private spawnFloorDecal(x: number, y: number, radius: number, ichorColor: string): void {
     if (this.decals.length >= GAME_FEEL_CONFIG.maxDecals) {
       this.decals.shift();
     }
     const blobs: { ox: number; oy: number; r: number }[] = [];
-    const blobCount = 3 + Math.floor(Math.random() * 3);
+    const blobCount = 4 + Math.floor(Math.random() * 3);
     for (let i = 0; i < blobCount; i++) {
       const a = Math.random() * Math.PI * 2;
-      const d = randRange(0.25, 0.9) * radius;
+      const d = randRange(0.28, 1.05) * radius;
       blobs.push({
         ox: Math.cos(a) * d,
         oy: Math.sin(a) * d,
-        r: randRange(0.22, 0.5) * radius,
+        r: randRange(0.18, 0.45) * radius,
       });
     }
     this.decals.push({
@@ -376,10 +491,10 @@ export class ParticleSystem {
       y,
       radius,
       rotation: Math.random() * Math.PI * 2,
-      inkColor: '#07080c',
-      glowColor,
-      lifetime: 18,
-      maxLifetime: 18,
+      inkColor: PALETTE.ink,
+      ichorColor,
+      lifetime: 22,
+      maxLifetime: 22,
       blobs,
     });
   }

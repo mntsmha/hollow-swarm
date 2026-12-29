@@ -1,96 +1,237 @@
-import { WaveDefinition } from '../core/types';
+import { WaveBeat, WaveDefinition } from '../core/types';
 
-export const WAVE_DURATION_SECONDS = 30;
+export const WAVE_DURATION_SECONDS = 32;
 
 const HANDCRAFTED_WAVES: readonly WaveDefinition[] = [
   {
+    // Wave 1: Pure Skitter Mites in tidy rhythmic formations to learn movement & Dash
     wave: 1,
-    duration: WAVE_DURATION_SECONDS,
-    spawnIntervalStart: 1.35,
-    spawnIntervalEnd: 0.88,
-    packSizeMin: 2,
-    packSizeMax: 3,
-    maxAlive: 22,
+    duration: 30,
     hpMultiplier: 1.0,
     speedMultiplier: 1.0,
-    weights: [
-      { archetype: 'swarmer', weight: 84 },
-      { archetype: 'spitter', weight: 16 },
+    caps: {
+      maxTotal: 14,
+      maxChargers: 0,
+      maxSpitters: 0,
+    },
+    beats: [
+      {
+        pattern: 'skitter_arc',
+        units: [{ archetype: 'swarmer', count: 4 }],
+        breatherAfter: 2.8,
+      },
+      {
+        pattern: 'flank_pincer',
+        units: [{ archetype: 'swarmer', count: 5 }],
+        breatherAfter: 2.7,
+      },
+      {
+        pattern: 'skitter_arc',
+        units: [{ archetype: 'swarmer', count: 5 }],
+        breatherAfter: 2.6,
+      },
+      {
+        pattern: 'encircle_ring',
+        units: [{ archetype: 'swarmer', count: 6 }],
+        breatherAfter: 2.8,
+      },
     ],
-    subtitle: 'First Skitter',
+    subtitle: 'Hollow Skitter',
   },
   {
+    // Wave 2: Introduces Horned Goliath (max 1-2 alive at any moment) as a dramatic tension beat
     wave: 2,
-    duration: WAVE_DURATION_SECONDS,
-    spawnIntervalStart: 1.2,
-    spawnIntervalEnd: 0.78,
-    packSizeMin: 2,
-    packSizeMax: 4,
-    maxAlive: 28,
-    hpMultiplier: 1.12,
-    speedMultiplier: 1.03,
-    weights: [
-      { archetype: 'swarmer', weight: 62 },
-      { archetype: 'charger', weight: 18 },
-      { archetype: 'spitter', weight: 20 },
+    duration: 32,
+    hpMultiplier: 1.08,
+    speedMultiplier: 1.02,
+    caps: {
+      maxTotal: 18,
+      maxChargers: 2,
+      maxSpitters: 0,
+    },
+    beats: [
+      {
+        pattern: 'skitter_arc',
+        units: [{ archetype: 'swarmer', count: 5 }],
+        breatherAfter: 2.5,
+      },
+      {
+        pattern: 'goliath_vanguard',
+        units: [
+          { archetype: 'charger', count: 1 },
+          { archetype: 'swarmer', count: 3 },
+        ],
+        breatherAfter: 3.0,
+      },
+      {
+        pattern: 'flank_pincer',
+        units: [{ archetype: 'swarmer', count: 6 }],
+        breatherAfter: 2.4,
+      },
+      {
+        pattern: 'goliath_vanguard',
+        units: [
+          { archetype: 'charger', count: 1 },
+          { archetype: 'swarmer', count: 4 },
+        ],
+        breatherAfter: 2.9,
+      },
+      {
+        pattern: 'goliath_vanguard',
+        units: [
+          { archetype: 'charger', count: 2 },
+          { archetype: 'swarmer', count: 3 },
+        ],
+        breatherAfter: 3.0,
+      },
     ],
-    subtitle: 'Horned Vanguard',
+    subtitle: 'Iron Vanguard',
   },
   {
+    // Wave 3: Introduces Venom Tick Spitters along the arena perimeter with strict caps
     wave: 3,
-    duration: WAVE_DURATION_SECONDS,
-    spawnIntervalStart: 1.05,
-    spawnIntervalEnd: 0.68,
-    packSizeMin: 3,
-    packSizeMax: 5,
-    maxAlive: 36,
-    hpMultiplier: 1.26,
-    speedMultiplier: 1.06,
-    weights: [
-      { archetype: 'swarmer', weight: 52 },
-      { archetype: 'charger', weight: 22 },
-      { archetype: 'spitter', weight: 26 },
+    duration: 32,
+    hpMultiplier: 1.2,
+    speedMultiplier: 1.05,
+    caps: {
+      maxTotal: 22,
+      maxChargers: 2,
+      maxSpitters: 3,
+    },
+    beats: [
+      {
+        pattern: 'spitter_perimeter',
+        units: [
+          { archetype: 'spitter', count: 2 },
+          { archetype: 'swarmer', count: 4 },
+        ],
+        breatherAfter: 2.7,
+      },
+      {
+        pattern: 'flank_pincer',
+        units: [{ archetype: 'swarmer', count: 6 }],
+        breatherAfter: 2.4,
+      },
+      {
+        pattern: 'goliath_vanguard',
+        units: [
+          { archetype: 'charger', count: 1 },
+          { archetype: 'spitter', count: 1 },
+          { archetype: 'swarmer', count: 3 },
+        ],
+        breatherAfter: 2.9,
+      },
+      {
+        pattern: 'escort_screen',
+        units: [
+          { archetype: 'spitter', count: 2 },
+          { archetype: 'swarmer', count: 5 },
+        ],
+        breatherAfter: 2.8,
+      },
     ],
-    subtitle: 'Venom Brood',
+    subtitle: 'Bile Perimeter',
   },
   {
+    // Wave 4: Tactical ambushes, pincers, and shielded spitter screens
     wave: 4,
-    duration: WAVE_DURATION_SECONDS,
-    spawnIntervalStart: 0.94,
-    spawnIntervalEnd: 0.58,
-    packSizeMin: 3,
-    packSizeMax: 6,
-    maxAlive: 44,
-    hpMultiplier: 1.42,
-    speedMultiplier: 1.1,
-    weights: [
-      { archetype: 'swarmer', weight: 48 },
-      { archetype: 'charger', weight: 28 },
-      { archetype: 'spitter', weight: 24 },
+    duration: 34,
+    hpMultiplier: 1.34,
+    speedMultiplier: 1.08,
+    caps: {
+      maxTotal: 26,
+      maxChargers: 2,
+      maxSpitters: 4,
+    },
+    beats: [
+      {
+        pattern: 'escort_screen',
+        units: [
+          { archetype: 'spitter', count: 2 },
+          { archetype: 'swarmer', count: 5 },
+        ],
+        breatherAfter: 2.5,
+      },
+      {
+        pattern: 'goliath_vanguard',
+        units: [
+          { archetype: 'charger', count: 2 },
+          { archetype: 'swarmer', count: 4 },
+        ],
+        breatherAfter: 2.9,
+      },
+      {
+        pattern: 'encircle_ring',
+        units: [
+          { archetype: 'swarmer', count: 7 },
+          { archetype: 'spitter', count: 2 },
+        ],
+        breatherAfter: 2.6,
+      },
+      {
+        pattern: 'flank_pincer',
+        units: [
+          { archetype: 'charger', count: 1 },
+          { archetype: 'spitter', count: 1 },
+          { archetype: 'swarmer', count: 6 },
+        ],
+        breatherAfter: 2.7,
+      },
     ],
-    subtitle: 'Stampede Hollow',
+    subtitle: 'Pincer Nest',
   },
   {
+    // Wave 5: Coordinated Chitin Siege with disciplined caps for readability
     wave: 5,
-    duration: WAVE_DURATION_SECONDS,
-    spawnIntervalStart: 0.85,
-    spawnIntervalEnd: 0.52,
-    packSizeMin: 4,
-    packSizeMax: 7,
-    maxAlive: 52,
-    hpMultiplier: 1.62,
-    speedMultiplier: 1.13,
-    weights: [
-      { archetype: 'swarmer', weight: 46 },
-      { archetype: 'charger', weight: 27 },
-      { archetype: 'spitter', weight: 27 },
+    duration: 35,
+    hpMultiplier: 1.5,
+    speedMultiplier: 1.11,
+    caps: {
+      maxTotal: 30,
+      maxChargers: 3,
+      maxSpitters: 4,
+    },
+    beats: [
+      {
+        pattern: 'flank_pincer',
+        units: [
+          { archetype: 'swarmer', count: 7 },
+          { archetype: 'spitter', count: 2 },
+        ],
+        breatherAfter: 2.4,
+      },
+      {
+        pattern: 'goliath_vanguard',
+        units: [
+          { archetype: 'charger', count: 2 },
+          { archetype: 'swarmer', count: 5 },
+        ],
+        breatherAfter: 2.8,
+      },
+      {
+        pattern: 'escort_screen',
+        units: [
+          { archetype: 'spitter', count: 3 },
+          { archetype: 'swarmer', count: 6 },
+        ],
+        breatherAfter: 2.5,
+      },
+      {
+        pattern: 'encircle_ring',
+        units: [
+          { archetype: 'charger', count: 2 },
+          { archetype: 'spitter', count: 1 },
+          { archetype: 'swarmer', count: 6 },
+        ],
+        breatherAfter: 2.8,
+      },
     ],
-    subtitle: 'Chitin Frenzy',
+    subtitle: 'Chitin Siege',
   },
 ];
 
 /**
- * Returns handcrafted waves 1–5 and smoothly escalates endless waves for Wave 6+.
+ * Returns handcrafted Wave Director definitions for Waves 1–5 and disciplined endless beats for Wave 6+.
  */
 export function getWaveDefinition(waveNumber: number): WaveDefinition {
   if (waveNumber >= 1 && waveNumber <= HANDCRAFTED_WAVES.length) {
@@ -98,21 +239,58 @@ export function getWaveDefinition(waveNumber: number): WaveDefinition {
   }
 
   const extra = Math.max(0, waveNumber - HANDCRAFTED_WAVES.length);
+  const maxChargers = Math.min(4, 3 + Math.floor(extra / 3));
+  const maxSpitters = Math.min(5, 4 + Math.floor(extra / 3));
+  const maxTotal = Math.min(38, 30 + extra * 2);
+  const breatherBase = Math.max(2.0, 2.5 - extra * 0.08);
+
+  const beats: WaveBeat[] = [
+    {
+      pattern: 'escort_screen',
+      units: [
+        { archetype: 'spitter', count: Math.min(3, 2 + Math.floor(extra / 2)) },
+        { archetype: 'swarmer', count: Math.min(9, 6 + Math.floor(extra / 2)) },
+      ],
+      breatherAfter: breatherBase,
+    },
+    {
+      pattern: 'goliath_vanguard',
+      units: [
+        { archetype: 'charger', count: Math.min(3, 2 + Math.floor(extra / 3)) },
+        { archetype: 'swarmer', count: Math.min(8, 5 + Math.floor(extra / 2)) },
+      ],
+      breatherAfter: breatherBase + 0.4,
+    },
+    {
+      pattern: 'flank_pincer',
+      units: [
+        { archetype: 'swarmer', count: Math.min(10, 7 + Math.floor(extra / 2)) },
+        { archetype: 'spitter', count: 2 },
+      ],
+      breatherAfter: breatherBase,
+    },
+    {
+      pattern: 'encircle_ring',
+      units: [
+        { archetype: 'charger', count: 2 },
+        { archetype: 'spitter', count: 2 },
+        { archetype: 'swarmer', count: Math.min(9, 6 + Math.floor(extra / 2)) },
+      ],
+      breatherAfter: breatherBase + 0.35,
+    },
+  ];
+
   return {
     wave: waveNumber,
-    duration: WAVE_DURATION_SECONDS,
-    spawnIntervalStart: Math.max(0.45, 0.82 - extra * 0.045),
-    spawnIntervalEnd: Math.max(0.28, 0.48 - extra * 0.03),
-    packSizeMin: Math.min(8, 4 + Math.floor(extra / 2)),
-    packSizeMax: Math.min(12, 7 + Math.floor((extra + 1) / 2)),
-    maxAlive: Math.min(85, 52 + extra * 6),
-    hpMultiplier: 1.62 * Math.pow(1.18, extra),
-    speedMultiplier: Math.min(1.42, 1.13 + extra * 0.03),
-    weights: [
-      { archetype: 'swarmer', weight: 44 },
-      { archetype: 'charger', weight: 28 },
-      { archetype: 'spitter', weight: 28 },
-    ],
-    subtitle: `Abyssal Tide ${waveNumber}`,
+    duration: 35,
+    hpMultiplier: 1.5 * Math.pow(1.16, extra),
+    speedMultiplier: Math.min(1.36, 1.11 + extra * 0.025),
+    caps: {
+      maxTotal,
+      maxChargers,
+      maxSpitters,
+    },
+    beats,
+    subtitle: `Abyssal Depths ${waveNumber}`,
   };
 }

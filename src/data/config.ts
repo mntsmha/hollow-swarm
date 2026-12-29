@@ -1,57 +1,77 @@
 export const ARENA_CONFIG = {
   width: 1840,
   height: 1160,
-  wallPadding: 34,
+  wallPadding: 54,
 } as const;
 
 export const PLAYER_CONFIG = {
   maxHp: 100,
   radius: 17,
-  moveSpeed: 268,
-  acceleration: 18,
-  friction: 14,
-  dashSpeed: 760,
+  moveSpeed: 272,
+  acceleration: 19,
+  friction: 14.5,
+  dashSpeed: 775,
   dashDuration: 0.17,
-  dashIFrames: 0.27,
-  dashCooldown: 1.2,
-  postHitInvuln: 0.65,
-  baseMagnetRadius: 122,
-  pickupRadius: 24,
+  dashIFrames: 0.28,
+  dashCooldown: 1.18,
+  postHitInvuln: 0.68,
+  baseMagnetRadius: 126,
+  pickupRadius: 25,
   baseXpToLevel: 55,
   xpLevelGrowth: 1.28,
 } as const;
 
 export const GAME_FEEL_CONFIG = {
-  hitFlashDuration: 0.075,
+  hitFlashDuration: 0.072,
   hitStopLight: 0.018,
-  hitStopHeavy: 0.042,
+  hitStopHeavy: 0.044,
   hitStopPlayerHurt: 0.055,
-  waveClearDelay: 0.95, // time for satisfying end-of-wave XP vacuum before upgrade draft
+  waveClearDelay: 1.0,
+  burrowTelegraphDuration: 0.85, // 0.85s ground crack telegraph before enemy emerges
   maxParticles: 340,
-  maxDecals: 95,
-  maxDamageNumbers: 70,
+  maxDecals: 105,
+  maxDamageNumbers: 48,
 } as const;
 
+/**
+ * Subterranean Ink, Bone & Ember color bible.
+ * Grounded dark charcoal cavern stone with warm bone-ivory, ember amber, deep crimson, and muted bile green.
+ */
 export const PALETTE = {
-  voidBg: '#08090c',
-  floorBase: '#11141a',
-  floorStoneLight: '#181c24',
-  floorStoneDark: '#0d1015',
-  wallOuter: '#07080b',
-  wallEdge: '#272c36',
-  wallAccent: '#f2b84b',
-  ink: '#07080c',
-  chitinRim: '#485164',
-  playerCore: '#f6c453',
-  playerGlow: '#ffe8a3',
-  playerCloak: '#171b24',
-  amber: '#ff962e',
-  violet: '#b84dff',
-  toxic: '#4dff7c',
-  crimson: '#ff3352',
-  cyanXp: '#44e5d7',
-  goldXp: '#ffbf3c',
-  violetXp: '#d16bff',
-  fireCore: '#ffd166',
-  fireOuter: '#ff5d2e',
+  voidBg: '#090708',
+  floorBase: '#120f11',
+  floorStoneLight: '#181416',
+  floorStoneDark: '#0e0c0d',
+  wallOuter: '#080607',
+  wallRockBody: '#1b1618',
+  wallRockHighlight: '#352d30',
+  wallCrevice: '#070506',
+
+  ink: '#090708',
+  chitinDark: '#1b1719',
+  chitinPlate: '#272224',
+  chitinRim: '#625855',
+  chitinSpecular: '#c4b8ab',
+
+  bone: '#e8dec8',
+  boneHighlight: '#f7f0e2',
+  boneMuted: '#a99e8d',
+
+  ember: '#e68a2e',
+  emberBright: '#f5b55d',
+  emberDeep: '#b34d1a',
+
+  crimson: '#c4283c',
+  crimsonBright: '#e84d5e',
+
+  venom: '#7fa650',
+  venomBright: '#a4c772',
+  venomDark: '#475e2c',
+
+  violetDusk: '#915278',
+  violetDuskBright: '#ba739c',
+
+  xpBoneShard: '#d8cfb8',
+  xpEmberShard: '#e69b42',
+  xpDuskShard: '#b87098',
 } as const;

@@ -31,7 +31,13 @@ export type UpgradeId =
   | 'piercing_fang'
   | 'orbital_wisps';
 
-export type UpgradeCategory = 'OFFENSE' | 'MOBILITY' | 'SURVIVAL' | 'UTILITY';
+export type FormationPattern =
+  | 'skitter_arc'
+  | 'flank_pincer'
+  | 'goliath_vanguard'
+  | 'spitter_perimeter'
+  | 'encircle_ring'
+  | 'escort_screen';
 
 export interface WeaponDefinition {
   id: string;
@@ -42,7 +48,7 @@ export interface WeaponDefinition {
   projectileSpeed: number;
   projectileRadius: number;
   projectileLifetime: number;
-  spreadAngle: number; // radians between extra projectiles
+  spreadAngle: number;
   colorCore: string;
   colorGlow: string;
 }
@@ -56,10 +62,12 @@ export interface EnemyDefinition {
   contactDamage: number;
   xpValue: number;
   xpTier: 'small' | 'medium' | 'large';
-  knockbackResist: number; // 0 = full knockback, 1 = immune
+  knockbackResist: number;
   bodyColor: string;
+  plateColor: string;
   rimColor: string;
-  glowColor: string;
+  specularColor: string;
+  accentColor: string;
   ichorColor: string;
   // Charger-specific params
   chargeTriggerRange?: number;
@@ -75,36 +83,60 @@ export interface EnemyDefinition {
   spitCooldown?: number;
   spitProjectileSpeed?: number;
   spitProjectileDamage?: number;
+  acidPuddleRadius?: number;
+  acidPuddleDuration?: number;
+  acidPuddleDps?: number;
 }
 
 export interface UpgradeDefinition {
   id: UpgradeId;
   name: string;
-  category: UpgradeCategory;
+  epithet: string; // mythic flavor subtitle instead of SaaS category badge
   maxStacks: number;
   accentColor: string;
   iconSvg: string;
-  shortTag: string;
+  shortEffect: string;
   description: (nextStack: number) => string;
 }
 
-export interface WaveSpawnWeight {
+export interface WaveLiveCaps {
+  maxTotal: number;
+  maxChargers: number;
+  maxSpitters: number;
+}
+
+export interface FormationUnit {
   archetype: EnemyArchetypeId;
-  weight: number;
+  count: number;
+}
+
+export interface WaveBeat {
+  pattern: FormationPattern;
+  units: FormationUnit[];
+  breatherAfter: number; // 2.0 - 3.0s calm breathing pause after formation spawns
 }
 
 export interface WaveDefinition {
   wave: number;
-  duration: number; // seconds (default 30)
-  spawnIntervalStart: number; // seconds between spawns at start of wave
-  spawnIntervalEnd: number; // seconds between spawns near end of wave
-  packSizeMin: number;
-  packSizeMax: number;
-  maxAlive: number;
+  duration: number;
   hpMultiplier: number;
   speedMultiplier: number;
-  weights: WaveSpawnWeight[];
+  caps: WaveLiveCaps;
+  beats: WaveBeat[];
   subtitle: string;
+}
+
+export interface PendingBurrow {
+  id: number;
+  archetype: EnemyArchetypeId;
+  x: number;
+  y: number;
+  elapsed: number;
+  duration: number;
+  hpMultiplier: number;
+  speedMultiplier: number;
+  seed: number;
+  dustTimer: number;
 }
 
 export interface TouchJoystickState {
@@ -139,7 +171,7 @@ export interface HudSnapshot {
   waveTimeRemaining: number;
   waveDuration: number;
   kills: number;
-  dashCooldownRatio: number; // 1 = ready, 0 = just used
+  dashCooldownRatio: number;
   isDashing: boolean;
   upgrades: Map<UpgradeId, number>;
 }
@@ -180,15 +212,21 @@ export function randInt(min: number, max: number): number {
   return Math.floor(randRange(min, max + 1));
 }
 
-export function pickWeighted<T extends { weight: number }>(items: readonly T[]): T {
-  let total = 0;
-  for (let i = 0; i < items.length; i++) {
-    total += items[i].weight;
+export function toRoman(num: number): string {
+  const map: [number, string][] = [
+    [10, 'X'],
+    [9, 'IX'],
+    [5, 'V'],
+    [4, 'IV'],
+    [1, 'I'],
+  ];
+  let n = Math.max(1, Math.floor(num));
+  let out = '';
+  for (const [val, sym] of map) {
+    while (n >= val) {
+      out += sym;
+      n -= val;
+    }
   }
-  let roll = Math.random() * total;
-  for (let i = 0; i < items.length; i++) {
-    roll -= items[i].weight;
-    if (roll <= 0) return items[i];
-  }
-  return items[items.length - 1];
+  return out;
 }

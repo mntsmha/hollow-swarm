@@ -3,10 +3,15 @@ import { Camera } from '../core/Camera';
 import { GameLoop } from '../core/GameLoop';
 import { angleBetween, distSq, normalize } from '../core/types';
 import { GAME_FEEL_CONFIG, PALETTE } from '../data/config';
-import { EMBER_WAKE_CONFIG, ORBITAL_WISP_CONFIG, VOLATILE_ICHOR_CONFIG, WEAPONS } from '../data/weapons';
+import {
+  EMBER_WAKE_CONFIG,
+  ORBITAL_WISP_CONFIG,
+  VOLATILE_ICHOR_CONFIG,
+  WEAPONS,
+} from '../data/weapons';
 import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
-import { FirePatch, Projectile } from '../entities/Projectile';
+import { AcidPuddle, FirePatch, Projectile } from '../entities/Projectile';
 import { XpGem } from '../entities/XpGem';
 import { ParticleSystem } from './ParticleSystem';
 
@@ -15,6 +20,7 @@ export interface CombatContext {
   enemies: Enemy[];
   projectiles: Projectile[];
   firePatches: FirePatch[];
+  acidPuddles: AcidPuddle[];
   xpGems: XpGem[];
   particles: ParticleSystem;
   camera: Camera;
@@ -39,7 +45,7 @@ export class CombatSystem {
     knockDirY: number,
     knockForce: number,
     ctx: CombatContext,
-    color = '#fff4d4',
+    color: string = PALETTE.boneHighlight,
     scale = 1,
     explosionDepth = 0
   ): void {
@@ -49,8 +55,14 @@ export class CombatSystem {
     const killed = enemy.takeDamage(actualDamage, knockDirX, knockDirY, knockForce);
     ctx.onDamageDealt(actualDamage);
 
-    ctx.particles.spawnFloatingText(enemy.x, enemy.y - enemy.radius * 0.6, `${actualDamage}`, color, scale);
-    ctx.particles.spawnHitSparks(enemy.x, enemy.y, knockDirX, knockDirY, enemy.def.glowColor);
+    ctx.particles.spawnFloatingText(
+      enemy.x,
+      enemy.y - enemy.radius * 0.7,
+      `${actualDamage}`,
+      color,
+      scale
+    );
+    ctx.particles.spawnHitSparks(enemy.x, enemy.y, knockDirX, knockDirY, enemy.def.accentColor);
 
     if (killed) {
       this.handleEnemyDeath(enemy, ctx, explosionDepth);
@@ -61,20 +73,24 @@ export class CombatSystem {
 
   private handleEnemyDeath(enemy: Enemy, ctx: CombatContext, explosionDepth: number): void {
     ctx.onKill();
-    ctx.particles.spawnEnemyDeathBurst(enemy.x, enemy.y, enemy.def.glowColor, enemy.radius);
+    ctx.particles.spawnEnemyDeathBurst(
+      enemy.x,
+      enemy.y,
+      enemy.def.accentColor,
+      enemy.def.ichorColor,
+      enemy.radius
+    );
     ctx.audio.playEnemyDeath(enemy.archetype);
 
-    // Drop glowing XP gem
     ctx.xpGems.push(new XpGem(enemy.x, enemy.y, enemy.def.xpValue, enemy.def.xpTier));
 
     if (enemy.archetype === 'charger') {
       ctx.camera.addTrauma(0.32);
       ctx.loop.triggerHitStop(GAME_FEEL_CONFIG.hitStopHeavy);
     } else {
-      ctx.camera.addTrauma(0.08);
+      ctx.camera.addTrauma(0.06);
     }
 
-    // Volatile Ichor (Explosion on death)
     const ichorStacks = ctx.player.volatileIchorStacks;
     if (ichorStacks > 0 && explosionDepth < 2) {
       const blastRadius =
@@ -85,28 +101,26 @@ export class CombatSystem {
           (1 + (ctx.player.level - 1) * 0.06)
       );
 
-      ctx.particles.spawnExplosion(enemy.x, enemy.y, blastRadius, enemy.def.glowColor);
+      ctx.particles.spawnExplosion(enemy.x, enemy.y, blastRadius, PALETTE.crimsonBright);
       ctx.audio.playExplosion();
       ctx.camera.addTrauma(0.24);
       ctx.loop.triggerHitStop(GAME_FEEL_CONFIG.hitStopLight);
 
-      const rSq = blastRadius * blastRadius;
       for (let i = 0; i < ctx.enemies.length; i++) {
         const other = ctx.enemies[i];
         if (!other.alive || other.id === enemy.id) continue;
-        const dSq = distSq(enemy.x, enemy.y, other.x, other.y);
         const reach = blastRadius + other.radius;
-        if (dSq <= reach * reach && dSq <= (rSq + other.radius * other.radius * 2 + 2 * blastRadius * other.radius)) {
+        if (distSq(enemy.x, enemy.y, other.x, other.y) <= reach * reach) {
           const dir = normalize(other.x - enemy.x, other.y - enemy.y);
           this.damageEnemy(
             other,
             blastDamage,
             dir.x,
             dir.y,
-            240,
+            235,
             ctx,
-            PALETTE.violet,
-            1.18,
+            PALETTE.emberBright,
+            1.16,
             explosionDepth + 1
           );
         }
@@ -158,12 +172,20 @@ export class CombatSystem {
     player.fireCooldown = 1 / player.fireRate;
     player.muzzleRecoil = 1;
 
+    // Crisp sweeping slash flash at Hunter's blade front
+    ctx.particles.spawnSlashArc(
+      player.x + Math.cos(player.aimAngle) * (player.radius + 7),
+      player.y + Math.sin(player.aimAngle) * (player.radius + 7),
+      player.aimAngle,
+      pierce > 0 ? PALETTE.emberBright : PALETTE.boneHighlight
+    );
+
     const startOffset = -((count - 1) * spread) * 0.5;
     for (let i = 0; i < count; i++) {
       const angle = player.aimAngle + startOffset + i * spread;
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
-      const spawnDist = player.radius + 9;
+      const spawnDist = player.radius + 10;
 
       projectiles.push(
         new Projectile({
@@ -177,13 +199,13 @@ export class CombatSystem {
           lifetime: weapon.projectileLifetime,
           pierce,
           colorCore: weapon.colorCore,
-          colorGlow: pierce > 0 ? '#ff9f68' : weapon.colorGlow,
+          colorGlow: pierce > 0 ? PALETTE.emberBright : weapon.colorGlow,
         })
       );
     }
 
     ctx.audio.playShot();
-    ctx.camera.addTrauma(0.03, -Math.cos(player.aimAngle), -Math.sin(player.aimAngle));
+    ctx.camera.addTrauma(0.025, -Math.cos(player.aimAngle), -Math.sin(player.aimAngle));
   }
 
   private updateDashTrailsAndEmbers(dt: number, ctx: CombatContext): void {
@@ -198,7 +220,7 @@ export class CombatSystem {
         player.y,
         player.radius,
         player.facingAngle,
-        player.emberWakeStacks > 0 ? PALETTE.fireOuter : PALETTE.playerGlow,
+        player.emberWakeStacks > 0 ? PALETTE.ember : PALETTE.bone,
         'player',
         0.24
       );
@@ -251,9 +273,9 @@ export class CombatSystem {
               tickDamage,
               dir.x,
               dir.y,
-              25,
+              22,
               ctx,
-              PALETTE.fireCore,
+              PALETTE.emberBright,
               0.92
             );
           }
@@ -285,7 +307,7 @@ export class CombatSystem {
         if (distSq(ox, oy, enemy.x, enemy.y) <= reach * reach) {
           player.orbitalHitCooldowns.set(enemy.id, ORBITAL_WISP_CONFIG.hitCooldownPerEnemy);
           const dir = normalize(enemy.x - player.x, enemy.y - player.y);
-          this.damageEnemy(enemy, damage, dir.x, dir.y, 165, ctx, '#ffe082', 1.05);
+          this.damageEnemy(enemy, damage, dir.x, dir.y, 165, ctx, PALETTE.bone, 1.05);
         }
       }
     }

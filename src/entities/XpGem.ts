@@ -21,18 +21,18 @@ export class XpGem {
     this.x = x;
     this.y = y;
     const angle = Math.random() * Math.PI * 2;
-    const popSpeed = 75 + Math.random() * 85;
+    const popSpeed = 70 + Math.random() * 78;
     this.vx = Math.cos(angle) * popSpeed;
     this.vy = Math.sin(angle) * popSpeed;
     this.value = value;
     this.tier = tier;
-    this.radius = tier === 'large' ? 8.5 : tier === 'medium' ? 7 : 5.5;
+    this.radius = tier === 'large' ? 8.2 : tier === 'medium' ? 6.8 : 5.4;
     this.color =
       tier === 'large'
-        ? PALETTE.violetXp
+        ? PALETTE.xpDuskShard
         : tier === 'medium'
-          ? PALETTE.goldXp
-          : PALETTE.cyanXp;
+          ? PALETTE.xpEmberShard
+          : PALETTE.xpBoneShard;
     this.bobOffset = Math.random() * Math.PI * 2;
   }
 
@@ -41,13 +41,13 @@ export class XpGem {
     this.age += dt;
 
     const d = dist(this.x, this.y, playerX, playerY);
-    if (!this.magnetized && d <= magnetRadius && this.age > 0.12) {
+    if (!this.magnetized && d <= magnetRadius && this.age > 0.14) {
       this.magnetized = true;
     }
 
     if (this.magnetized) {
       const dir = normalize(playerX - this.x, playerY - this.y);
-      const pullSpeed = Math.min(820, 390 + this.age * 160);
+      const pullSpeed = Math.min(820, 400 + this.age * 160);
       const blend = 1 - Math.exp(-15 * dt);
       this.vx += (dir.x * pullSpeed - this.vx) * blend;
       this.vy += (dir.y * pullSpeed - this.vy) * blend;
@@ -60,7 +60,7 @@ export class XpGem {
       this.vx *= drag;
       this.vy *= drag;
 
-      const pad = ARENA_CONFIG.wallPadding + 12;
+      const pad = ARENA_CONFIG.wallPadding + 14;
       this.x = clamp(this.x, pad, ARENA_CONFIG.width - pad);
       this.y = clamp(this.y, pad, ARENA_CONFIG.height - pad);
     }

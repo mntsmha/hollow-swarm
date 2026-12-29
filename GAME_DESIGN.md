@@ -1,24 +1,24 @@
-# HOLLOW SWARM — Game Design & Architecture Document
+# HOLLOW SWARM — Game Design & Architecture Document (v0.2)
 
 **Genre:** Landscape Action Wave Roguelike  
 **Target Platforms:** Mobile Landscape (Capacitor -> Android / Google Play) & Web  
-**Visual Pillar:** *Dark Chitin & Bioluminescent* — high-contrast ink silhouettes with glowing amber, violet, and toxic-green focal elements over textured subterranean stone so every threat stays legible on mobile screens.  
-**Core Engine:** Vite + TypeScript + HTML5 Canvas 2D (fixed 60Hz simulation, zero external game engines, procedural Web Audio API).
+**Visual Identity:** *Subterranean Ink, Bone & Ember* — charcoal-basalt stone caverns (`#0e0c0d`–`#181416`), jagged craggy rock perimeter walls, crisp dark ink silhouettes (`#090708`), warm bone-ivory (`#e8dec8`), ember amber (`#e68a2e`), deep crimson warnings (`#c4283c`), and muted organic venom olive (`#7fa650`). Zero neon `shadowBlur` blobs and zero SaaS card boxes.  
+**Core Engine:** Vite + TypeScript + HTML5 Canvas 2D (fixed 60Hz simulation, zero external game engines, organic Web Audio API foley).
 
 ---
 
 ## 1. Architectural Rules (For Daily Iteration)
 
-Keep the codebase strictly **Data-Driven** and **Unidirectional** so daily additions (new enemies, weapons, upgrades, bosses, biomes) never create spaghetti dependencies:
+Keep dependencies strictly **Data-Driven** and **Unidirectional**:
 
 ```
-src/core/types.ts  (pure types & math — imports nothing)
+src/core/types.ts  (pure types, formations, burrows & math — imports nothing)
        ▲
 src/data/*         (pure tuning tables — imports only types/config)
        ▲
-src/entities/*     (stateful simulation actors — imports types & data)
+src/entities/*     (stateful actors — Player cloak physics, Enemy gait/boids, Projectile/AcidPuddle, XpGem)
        ▲
-src/systems/*      (stateless/focused processors — combat, collision, waves, particles, render)
+src/systems/*      (Wave Director, Boids Collision, Combat, Particle, Subterranean Canvas Renderer)
        ▲
 src/core/Game.ts   (orchestrator — owns world state, transitions, audio & UI hooks)
 ```
@@ -27,74 +27,80 @@ src/core/Game.ts   (orchestrator — owns world state, transitions, audio & UI h
 
 | Folder | Owns | Rule |
 | :--- | :--- | :--- |
-| `src/core/` | `GameLoop` (60Hz fixed step + hit-stop), `Camera` (zoom + trauma shake), `InputManager` (floating touch joystick + keyboard), `Game` (state machine), `types.ts` | Never hardcode enemy stats or upgrade formulas here. |
-| `src/data/` | `config.ts`, `weapons.ts`, `enemies.ts`, `upgrades.ts`, `waves.ts` | **First place to edit** when balancing or adding new content. |
-| `src/entities/` | `Player.ts`, `Enemy.ts`, `Projectile.ts`, `XpGem.ts` | Entities hold state and local kinematics; cross-entity interactions belong in `src/systems/`. |
-| `src/systems/` | `CombatSystem.ts`, `CollisionSystem.ts`, `WaveSystem.ts`, `ParticleSystem.ts`, `RenderSystem.ts` | One responsibility per system. Keep allocations low to maintain locked 60 FPS on mobile. |
-| `src/audio/` | `AudioEngine.ts` | Procedural Web Audio API SFX (zero asset load latency; respects mute toggle & mobile unlock). |
-| `src/ui/` | `UIManager.ts` | Minimal DOM overlays (Start, HUD, 1-of-3 Upgrade Draft, Pause, Game Over) decoupled from simulation ticks. |
+| `src/core/` | `GameLoop` (60Hz fixed step + hit-stop), `Camera` (dynamic zoom + trauma shake), `InputManager` (floating sculpted touch joystick + keyboard), `Game` (state machine), `types.ts` | Never hardcode wave counts, enemy stats, or upgrade numbers here. |
+| `src/data/` | `config.ts`, `weapons.ts`, `enemies.ts`, `upgrades.ts`, `waves.ts` | **First place to edit** when balancing or adding new waves, enemies, weapons, or relics. |
+| `src/entities/` | `Player.ts`, `Enemy.ts`, `Projectile.ts`, `XpGem.ts` | Local kinematics, procedural cloak chain, stride distance, and state timers only. |
+| `src/systems/` | `WaveSystem.ts`, `CollisionSystem.ts`, `CombatSystem.ts`, `ParticleSystem.ts`, `RenderSystem.ts` | Single-responsibility systems with bounded pools for locked 60 FPS on mobile GPUs. |
+| `src/audio/` | `AudioEngine.ts` | Procedural organic Web Audio foley with per-category throttling, global polyphony cap, warmth filter & compressor. |
+| `src/ui/` | `UIManager.ts` | Carved Relic Tablets, segmented Shell HUD, sculpted Dash medallion, living Start screen & Epitaph Game Over. |
 
 ---
 
-## 2. Core Gameplay Loop & Rules
+## 2. Wave Director & Pacing Rules (`src/data/waves.ts`, `src/systems/WaveSystem.ts`)
 
-1. **Instant Entry:** One tap (`ENTER THE SWARM` / `Space` / `Enter`) launches Wave 1 with zero friction.
-2. **Controls:**
-   - **Mobile Landscape:** Left half of screen = floating dynamic touch joystick (re-centers smoothly on reversal). Bottom-right = ergonomic `DASH` button with radial cooldown sweep.
-   - **Desktop:** `WASD` / Arrow Keys to move, `Space` / `Shift` to Dash, `Esc` / `P` to Pause, `1`/`2`/`3` to pick upgrades.
-3. **Player & Combat:**
-   - Smooth acceleration/friction movement inside a bounded subterranean cavern (`1840 × 1160` world units).
-   - **Dash:** High-speed burst with invulnerability frames (`0.27s` i-frames), ghostly afterimage trail, input buffering (`0.11s`), and an on-character mini cooldown arc.
-   - **Auto-Aim Weapon (`Chitin Needle`):** Automatically tracks and fires at the nearest enemy inside weapon range, rendering a subtle range halo and directional target reticle.
-4. **Enemy Archetypes (`src/data/enemies.ts`):**
-   - **Skitter Mite (`swarmer`) — Amber Glow:** Fast pack rusher with sinusoidal weave and rapid 6-leg skitter.
-   - **Horned Goliath (`charger`) — Violet Glow:** Heavy armored beetle that stops, projects a **crimson danger telegraph lane**, rockets across the lane at high speed, then briefly recovers.
-   - **Venom Tick (`spitter`) — Toxic Green Glow:** Mid-range kiter that backs off if crowded, swells its venom sac to telegraph, and fires glowing acid globs.
-5. **Wave Escalation & XP (`src/data/waves.ts`):**
-   - Each wave runs **30 seconds**. Spawn rate, pack size, HP, and speed escalate cleanly across handcrafted Waves 1–5 and infinite scaling Waves 6+.
-   - Slain enemies drop glowing bioluminescent XP gems (Cyan / Amber / Violet tiers) that magnetize toward the player.
-   - Reaching an XP threshold levels up the hunter mid-wave (small heal + slight base damage boost + burst feedback).
-   - Clearing a 30s wave triggers a celebratory **end-of-wave XP vacuum**, followed by the **1-of-3 Evolution Draft**.
-6. **Day-1 Upgrades (`src/data/upgrades.ts`):**
-   - `split_volley` — +1 projectile per burst in a tight fan.
-   - `ember_wake` — Dashing leaves scorching amber flame patches.
-   - `rapid_stinger` — +24% attack speed & +12% projectile speed.
-   - `volatile_ichor` — Slain bugs detonate in a bioluminescent AoE shockwave.
-   - `abyssal_pull` — +55% XP magnet range & +15% bonus XP.
-   - `carapace_surge` — +25 Max HP (+25 instant heal), +14% move speed & faster dash cooldown.
-   - `piercing_fang` — +1 projectile pierce & +12% base damage.
-   - `orbital_wisps` — Summons orbiting lantern blades that slice nearby insects.
+No continuous random enemy faucets. Every wave runs on a **Pulse-and-Breathing Director**:
+
+1. **Choreographed Beats & Breathers:**
+   - Enemies enter in intentional tactical formations (`skitter_arc`, `flank_pincer`, `goliath_vanguard`, `spitter_perimeter`, `encircle_ring`, `escort_screen`).
+   - Every formation is followed by **`2.0–3.0s` of relative breathing room** (`breatherAfter`) so players read threats, harvest bone shards, and reposition before the next surge.
+2. **Telegraphed Burrows (`0.85s`):**
+   - No enemy pops into existence unannounced. Every queued unit creates a `PendingBurrow` that cracks open the cavern stone with branching fissures, subterranean glow, and flying stone grit for **`0.85s`** before erupting.
+3. **Fair Escalation & Strict Per-Archetype Live Caps:**
+   - Live caps count **both active enemies AND pending burrows** so caps can never be exceeded:
+   - **Wave I — Hollow Skitter:** `Skitter Mite` only (`maxChargers: 0`, `maxSpitters: 0`, `maxTotal: 14`). Teaches stride, auto-aim, and i-frame Dash.
+   - **Wave II — Iron Vanguard:** Introduces `Horned Goliath` at **max `1–2` alive simultaneously** (`maxChargers: 2`, `maxSpitters: 0`, `maxTotal: 18`) as high-tension centerpiece moments amid Mites.
+   - **Wave III — Bile Perimeter:** Introduces `Venom Tick` emerging along outer arena flanks (`maxSpitters: 3`, `maxChargers: 2`, `maxTotal: 22`).
+   - **Wave IV+ & Endless:** Coordinated pincers, shielded spitter screens, and flanking escorts with disciplined caps (`maxChargers <= 4`, `maxSpitters <= 5`, `maxTotal <= 38`) so the cavern always stays readable.
+4. **Swarm Separation Physics (`src/systems/CollisionSystem.ts`):**
+   - Soft **Boids repulsion** (`1.95×` shell radius quadratic falloff + organic flanking tangent) paired with firm non-overlapping shell constraints ensures insects move as a living encircling swarm rather than stacking into one unreadable lump.
 
 ---
 
-## 3. Game Feel & Visual Legibility Standards
+## 3. Audio Engineering Standards (`src/audio/AudioEngine.ts`)
 
-- **60 FPS Budget:** Pre-bake static cavern floor texture onto an offscreen canvas once on boot; cap particle/decal/floating-number pools (`GAME_FEEL_CONFIG`); cap `devicePixelRatio` at `2`.
-- **Feedback Stack:** Every hit combines white silhouette flash (`75ms`) + directional knockback + floating damage popup + chitin/ink burst particles + procedural pitch-jittered audio. Heavy hits / Charger kills / player damage add trauma screen shake and micro hit-stop (`18–55ms`).
-- **Readability Rule:** Dark floor (`#11141a`), ink silhouettes (`#07080c`), bright rim strokes, and color-coded threat channels:
-  - **Amber / Ivory** = Player & Swarmer
-  - **Violet + Red Telegraph** = Charger
-  - **Toxic Green** = Spitter & Acid Projectiles
-  - **Cyan / Gold / Violet Shards** = XP Gems
-
----
-
-## 4. Capacitor & Google Play Readiness Checklist
-
-- `vite.config.ts` uses `base: './'` for local WebView asset loading (`dist/`).
-- Viewport enforces `viewport-fit=cover`, `user-scalable=no`, `touch-action: none`, and CSS safe-area insets.
-- Zero external runtime assets required for core audio/rendering (instant cold start on Android).
-- Next steps to wrap with Capacitor when ready:
-  1. `npm install @capacitor/core @capacitor/cli @capacitor/android`
-  2. `npx cap init "Hollow Swarm" com.hollowswarm.game --web-dir dist`
-  3. Lock `android:screenOrientation="sensorLandscape"` in `AndroidManifest.xml` + immersive fullscreen flags.
+- **Organic Tone Palette:** Zero harsh 8-bit square waves or unfiltered buzzes. Master bus passes through an `8.2kHz` warmth low-pass filter and a `DynamicsCompressorNode`.
+  - **Bone Needle Shot:** Low-passed woody quill pluck + delicate air flick.
+  - **Armor Hit:** Dull low-passed carapace knock (`460–720Hz`).
+  - **Insect Death:** Two-stage granular chitin crackle + dampened low body thump.
+  - **Dash:** Sculpted bandpass wind shear (+ ember hiss with *Ember Wake*).
+  - **XP Shards:** Calm crystalline D-minor pentatonic glass harmonics.
+- **Anti-Machinegun Guardrails:**
+  - **Per-Category Throttling:** Minimum gap per sound type (`shot: 85ms`, `hit: 72ms`, `death: 75ms`, `xp: 68ms`, `spit: 110ms`, `burrow: 220ms`, `telegraph: 240ms`).
+  - **Global Polyphony Cap:** Maximum `12` concurrent non-priority voices; critical cues (player hurt, Dash, wave clear, relic selection) always bypass saturation cleanly.
 
 ---
 
-## 5. Daily Development Roadmap
+## 4. Visual Identity & Anti-AI Craft Rules (`src/systems/RenderSystem.ts`, `src/style.css`)
 
-- **Phase 1 (Current — Day 1 Vertical Slice):** Core 60Hz engine, landscape touch + keyboard controls, 3 distinct insect enemies, 30s wave loop, 8 impactful upgrades, procedural audio, dark chitin renderer.
-- **Phase 2 (Meta & Retention):** LocalStorage high-score & best-wave tracking, Unlockable Starter Shells (classes with unique passives), Daily Seeded Challenge run.
-- **Phase 3 (Bosses & Elite Modifiers):** Wave 5 / Wave 10 Cavern Broodmother Boss with multi-phase telegraphs, Elite glowing enemy variants dropping guaranteed upgrade chests.
-- **Phase 4 (Weapons & Synergies):** Secondary weapon slots (Arc Spore, Chitin Boomerang, Acid Nova), Evolution synergies when pairing maxed upgrades (e.g. *Split Volley + Piercing Fang = Rail Stinger*).
-- **Phase 5 (Biomes & Polish):** Unlockable cavern arenas (Fungal Deep, Obsidian Hive, Amber Crypt), haptic feedback via Capacitor Haptics plugin, Google Play Games achievements & leaderboards.
+- **Forbidden Patterns:** No `shadowBlur` neon circles, no flat cold navy backdrops, no SaaS dark-gray card boxes or `OFFENSE`/`SURVIVAL` web badges.
+- **Subterranean Ink, Bone & Ember Palette (`src/data/config.ts`):**
+  - Cavern Stone: `#0e0c0d` → `#181416` with jagged protruding rock cliff perimeter walls
+  - Bone-Ivory (Hunter & Carved UI): `#e8dec8` / `#f7f0e2`
+  - Ember Amber: `#e68a2e` / `#f5b55d`
+  - Deep Crimson Warnings: `#c4283c`
+  - Muted Organic Venom: `#7fa650` / `#475e2c`
+- **Creature Craft:** Every actor features a ground drop shadow, crisp ink silhouette (`#090708`), and curved **carapace specular highlight arc**:
+  - **Hunter:** 6-node procedural flowing cloak trailing behind movement/Dash, bone horned mask, radial lantern light, and crisp sweeping bone slash arcs on volley release.
+  - **Skitter Mite:** Segmented head + abdomen + 6 articulated 2-jointed legs driven by real alternating tripod gait.
+  - **Horned Goliath:** 3 overlapping dorsal armor plates + curved stag horns + jagged crimson claw-scratch telegraph lane carved onto the floor before charging.
+  - **Venom Tick:** Spindly 2-jointed legs + semi-transparent pulsing olive venom sac firing ink-ringed bile globs that burst into evaporating bubbling `AcidPuddle` hazards.
+- **UI & Typography:**
+  - `Cinzel` engraved display headings + `DM Sans` crisp tabular numbers.
+  - **Carved Relic Tablets:** Chamfered stone monoliths with double-etched ink/bone frames, custom multi-stroke SVG relic illustrations, Roman numeral rank progression (`I → II`), and tactile touch confirmation glow.
+  - **HUD:** Segmented 5-notch Shell Health Gauge, compact top-center Wave Crest, sculpted translucent circular Dash Medallion with radial ember cooldown ring, and carved compass touch joystick.
+
+---
+
+## 5. Capacitor & Google Play Readiness
+
+- Relative Vite bundle (`base: './'`) works seamlessly on GitHub Pages (`https://mntsmha.github.io/hollow-swarm/`) and inside Capacitor WebView (`dist/`).
+- Landscape-tuned layouts verified at `800×400` and `915×412` with `viewport-fit=cover` and CSS safe-area insets.
+- Automated deployment on every `main` push via `.github/workflows/deploy.yml`.
+
+---
+
+## 6. Daily Development Roadmap
+
+- **v0.1:** Initial playable vertical slice, core 60Hz engine, 3 enemies, 8 upgrades, GitHub Pages pipeline.
+- **v0.2 (Current):** Pulse-and-Breathing Wave Director, strict live archetype caps, 0.85s Telegraphed Burrows, Soft Boids Swarm Separation, Organic Throttled Web Audio, Subterranean Ink/Bone/Ember Canvas & Carved Relic Tablet UI Overhaul.
+- **v0.3 (Next):** Persistent LocalStorage Best Wave & Run History, Wave 5 Broodmother Boss encounter with multi-phase scratch/burrow telegraphs, and Capacitor Android wrapper + haptic feedback.

@@ -3,7 +3,7 @@ import { ARENA_CONFIG, GAME_FEEL_CONFIG, PALETTE } from '../data/config';
 import { rollUpgradeChoices } from '../data/upgrades';
 import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
-import { FirePatch, Projectile } from '../entities/Projectile';
+import { AcidPuddle, FirePatch, Projectile } from '../entities/Projectile';
 import { XpGem } from '../entities/XpGem';
 import { CollisionSystem } from '../systems/CollisionSystem';
 import { CombatContext, CombatSystem } from '../systems/CombatSystem';
@@ -45,6 +45,7 @@ export class Game {
   private enemies: Enemy[] = [];
   private projectiles: Projectile[] = [];
   private firePatches: FirePatch[] = [];
+  private acidPuddles: AcidPuddle[] = [];
   private xpGems: XpGem[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
@@ -117,8 +118,10 @@ export class Game {
     this.enemies = [];
     this.projectiles = [];
     this.firePatches = [];
+    this.acidPuddles = [];
     this.xpGems = [];
     this.particles.clear();
+    this.waves.clearBurrows();
 
     this.runTimeSurvived = 0;
     this.kills = 0;
@@ -160,10 +163,10 @@ export class Game {
     this.audio.unlock();
     this.player.applyUpgrade(id);
     this.audio.playUpgradeSelect();
-    this.particles.spawnShockwave(this.player.x, this.player.y, 130, PALETTE.playerCore, 4.5, 0.38);
+    this.particles.spawnShockwave(this.player.x, this.player.y, 130, PALETTE.ember, 4.2, 0.38);
 
-    // Clear enemy projectiles & lingering hazards before starting next wave cleanly
     this.projectiles = [];
+    this.acidPuddles = [];
     const nextWave = this.waves.startWave(this.waves.currentWave + 1);
     this.setState('PLAYING');
     this.ui.showWaveBanner(nextWave.wave, nextWave.subtitle);
@@ -175,21 +178,27 @@ export class Game {
     this.waveClearTimer = GAME_FEEL_CONFIG.waveClearDelay;
     this.audio.playWaveClear();
     this.ui.showWaveClearBanner(this.waves.currentWave);
-    this.camera.addTrauma(0.28);
-    this.particles.spawnShockwave(this.player.x, this.player.y, 440, PALETTE.playerCore, 5, 0.55);
+    this.camera.addTrauma(0.24);
+    this.particles.spawnShockwave(this.player.x, this.player.y, 440, PALETTE.bone, 4.4, 0.55);
 
-    // Dissolve remaining enemies cleanly & drop small bonus XP shards
+    this.waves.clearBurrows();
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
       if (!e.alive) continue;
       e.alive = false;
-      this.particles.spawnEnemyDeathBurst(e.x, e.y, e.def.glowColor, e.radius * 0.8);
+      this.particles.spawnEnemyDeathBurst(
+        e.x,
+        e.y,
+        e.def.accentColor,
+        e.def.ichorColor,
+        e.radius * 0.8
+      );
       this.xpGems.push(new XpGem(e.x, e.y, Math.max(4, Math.round(e.def.xpValue * 0.5)), 'small'));
     }
     this.enemies.length = 0;
     this.projectiles.length = 0;
+    this.acidPuddles.length = 0;
 
-    // Satisfying full-arena XP gem vacuum
     for (let i = 0; i < this.xpGems.length; i++) {
       this.xpGems[i].magnetized = true;
     }
@@ -198,7 +207,6 @@ export class Game {
   private openUpgradeDraft(): void {
     const choices = rollUpgradeChoices(this.player.upgrades, 3);
     if (choices.length === 0) {
-      // Fallback if player maxed all 8 upgrades in deep endless mode
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + 35);
       const nextWave = this.waves.startWave(this.waves.currentWave + 1);
       this.setState('PLAYING');
@@ -211,8 +219,8 @@ export class Game {
 
   private triggerGameOver(): void {
     this.audio.playGameOver();
-    this.camera.addTrauma(0.7);
-    this.particles.spawnExplosion(this.player.x, this.player.y, 120, PALETTE.crimson);
+    this.camera.addTrauma(0.66);
+    this.particles.spawnExplosion(this.player.x, this.player.y, 120, PALETTE.crimsonBright);
 
     const stats: RunStats = {
       wave: this.waves.currentWave,
@@ -235,10 +243,10 @@ export class Game {
     }
 
     if (this.state === 'MENU') {
-      // Gentle living attract idle animation
-      this.player.walkPhase += dt * 2.2;
-      this.player.facingAngle = Math.sin(this.elapsedTime * 0.45) * 0.35;
+      this.player.walkPhase += dt * 1.9;
+      this.player.facingAngle = Math.sin(this.elapsedTime * 0.42) * 0.35;
       this.player.aimAngle = this.player.facingAngle;
+      this.player.updateCloakIdle(dt);
       this.camera.update(dt, this.player.x, this.player.y, 0, 0, ARENA_CONFIG);
       return;
     }
@@ -265,7 +273,7 @@ export class Game {
           this.player.dashDirY,
           fiery
         );
-        this.camera.addTrauma(0.08, this.player.dashDirX, this.player.dashDirY);
+        this.camera.addTrauma(0.075, this.player.dashDirX, this.player.dashDirY);
       }
     }
 
@@ -276,6 +284,7 @@ export class Game {
       enemies: this.enemies,
       projectiles: this.projectiles,
       firePatches: this.firePatches,
+      acidPuddles: this.acidPuddles,
       xpGems: this.xpGems,
       particles: this.particles,
       camera: this.camera,
@@ -292,7 +301,7 @@ export class Game {
     if (this.state === 'PLAYING') {
       this.runTimeSurvived += dt;
 
-      // 1. Wave Spawner & 30s Timer
+      // 1. Wave Director & Telegraphed Burrows
       const waveRes = this.waves.update(
         dt,
         this.player.x,
@@ -300,6 +309,9 @@ export class Game {
         this.enemies,
         this.particles
       );
+      if (waveRes.burrowsOpened > 0) {
+        this.audio.playBurrowOpen();
+      }
       if (waveRes.waveCompleted) {
         this.triggerWaveClear();
         this.pushHudUpdate();
@@ -322,7 +334,6 @@ export class Game {
           this.player.vy
         );
 
-        // Charger rush motion streaks
         if (enemy.archetype === 'charger' && enemy.state === 'charge') {
           enemy.chargeTrailTimer -= dt;
           if (enemy.chargeTrailTimer <= 0) {
@@ -344,22 +355,19 @@ export class Game {
         }
       }
 
-      // 3. Player Combat (Auto-Aim, Fire Patches, Orbital Wisps)
+      // 3. Player Combat (Auto-Aim Bone Needles, Ember Wake, Orbital Sickles)
       this.combat.update(dt, combatCtx);
 
-      // 4. Projectiles & XP Gems Kinematics
-      for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      // 4. Projectiles & XP Shards Kinematics
+      for (let i = 0; i < this.projectiles.length; i++) {
         this.projectiles[i].update(dt);
-        if (!this.projectiles[i].alive) {
-          this.projectiles.splice(i, 1);
-        }
       }
       const magRadius = this.player.magnetRadius;
       for (let i = 0; i < this.xpGems.length; i++) {
         this.xpGems[i].update(dt, this.player.x, this.player.y, magRadius);
       }
 
-      // 5. Collisions & Pickups
+      // 5. Swarm Separation, Collisions, Acid Puddles & Pickups
       this.collision.update(dt, combatCtx, this.combat, {
         onPlayerDamaged: () => {
           this.damageVignetteAlpha = 1;
@@ -368,11 +376,10 @@ export class Game {
           }
         },
         onPlayerLevelUp: () => {
-          this.camera.addTrauma(0.16);
+          this.camera.addTrauma(0.14);
         },
       });
     } else if (this.state === 'WAVE_CLEAR') {
-      // Let remaining XP gems rush into player before opening Upgrade modal
       for (let i = 0; i < this.xpGems.length; i++) {
         this.xpGems[i].magnetized = true;
         this.xpGems[i].update(dt, this.player.x, this.player.y, 9999);
@@ -381,13 +388,12 @@ export class Game {
       this.collision.update(dt, combatCtx, this.combat, {
         onPlayerDamaged: () => undefined,
         onPlayerLevelUp: () => {
-          this.camera.addTrauma(0.16);
+          this.camera.addTrauma(0.14);
         },
       });
 
       this.waveClearTimer -= dt;
       if (this.waveClearTimer <= 0) {
-        // Collect any leftover gems immediately so nothing is lost
         while (this.xpGems.length > 0) {
           const leftover = this.xpGems.pop();
           if (leftover) {
@@ -407,8 +413,8 @@ export class Game {
     if (event.type === 'charge_telegraph') {
       this.audio.playChargerTelegraph();
     } else if (event.type === 'charge_launch') {
-      this.camera.addTrauma(0.14);
-      this.particles.spawnShockwave(event.x, event.y, 44, PALETTE.crimson, 3, 0.22);
+      this.camera.addTrauma(0.15);
+      this.particles.spawnShockwave(event.x, event.y, 44, PALETTE.crimson, 2.8, 0.22);
     } else if (event.type === 'spit_fire') {
       this.audio.playSpit();
       this.projectiles.push(
@@ -418,12 +424,12 @@ export class Game {
           y: event.y,
           vx: event.dirX * event.speed,
           vy: event.dirY * event.speed,
-          radius: 7.5,
+          radius: 7.2,
           damage: event.damage,
-          lifetime: 2.1,
+          lifetime: 1.85,
           pierce: 0,
-          colorCore: PALETTE.toxic,
-          colorGlow: '#a6ff4d',
+          colorCore: PALETTE.venom,
+          colorGlow: PALETTE.venomBright,
         })
       );
     }
@@ -447,7 +453,6 @@ export class Game {
   }
 
   private renderFrame(realDt: number): void {
-    // Keep subtle shake decay smooth during hit-stop
     if (this.state === 'PLAYING') {
       this.camera.updateShake(realDt * 0.2);
     }
@@ -456,8 +461,10 @@ export class Game {
       time: this.elapsedTime,
       player: this.player,
       enemies: this.enemies,
+      pendingBurrows: this.waves.pendingBurrows,
       projectiles: this.projectiles,
       firePatches: this.firePatches,
+      acidPuddles: this.acidPuddles,
       xpGems: this.xpGems,
       particles: this.particles,
       joystick: this.input.joystick,
