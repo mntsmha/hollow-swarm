@@ -3,6 +3,46 @@ export interface Vec2 {
   y: number;
 }
 
+export type Language = 'ar' | 'en';
+export type JoystickMode = 'free' | 'fixed';
+export type TouchButtonSize = 'normal' | 'large';
+
+export type HeroId = 'classic' | 'armored' | 'swift';
+export type StarterWeaponId = 'spine_shooter' | 'bone_scythe' | 'ember_launcher';
+
+export type MetaUpgradeId =
+  | 'meta_max_hp'
+  | 'meta_damage'
+  | 'meta_move_speed'
+  | 'meta_start_shards'
+  | 'meta_dash_cd'
+  | 'meta_revive';
+
+export interface GameSettings {
+  lang: Language;
+  musicVolume: number; // 0..1
+  sfxVolume: number; // 0..1
+  joystickMode: JoystickMode;
+  touchSize: TouchButtonSize;
+  screenShake: boolean;
+  vibration: boolean;
+  damageNumbers: boolean;
+  showFps: boolean;
+}
+
+export interface MetaProgressionState {
+  goldenSpores: number;
+  upgrades: Record<MetaUpgradeId, number>;
+  unlockedHeroes: HeroId[];
+  selectedHero: HeroId;
+  selectedWeapon: StarterWeaponId;
+}
+
+export interface PlayerLoadout {
+  heroId: HeroId;
+  starterWeapon: StarterWeaponId;
+}
+
 export type GameState =
   | 'MENU'
   | 'PLAYING'
@@ -27,7 +67,8 @@ export type EnemyArchetypeId =
   | 'spitter'
   | 'burrower'
   | 'flyer'
-  | 'drone';
+  | 'drone'
+  | 'boss_brood_queen';
 
 export type EnemyBehaviorState =
   | 'chase'
@@ -39,7 +80,11 @@ export type EnemyBehaviorState =
   | 'burrow_dive'
   | 'burrowed'
   | 'burrow_warn'
-  | 'prime';
+  | 'prime'
+  | 'boss_charge_windup'
+  | 'boss_charge'
+  | 'boss_volley_windup'
+  | 'boss_slam_windup';
 
 export type WeaponKind = 'melee' | 'ranged';
 
@@ -144,6 +189,7 @@ export interface EnemyDefinition {
   xpTier: 'small' | 'medium' | 'large';
   knockbackResist: number;
   isFlying?: boolean;
+  isBoss?: boolean;
   bodyColor: string;
   highlightColor: string;
   shadeColor: string;
@@ -273,6 +319,7 @@ export interface WaveDefinition {
   arenaScale: number;
   hpMultiplier: number;
   speedMultiplier: number;
+  isBossWave?: boolean;
   caps: WaveLiveCaps;
   hazards?: WaveHazardConfig;
   beats: WaveBeat[];
@@ -290,6 +337,29 @@ export interface PendingBurrow {
   seed: number;
 }
 
+export interface BossLootChest {
+  id: number;
+  x: number;
+  y: number;
+  shards: number;
+  goldenSpores: number;
+  healFraction: number;
+  age: number;
+  opened: boolean;
+}
+
+export interface SporeTrailCloud {
+  id: number;
+  ownerPlayerId: 1 | 2;
+  x: number;
+  y: number;
+  radius: number;
+  damage: number;
+  lifetime: number;
+  maxLifetime: number;
+  tickTimer: number;
+}
+
 export interface TouchJoystickState {
   active: boolean;
   pointerId: number | null;
@@ -300,6 +370,9 @@ export interface TouchJoystickState {
   vectorX: number;
   vectorY: number;
   maxRadius: number;
+  mode: JoystickMode;
+  fixedAnchorX: number;
+  fixedAnchorY: number;
 }
 
 export type PowerUpKind = 'stealth' | 'clone' | 'shield' | 'mega_bomb';
@@ -330,6 +403,13 @@ export interface TeammateHudSnapshot {
   downed: boolean;
   reviveProgress: number;
   variant: PlayerVariant;
+  heroId: HeroId;
+}
+
+export interface BossHudSnapshot {
+  hp: number;
+  maxHp: number;
+  tier: number;
 }
 
 export interface RunStats {
@@ -342,6 +422,10 @@ export interface RunStats {
   dashesUsed: number;
   weapons: { weaponId: WeaponId; tier: number }[];
   isCoop?: boolean;
+  heroId: HeroId;
+  bossesDefeated: number;
+  goldenSporesEarned: number;
+  totalGoldenSpores: number;
 }
 
 export interface HudSnapshot {
@@ -353,13 +437,17 @@ export interface HudSnapshot {
   wave: number;
   waveTimeRemaining: number;
   waveDuration: number;
+  isBossWave: boolean;
+  boss: BossHudSnapshot | null;
   kills: number;
   shards: number;
   dashCooldownRatio: number;
   isDashing: boolean;
   downed?: boolean;
+  revivesLeft: number;
   activePowerUps: ActivePowerUpBadge[];
   teammate: TeammateHudSnapshot | null;
+  fps: number;
 }
 
 export function clamp(value: number, min: number, max: number): number {

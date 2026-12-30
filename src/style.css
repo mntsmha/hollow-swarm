@@ -191,7 +191,7 @@ body {
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
-  margin-right: -12px;
+  margin-inline-start: -12px;
   padding-top: 5px;
   z-index: 1;
 }
@@ -207,14 +207,18 @@ body {
   box-shadow: 0 3px 0 var(--outline);
 }
 
+[dir='ltr'] .fungal-hp-bar {
+  border-radius: 4px 16px 6px 20px;
+}
+
 .fungal-hp-fill {
   position: absolute;
   top: 0;
-  right: 0;
+  inset-inline-start: 0;
   bottom: 0;
   width: 100%;
   background: var(--crimson);
-  border-left: 2.5px solid var(--outline);
+  border-inline-end: 2.5px solid var(--outline);
   transition: width 0.14s ease-out;
 }
 
@@ -226,7 +230,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding-right: 12px;
+  padding-inline-start: 12px;
   font-size: 13px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
@@ -244,7 +248,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding-right: 18px;
+  padding-inline-start: 18px;
 }
 
 .mini-badge {
@@ -787,7 +791,7 @@ body {
   border-radius: 13px;
   box-shadow: 0 4px 0 var(--outline);
   color: var(--bone);
-  text-align: right;
+  text-align: start;
   overflow: hidden;
   transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.1s ease;
 }
@@ -1154,7 +1158,7 @@ body {
   }
 
   .hp-branch-wrap {
-    margin-right: -10px;
+    margin-inline-start: -10px;
     padding-top: 3px;
     gap: 4px;
   }
@@ -1166,12 +1170,12 @@ body {
 
   .fungal-hp-text {
     font-size: 11.5px;
-    padding-right: 10px;
+    padding-inline-start: 10px;
   }
 
   .hud-mini-stats {
     gap: 6px;
-    padding-right: 15px;
+    padding-inline-start: 15px;
   }
 
   .mini-badge {
@@ -1420,7 +1424,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding-right: 18px;
+  padding-inline-start: 18px;
   margin-top: 2px;
 }
 
@@ -1466,11 +1470,11 @@ body {
 .teammate-hp-fill {
   position: absolute;
   top: 0;
-  right: 0;
+  inset-inline-start: 0;
   bottom: 0;
   width: 100%;
   background: #289eb8;
-  border-left: 2px solid var(--outline);
+  border-inline-end: 2px solid var(--outline);
   transition: width 0.14s ease-out;
 }
 
@@ -1500,40 +1504,22 @@ body {
     1px 1px 0 var(--outline);
 }
 
-/* Start Menu Co-op Button */
-.start-primary-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  width: 100%;
-}
-
-.start-btn-stack {
-  width: 248px;
-}
-
-.start-primary-row .fungal-btn-primary,
-.start-primary-row .fungal-btn-coop {
-  min-width: 0;
-  padding: 0 10px;
-  font-size: 16.5px;
-}
-
+/* Flat Matte Co-op & Danger Buttons */
 .fungal-btn-coop {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-width: 180px;
-  height: 48px;
-  padding: 0 20px;
+  gap: 7px;
+  min-width: 160px;
+  height: 46px;
+  padding: 0 18px;
   background: #1c8ea6;
   color: var(--bone-bright);
   border: 3px solid var(--outline);
   border-radius: 11px;
   box-shadow: 0 4px 0 var(--outline);
   font-family: var(--font-ui);
-  font-size: 17px;
+  font-size: 16.5px;
   font-weight: 900;
   text-shadow:
     -1.5px -1.5px 0 var(--outline),
@@ -1556,13 +1542,911 @@ body {
   box-shadow: 0 1px 0 var(--outline);
 }
 
+.fungal-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 140px;
+  height: 42px;
+  padding: 0 18px;
+  background: var(--crimson);
+  color: var(--bone-bright);
+  border: 3px solid var(--outline);
+  border-radius: 11px;
+  box-shadow: 0 4px 0 var(--outline);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 900;
+  text-shadow:
+    -1px -1px 0 var(--outline),
+    1px -1px 0 var(--outline),
+    -1px 1px 0 var(--outline),
+    1px 1px 0 var(--outline);
+  cursor: pointer;
+  transition: transform 0.08s ease, background-color 0.1s ease, box-shadow 0.08s ease;
+}
+
+.fungal-btn-danger:hover:not(:disabled) {
+  background: #c73c51;
+  transform: translateY(-1px);
+  box-shadow: 0 5px 0 var(--outline);
+}
+
+.fungal-btn-danger:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--outline);
+}
+
 .fungal-btn-primary:disabled,
-.fungal-btn-coop:disabled {
+.fungal-btn-coop:disabled,
+.fungal-btn-danger:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-/* Co-op Lobby Plaque — strict box-sizing & overflow containment + mobile keyboard friendly */
+/* ==================== v0.9 MAIN MENU (MUSHROOM HOUSE EMBLEM, ZERO BEST WAVE) ==================== */
+.start-corner-fs {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  inset-inline-end: max(14px, env(safe-area-inset-right));
+  z-index: 22;
+}
+
+.start-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.start-emblem-img {
+  width: 98px;
+  height: 98px;
+  object-fit: contain;
+  flex-shrink: 0;
+  display: block;
+}
+
+.start-btn-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  width: 358px;
+  max-width: 100%;
+}
+
+.start-menu-btn {
+  min-width: 0;
+  width: 100%;
+  height: 46px;
+  padding: 0 12px;
+  font-size: 15.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.btn-icon-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.btn-svg-icon {
+  width: 19px;
+  height: 19px;
+  display: block;
+}
+
+.menu-spores-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  background: #1a1621;
+  border: 2px solid var(--outline);
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: var(--amber-bright);
+  flex-shrink: 0;
+}
+
+/* ==================== v0.9 BOSS HEALTH BAR, FPS PILL & TOUCH LARGE ==================== */
+.wave-crest-timer.boss-tag {
+  font-size: 15px;
+  color: var(--amber-bright);
+  letter-spacing: 0.04em;
+}
+
+.boss-hud-bar {
+  margin-top: 6px;
+  width: min(368px, 48vw);
+  padding: 5px 10px 7px;
+  background: #1a1621;
+  border: 3px solid var(--outline);
+  border-radius: 12px;
+  box-shadow: 0 4px 0 var(--outline);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.boss-hud-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+}
+
+.boss-hud-crown {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.boss-crown-svg {
+  width: 22px;
+  height: 15px;
+  display: block;
+}
+
+.boss-hud-name {
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--bone-bright);
+  flex: 1;
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.boss-hud-hp-num {
+  font-size: 12px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--amber-bright);
+  flex-shrink: 0;
+}
+
+.boss-hp-track {
+  position: relative;
+  width: 100%;
+  height: 13px;
+  background: #281c28;
+  border: 2.5px solid var(--outline);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.boss-hp-fill {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  bottom: 0;
+  width: 100%;
+  background: #a8244b;
+  border-inline-end: 2px solid var(--outline);
+  transition: width 0.1s ease-out;
+}
+
+.hud-fps-pill {
+  height: 30px;
+  padding: 0 9px;
+  background: #1a1621;
+  border: 2.5px solid var(--outline);
+  border-radius: 9px;
+  box-shadow: 0 3px 0 var(--outline);
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--amber-bright);
+  white-space: nowrap;
+}
+
+.revive-badge .mini-num {
+  color: var(--amber-bright);
+}
+
+.controls-layer.touch-large .dash-btn {
+  width: 90px;
+  height: 90px;
+}
+
+.controls-layer.touch-large .dash-icon-svg {
+  width: 54px;
+  height: 54px;
+}
+
+/* ==================== v0.9 WIDE PLAQUES (SETTINGS, META-UPGRADES, LOADOUT, CONFIRM) ==================== */
+.modal-top-layer {
+  z-index: 35;
+}
+
+.wide-plaque {
+  width: min(820px, 96vw);
+  max-height: calc(100dvh - 18px);
+  padding: 15px 18px 14px;
+  gap: 10px;
+  align-items: stretch;
+  text-align: start;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.settings-plaque {
+  width: min(740px, 96vw);
+}
+
+.confirm-plaque {
+  width: min(370px, 90vw);
+  padding: 20px 22px 18px;
+  gap: 12px;
+  text-align: center;
+  align-items: center;
+}
+
+.confirm-body {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--bone-muted);
+  line-height: 1.45;
+}
+
+.plaque-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.modal-title-sm {
+  font-size: 21px;
+  font-weight: 900;
+  color: var(--bone-bright);
+  line-height: 1.15;
+  text-shadow:
+    -2px -2px 0 var(--outline),
+    2px -2px 0 var(--outline),
+    -2px 2px 0 var(--outline),
+    2px 2px 0 var(--outline),
+    0 2.5px 0 var(--outline);
+}
+
+.spores-balance-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px 0 8px;
+  background: var(--stone);
+  border: 2.5px solid var(--outline);
+  border-radius: 999px;
+  box-shadow: 0 3px 0 var(--outline);
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--amber-bright);
+  flex-shrink: 0;
+}
+
+.spores-label-txt {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--bone-muted);
+}
+
+.spore-coin-img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+
+.spore-coin-img.sm {
+  width: 18px;
+  height: 18px;
+}
+
+.spore-coin-img.lg {
+  width: 38px;
+  height: 38px;
+}
+
+.plaque-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin-top: 2px;
+}
+
+.plaque-footer-row.single-end {
+  justify-content: flex-end;
+}
+
+.compact-btn {
+  min-width: 142px;
+  height: 40px;
+  font-size: 15px;
+  padding: 0 18px;
+}
+
+/* ==================== SETTINGS MODAL ==================== */
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+.settings-col {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--stone-deep);
+  border: 2.5px solid var(--outline);
+  border-radius: 10px;
+  box-shadow: 0 2.5px 0 var(--outline);
+}
+
+.setting-row.slider-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.setting-label-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.set-icon-slot {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.set-svg-icon {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+
+.setting-label {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--bone-bright);
+  white-space: nowrap;
+}
+
+.seg-group {
+  display: inline-flex;
+  gap: 4px;
+  background: #17141c;
+  padding: 3px;
+  border: 2px solid var(--outline);
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+
+.seg-btn {
+  height: 28px;
+  padding: 0 10px;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  color: var(--bone-muted);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.seg-btn.active {
+  background: var(--amber);
+  color: var(--outline);
+  border-color: var(--outline);
+}
+
+.slider-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fungal-slider {
+  flex: 1;
+  appearance: none;
+  -webkit-appearance: none;
+  height: 10px;
+  background: #16131a;
+  border: 2px solid var(--outline);
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+}
+
+.fungal-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--amber);
+  border: 2.5px solid var(--outline);
+  box-shadow: 0 2px 0 var(--outline);
+  cursor: pointer;
+}
+
+.fungal-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--amber);
+  border: 2.5px solid var(--outline);
+  box-shadow: 0 2px 0 var(--outline);
+  cursor: pointer;
+}
+
+.slider-pct {
+  min-width: 38px;
+  text-align: end;
+  font-size: 13px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--amber-bright);
+}
+
+.toggles-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.toggle-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 9px;
+  background: var(--stone-deep);
+  border: 2.5px solid var(--outline);
+  border-radius: 10px;
+  box-shadow: 0 2.5px 0 var(--outline);
+  color: var(--bone);
+  font-family: var(--font-ui);
+  cursor: pointer;
+}
+
+.toggle-name {
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.toggle-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 2px solid var(--outline);
+  background: var(--stone-elev);
+  color: var(--bone-muted);
+  font-size: 11px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.toggle-chip.on .toggle-pill {
+  background: var(--olive);
+  color: var(--bone-bright);
+}
+
+/* ==================== META-PROGRESSION PERMANENT UPGRADES ==================== */
+.meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  width: 100%;
+}
+
+.meta-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  background: var(--stone);
+  border: 2.5px solid var(--outline);
+  border-radius: 12px;
+  box-shadow: 0 3.5px 0 var(--outline);
+  overflow: hidden;
+}
+
+.meta-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--meta-accent, var(--amber));
+  border-bottom: 1.5px solid var(--outline);
+}
+
+.meta-card-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.meta-icon-box {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  background: var(--stone-deep);
+  border: 2.5px solid var(--outline);
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+}
+
+.flat-svg-icon {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.meta-card-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.meta-card-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.meta-card-name {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: var(--bone-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meta-lvl-tag {
+  font-size: 10.5px;
+  font-weight: 900;
+  color: var(--bone-muted);
+  white-space: nowrap;
+}
+
+.meta-pips {
+  display: flex;
+  gap: 4px;
+}
+
+.meta-pip {
+  width: 14px;
+  height: 6px;
+  border-radius: 3px;
+  background: #17141c;
+  border: 1.5px solid var(--outline);
+}
+
+.meta-pip.filled {
+  background: var(--amber);
+}
+
+.meta-effect-txt {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--stat-pos);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meta-buy-btn {
+  width: 100%;
+  height: 33px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: var(--stone-elev);
+  color: var(--amber-bright);
+  border: 2.5px solid var(--outline);
+  border-radius: 8px;
+  box-shadow: 0 2.5px 0 var(--outline);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.meta-buy-btn:hover:not(:disabled) {
+  background: var(--amber);
+  color: var(--outline);
+}
+
+.meta-buy-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.meta-buy-btn.is-max {
+  background: #233825;
+  color: #8ee892;
+  opacity: 1;
+}
+
+/* ==================== HERO & STARTING WEAPON LOADOUT ==================== */
+.loadout-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+}
+
+.section-sublabel {
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--amber-bright);
+}
+
+.loadout-heroes-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.hero-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 9px;
+  background: var(--stone);
+  border: 3px solid var(--outline);
+  border-radius: 12px;
+  box-shadow: 0 3.5px 0 var(--outline);
+  cursor: pointer;
+  transition: transform 0.08s ease, border-color 0.1s ease, background-color 0.1s ease;
+}
+
+.hero-card:hover:not(.locked) {
+  background: var(--stone-elev);
+  transform: translateY(-1px);
+}
+
+.hero-card.selected {
+  background: #352c3e;
+  border-color: var(--amber);
+  box-shadow:
+    0 0 0 2px var(--outline),
+    0 4px 0 var(--outline);
+}
+
+.hero-card.locked {
+  cursor: default;
+  background: #242029;
+}
+
+.hero-card-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.hero-portrait-box {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  background: var(--stone-deep);
+  border: 2.5px solid var(--hero-accent, var(--outline));
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px;
+}
+
+.hero-portrait-img,
+.hero-portrait-svg {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.hero-card-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hero-card-name {
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--bone-bright);
+  line-height: 1.2;
+}
+
+.hero-perks {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.hero-perk {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.hero-perk.pos {
+  color: var(--stat-pos);
+}
+
+.hero-perk.neg {
+  color: var(--stat-neg);
+}
+
+.hero-perk.neutral {
+  color: var(--bone-muted);
+}
+
+.hero-state-bar {
+  height: 22px;
+  border-radius: 6px;
+  background: var(--stone-deep);
+  border: 2px solid var(--outline);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--bone-muted);
+}
+
+.hero-card.selected .hero-state-bar {
+  background: var(--amber);
+  color: var(--outline);
+}
+
+.hero-unlock-btn {
+  height: 28px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: var(--amber);
+  color: var(--outline);
+  border: 2px solid var(--outline);
+  border-radius: 7px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.hero-unlock-btn:disabled {
+  background: var(--stone-elev);
+  color: var(--bone-muted);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.lock-svg-icon {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.loadout-weapons-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.starter-weapon-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  background: var(--stone);
+  border: 2.5px solid var(--outline);
+  border-radius: 10px;
+  box-shadow: 0 3px 0 var(--outline);
+  text-align: start;
+  color: var(--bone);
+  font-family: var(--font-ui);
+  cursor: pointer;
+}
+
+.starter-weapon-card:hover {
+  background: var(--stone-elev);
+}
+
+.starter-weapon-card.selected {
+  background: #352c3e;
+  border-color: var(--amber);
+  box-shadow:
+    0 0 0 2px var(--outline),
+    0 3px 0 var(--outline);
+}
+
+.starter-weapon-icon {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  background: var(--stone-deep);
+  border: 2px solid var(--outline);
+  border-radius: 8px;
+  padding: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.starter-weapon-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.starter-weapon-name {
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--bone-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.starter-weapon-note {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--bone-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==================== CO-OP LOBBY WITH INTEGRATED HERO/WEAPON PICKER ==================== */
 .coop-modal-screen {
   align-items: center;
   justify-content: center;
@@ -1578,12 +2462,16 @@ body {
 .coop-plaque {
   width: min(376px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
-  max-height: calc(100dvh - 20px);
-  padding: 22px 20px 18px;
-  gap: 11px;
+  max-height: calc(100dvh - 18px);
+  padding: 18px 18px 14px;
+  gap: 10px;
   overflow-y: auto;
   overflow-x: hidden;
   box-sizing: border-box;
+}
+
+.coop-plaque.expanded {
+  width: min(740px, calc(100vw - 20px));
 }
 
 .coop-view {
@@ -1601,6 +2489,133 @@ body {
   width: 100%;
   min-width: 0;
   max-width: 100%;
+}
+
+.coop-lobby-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 12px;
+  align-items: start;
+  width: 100%;
+}
+
+.coop-conn-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.coop-conn-col > button {
+  width: 100%;
+  min-width: 0;
+}
+
+.coop-loadout-col {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
+  background: var(--stone-deep);
+  border: 2.5px solid var(--outline);
+  border-radius: 11px;
+  min-width: 0;
+  text-align: start;
+}
+
+.coop-picker-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.coop-picker-lbl {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--amber-bright);
+}
+
+.coop-hero-strip,
+.coop-weapon-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.coop-pick-chip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 4px;
+  background: var(--stone);
+  border: 2px solid var(--outline);
+  border-radius: 8px;
+  color: var(--bone);
+  font-family: var(--font-ui);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.coop-pick-chip.selected {
+  background: #352c3e;
+  border-color: var(--amber);
+}
+
+.coop-pick-chip.locked {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.coop-chip-art {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.coop-chip-name {
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.15;
+  text-align: center;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.coop-lock-badge {
+  position: absolute;
+  top: 3px;
+  inset-inline-end: 3px;
+}
+
+.coop-friend-pick {
+  padding: 5px 9px;
+  background: #232c36;
+  border: 2px solid var(--outline);
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--bone);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.friend-pick-lbl {
+  color: var(--bone-muted);
+}
+
+.friend-pick-val {
+  color: #8ee892;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .coop-label {
@@ -1626,7 +2641,7 @@ body {
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  height: 48px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1634,9 +2649,9 @@ body {
   border: 3px solid var(--amber);
   border-radius: 11px;
   box-shadow: 0 3px 0 var(--outline);
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 900;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.2em;
   color: var(--amber-bright);
   user-select: text;
   -webkit-user-select: text;
@@ -1644,11 +2659,11 @@ body {
 }
 
 .coop-copy-btn {
-  min-width: 78px;
+  min-width: 74px;
   width: auto;
   max-width: 100%;
-  height: 48px;
-  padding: 0 14px;
+  height: 44px;
+  padding: 0 13px;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -1657,7 +2672,7 @@ body {
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  height: 46px;
+  height: 44px;
   padding: 0 10px;
   background: var(--stone-deep);
   border: 3px solid var(--outline);
@@ -1665,7 +2680,7 @@ body {
   box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.45);
   color: var(--bone-bright);
   font-family: var(--font-ui);
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 900;
   letter-spacing: 0.18em;
   text-align: center;
@@ -1681,12 +2696,12 @@ body {
 }
 
 .coop-join-btn {
-  min-width: 88px;
+  min-width: 84px;
   width: auto;
   max-width: 100%;
-  height: 46px;
-  padding: 0 15px;
-  font-size: 15.5px;
+  height: 44px;
+  padding: 0 14px;
+  font-size: 15px;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -1694,13 +2709,14 @@ body {
 .coop-status-pill {
   width: 100%;
   max-width: 100%;
-  padding: 7px 12px;
+  padding: 6px 10px;
   background: var(--stone);
   border: 2.5px solid var(--outline);
   border-radius: 9px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
   color: var(--amber-bright);
+  text-align: center;
   box-sizing: border-box;
 }
 
@@ -1720,19 +2736,7 @@ body {
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  margin-top: 2px;
-}
-
-@media (max-width: 340px) {
-  .coop-code-row,
-  .coop-join-row {
-    grid-template-columns: 1fr;
-  }
-
-  .coop-join-btn,
-  .coop-copy-btn {
-    width: 100%;
-  }
+  height: 36px;
 }
 
 .shop-coop-pill {
@@ -1743,6 +2747,60 @@ body {
   color: #8ee892;
   font-size: 12px;
   font-weight: 900;
+}
+
+/* ==================== GAME OVER GOLDEN SPORES BANNER ==================== */
+.gameover-spores-banner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--stone);
+  border: 3px solid var(--amber);
+  border-radius: 12px;
+  box-shadow: 0 3px 0 var(--outline);
+  text-align: start;
+}
+
+.go-spores-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.go-spores-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--bone-muted);
+}
+
+.go-spores-val {
+  font-size: 22px;
+  font-weight: 900;
+  color: var(--amber-bright);
+  line-height: 1.1;
+}
+
+.go-spores-total-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--outline);
+}
+
+.go-spores-sub {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--bone-muted);
+}
+
+.go-spores-total {
+  font-size: 17px;
+  font-weight: 900;
+  color: var(--bone-bright);
 }
 
 .gameover-btn-row {
@@ -1761,52 +2819,227 @@ body {
   font-size: 15px;
 }
 
-@media (max-height: 520px) {
-  .coop-modal-screen {
-    align-items: flex-start;
-    padding-top: max(10px, env(safe-area-inset-top));
-    padding-bottom: max(12px, env(safe-area-inset-bottom));
+/* ==================== COMPACT MOBILE LANDSCAPE FIT (915x412) ==================== */
+@media (max-height: 460px) {
+  .start-emblem-img {
+    width: 78px;
+    height: 78px;
+  }
+
+  .start-btn-grid {
+    width: 318px;
+    gap: 7px;
+  }
+
+  .start-menu-btn {
+    height: 40px;
+    font-size: 14px;
+    padding: 0 10px;
+  }
+
+  .fungal-btn-coop,
+  .fungal-btn-danger {
+    height: 38px;
+    font-size: 14px;
+  }
+
+  .pu-badge {
+    width: 24px;
+    height: 24px;
+  }
+
+  .hud-teammate {
+    padding-inline-start: 15px;
+  }
+
+  .boss-hud-bar {
+    margin-top: 4px;
+    width: min(320px, 46vw);
+    padding: 4px 8px 5px;
+  }
+
+  .boss-hud-name {
+    font-size: 11.5px;
+  }
+
+  .boss-hp-track {
+    height: 10px;
+  }
+
+  .controls-layer.touch-large .dash-btn {
+    width: 82px;
+    height: 82px;
+  }
+
+  .controls-layer.touch-large .dash-icon-svg {
+    width: 48px;
+    height: 48px;
+  }
+
+  .wide-plaque {
+    padding: 10px 14px;
+    gap: 7px;
+  }
+
+  .modal-title-sm {
+    font-size: 17.5px;
+  }
+
+  .spores-balance-pill {
+    height: 28px;
+    font-size: 13.5px;
+    padding: 0 10px 0 6px;
+  }
+
+  .spore-coin-img {
+    width: 20px;
+    height: 20px;
+  }
+
+  .compact-btn {
+    height: 34px;
+    font-size: 13.5px;
+    min-width: 124px;
+  }
+
+  .settings-grid {
+    gap: 8px;
+  }
+
+  .settings-col {
+    gap: 6px;
+  }
+
+  .setting-row {
+    padding: 5px 8px;
+  }
+
+  .setting-label {
+    font-size: 12px;
+  }
+
+  .seg-btn {
+    height: 24px;
+    font-size: 11.5px;
+    padding: 0 8px;
+  }
+
+  .toggle-chip {
+    padding: 5px 7px;
+  }
+
+  .toggle-name {
+    font-size: 11px;
+  }
+
+  .meta-grid {
+    gap: 7px;
+  }
+
+  .meta-card {
+    padding: 7px 8px;
+    gap: 6px;
+  }
+
+  .meta-icon-box {
+    width: 36px;
+    height: 36px;
+  }
+
+  .meta-card-name {
+    font-size: 12px;
+  }
+
+  .meta-buy-btn {
+    height: 28px;
+    font-size: 11.5px;
+  }
+
+  .hero-card {
+    padding: 7px;
+    gap: 5px;
+  }
+
+  .hero-portrait-box {
+    width: 46px;
+    height: 46px;
+  }
+
+  .hero-card-name {
+    font-size: 12px;
+  }
+
+  .hero-perk {
+    font-size: 10px;
+  }
+
+  .starter-weapon-card {
+    padding: 5px 8px;
+  }
+
+  .starter-weapon-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .starter-weapon-name {
+    font-size: 12px;
   }
 
   .coop-plaque {
-    width: min(368px, calc(100vw - 24px));
-    padding: 15px 18px 14px;
-    gap: 8px;
+    padding: 12px 14px 10px;
+    gap: 7px;
   }
 
   .coop-code-box,
   .coop-copy-btn,
   .coop-code-input,
   .coop-join-btn {
-    height: 42px;
+    height: 38px;
   }
 
-  .coop-code-box {
-    font-size: 21px;
+  .coop-chip-art {
+    width: 28px;
+    height: 28px;
   }
 
-  .coop-code-input {
+  .gameover-modal {
+    padding: 12px 18px;
+    gap: 8px;
+  }
+
+  .gameover-spores-banner {
+    padding: 6px 10px;
+  }
+
+  .spore-coin-img.lg {
+    width: 30px;
+    height: 30px;
+  }
+
+  .go-spores-val {
     font-size: 18px;
   }
 
-  .coop-view {
-    gap: 8px;
+  .go-stat {
+    padding: 5px 4px;
+  }
+
+  .go-stat-val {
+    font-size: 16px;
   }
 }
 
-@media (max-height: 460px) {
-  .start-btn-stack {
-    width: 224px;
+@media (max-width: 620px) {
+  .settings-grid,
+  .coop-lobby-split {
+    grid-template-columns: 1fr;
   }
-  .fungal-btn-coop {
-    height: 42px;
-    font-size: 15px;
-  }
-  .pu-badge {
-    width: 24px;
-    height: 24px;
-  }
-  .hud-teammate {
-    padding-right: 15px;
+
+  .meta-grid,
+  .loadout-heroes-grid,
+  .loadout-weapons-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+

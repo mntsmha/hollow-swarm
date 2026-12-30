@@ -7,6 +7,20 @@ import {
   computeArenaBounds,
   getOptimalDpr,
 } from '../data/config';
+import { ENEMIES } from '../data/enemies';
+import { HEROES } from '../data/heroes';
+import { setLang } from '../data/i18n';
+import {
+  calculateRunGoldenSpores,
+  getMetaBonuses,
+  getMetaUpgradeNextCost,
+} from '../data/metaUpgrades';
+import {
+  loadMetaState,
+  loadSettings,
+  saveMetaState,
+  saveSettings,
+} from '../data/storage';
 import { rollShopOffers } from '../data/upgrades';
 import { Enemy, EnemyActionEvent } from '../entities/Enemy';
 import { Player } from '../entities/Player';
@@ -14,14 +28,20 @@ import { AcidPuddle, Projectile } from '../entities/Projectile';
 import { XpGem } from '../entities/XpGem';
 import { CollisionCallbacks, CollisionSystem } from '../systems/CollisionSystem';
 import { CombatContext, CombatSystem } from '../systems/CombatSystem';
-import { HazardSystem } from '../systems/HazardSystem';
+import { HazardSystem, SkyMeteor } from '../systems/HazardSystem';
 import {
   GuestInputState,
   NET_ANIM_PHASES,
   NET_ARCHETYPES,
   NET_BEAM_PHASES,
   NET_ENEMY_STATES,
+  NET_EV_AUTO_REVIVE,
   NET_EV_BOMB,
+  NET_EV_BOSS_CHARGE,
+  NET_EV_BOSS_CHEST,
+  NET_EV_BOSS_INTRO,
+  NET_EV_BOSS_SLAM,
+  NET_EV_BOSS_VOLLEY,
   NET_EV_DASH,
   NET_EV_DIE,
   NET_EV_EXPLODE,
@@ -34,10 +54,12 @@ import {
   NET_EV_THRUST,
   NET_GAME_STATES,
   NET_GEM_TIERS,
+  NET_HERO_IDS,
   NET_POWERUP_KINDS,
   NET_PROJ_STYLES,
   NET_WEAPON_IDS,
   NetAcidTuple,
+  NetBossChestTuple,
   NetBurrowTuple,
   NetCloneTuple,
   NetEnemyTuple,
@@ -49,6 +71,7 @@ import {
   NetProjTuple,
   NetShopSync,
   NetShortEvent,
+  NetSporeCloudTuple,
   NetWeaponTuple,
   NetWorldSnapshot,
   NetworkSystem,
@@ -63,13 +86,20 @@ import { GameLoop } from './GameLoop';
 import { InputManager } from './InputManager';
 import {
   ArenaBounds,
+  BossLootChest,
   EnemyArchetypeId,
+  GameSettings,
   GameState,
+  HeroId,
   MapPowerUp,
+  MetaProgressionState,
+  MetaUpgradeId,
   PendingBurrow,
+  PlayerLoadout,
   PowerUpKind,
   RunStats,
   ShopOffer,
+  SporeTrailCloud,
   WeaponInstance,
   clamp,
   distSq,
@@ -77,10 +107,10 @@ import {
   normalize,
   randRange,
 } from './types';
-import { ENEMIES } from '../data/enemies';
-import { SkyMeteor } from '../systems/HazardSystem';
 
 let nextAttractBurrowId = 90000;
+let nextBossChestId = 1;
+let nextSporeCloudId = 1;
 
 interface GuestInterpTarget {
   x: number;
@@ -106,13 +136,23 @@ export class Game {
   public readonly powerUps: PowerUpSystem;
   public readonly net: NetworkSystem;
 
+  // Persistent v0.9 Settings & Meta-Progression state
+  private settings: GameSettings;
+  private meta: MetaProgressionState;
+  private hostLoadout: PlayerLoadout;
+  private guestLoadout: PlayerLoadout = { heroId: 'classic', starterWeapon: 'spine_shooter' };
+  private coopPauseMenuOpen = false;
+
   private state: GameState = 'MENU';
   private elapsedTime = 0;
   private runTimeSurvived = 0;
   private kills = 0;
+  private bossesDefeated = 0;
+  private runChestSpores = 0;
   private damageDealt = 0;
   private dashesUsed = 0;
   private waveClearTimer = 0;
+  private bossChestClearTimer = 0;
   private damageVignetteAlpha = 0;
 
   // Shrinking Arena dynamic state
@@ -183,6 +223,8 @@ export class Game {
   public projectiles: Projectile[] = [];
   public acidPuddles: AcidPuddle[] = [];
   public xpGems: XpGem[] = [];
+  public bossChests: BossLootChest[] = [];
+  public sporeClouds: SporeTrailCloud[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -191,6 +233,15 @@ export class Game {
       throw new Error('Could not initialize 2D canvas context');
     }
     this.ctx = context;
+
+    // Load persisted Settings & Meta-Progression before UI renders
+    this.settings = loadSettings();
+    this.meta = loadMetaState();
+    setLang(this.settings.lang);
+    this.hostLoadout = {
+      heroId: this.meta.selectedHero,
+      starterWeapon: this.meta.selectedWeapon,
+    };
 
     this.camera = new Camera();
     this.audio = new AudioEngine();
@@ -207,6 +258,22 @@ export class Game {
     this.net = new NetworkSystem({
       onStatusChange: (status, code) => {
         this.ui.updateCoopNetworkStatus(this.net.role, status, code);
+        if (status === 'connected') {
+          const mine: PlayerLoadout = {
+            heroId: this.meta.selectedHero,
+            starterWeapon: this.meta.selectedWeapon,
+          };
+          if (this.net.role === 'host') {
+            this.hostLoadout = { ...mine };
+          } else if (this.net.role === 'guest') {
+            this.guestLoadout = { ...mine };
+          }
+          this.net.sendReliable({
+            t: 'lobby_loadout',
+            heroId: mine.heroId,
+            starterWeapon: mine.starterWeapon,
+          });
+        }
       },
       onPacket: (pkt) => this.handleNetPacket(pkt),
       onDisconnect: () => this.handlePeerDisconnected(),
@@ -220,10 +287,8 @@ export class Game {
         }
       },
       onConfirmHotkey: () => {
-        if (this.ui.isCoopLobbyOpen || this.disconnectedPauseActive) return;
-        if (this.state === 'MENU') {
-          this.startNewRun(false);
-        } else if (this.state === 'GAMEOVER') {
+        if (this.ui.isOverlayModalOpen || this.disconnectedPauseActive) return;
+        if (this.state === 'GAMEOVER') {
           if (this.net.role !== 'guest') {
             this.startNewRun(this.net.role === 'host' && this.net.isConnected);
           }
@@ -237,20 +302,31 @@ export class Game {
     });
 
     this.ui = new UIManager({
-      onStartGame: () => {
+      onStartSoloRun: (loadout) => {
+        this.audio.unlock();
+        this.audio.playUiClick();
+        this.handleSelectLoadout(loadout);
+        this.hostLoadout = { ...loadout };
         this.net.disconnect(true);
         this.startNewRun(false);
       },
       onRestartGame: () => {
+        this.audio.unlock();
+        this.audio.playUiClick();
         if (this.net.role === 'guest') return;
         this.startNewRun(this.net.role === 'host' && this.net.isConnected);
       },
-      onReturnToMenu: () => this.returnToMenu(),
-      onPauseToggle: () => this.togglePause(),
-      onResumeGame: () => this.resumeGame(),
-      onMuteToggle: () => {
-        this.audio.unlock();
-        return this.audio.toggleMute();
+      onReturnToMenu: () => {
+        this.audio.playUiClick();
+        this.returnToMenu();
+      },
+      onPauseToggle: () => {
+        this.audio.playUiClick();
+        this.togglePause();
+      },
+      onResumeGame: () => {
+        this.audio.playUiClick();
+        this.resumeGame();
       },
       onDashPress: () => this.input.triggerDash(),
       onBuyOffer: (offerId) => this.handleBuyOffer(offerId),
@@ -259,23 +335,69 @@ export class Game {
       onStartNextWave: () => this.handleShopReadyOrNextWave(),
       onCoopCreateRoom: () => {
         this.audio.unlock();
+        this.audio.playUiClick();
+        this.hostLoadout = {
+          heroId: this.meta.selectedHero,
+          starterWeapon: this.meta.selectedWeapon,
+        };
+        this.guestLoadout = { heroId: 'classic', starterWeapon: 'spine_shooter' };
+        this.ui.updateCoopFriendLoadout(null);
         this.net.createRoom();
       },
       onCoopJoinRoom: (code) => {
         this.audio.unlock();
+        this.audio.playUiClick();
+        this.guestLoadout = {
+          heroId: this.meta.selectedHero,
+          starterWeapon: this.meta.selectedWeapon,
+        };
+        this.ui.updateCoopFriendLoadout(null);
         this.net.joinRoom(code);
       },
       onCoopStartRun: () => {
         if (this.net.role === 'host' && this.net.isConnected) {
+          this.audio.playUiClick();
           this.startNewRun(true);
         }
       },
       onCoopCancelLobby: () => {
+        this.audio.playUiClick();
         this.net.disconnect(true);
+        this.ui.updateCoopFriendLoadout(null);
+      },
+      onCoopLoadoutChange: (loadout) => {
+        this.audio.playUiClick();
+        this.handleSelectLoadout(loadout);
+        if (this.net.role === 'host') {
+          this.hostLoadout = { ...loadout };
+        } else if (this.net.role === 'guest') {
+          this.guestLoadout = { ...loadout };
+        }
+        if (this.net.isConnected) {
+          this.net.sendReliable({
+            t: 'lobby_loadout',
+            heroId: loadout.heroId,
+            starterWeapon: loadout.starterWeapon,
+          });
+        }
       },
       onDisconnectContinueSolo: () => this.continueSoloAfterDisconnect(),
       onDisconnectBackToMenu: () => this.returnToMenu(),
+      onUpdateSettings: (partial) => this.handleUpdateSettings(partial),
+      onBuyMetaUpgrade: (id) => this.handleBuyMetaUpgrade(id),
+      onUnlockHero: (id) => this.handleUnlockHero(id),
+      onSelectLoadout: (loadout) => {
+        this.audio.playUiClick();
+        this.handleSelectLoadout(loadout);
+      },
+      onUiClick: () => {
+        this.audio.unlock();
+        this.audio.playUiClick();
+      },
     });
+
+    this.applyAllSettings();
+    this.ui.syncMetaState(this.meta);
 
     this.loop = new GameLoop(
       (dt) => this.fixedUpdate(dt),
@@ -286,7 +408,7 @@ export class Game {
     window.addEventListener('resize', this.handleResize);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
-    // Expose clean read-only/verification handle on window for testing & perf checks
+    // Expose clean verification & QA handle on window
     (window as unknown as Record<string, unknown>).__hollowSwarm = {
       getStats: () => ({
         fps: this.loop.currentFps,
@@ -296,25 +418,68 @@ export class Game {
         roomCode: this.net.roomCode,
         wave: this.net.role === 'guest' ? this.guestWaveNumber : this.waves.currentWave,
         enemies: this.enemies.length,
+        bossChests: this.bossChests.length,
+        sporeClouds: this.sporeClouds.length,
         particles: this.particles.activeParticleCount,
         powerUps: this.powerUps.items.length,
         clones: this.powerUps.clones.length,
         players: this.getActivePlayers().length,
         arenaBakes: this.renderer.arenaBakeCount,
         net: this.net.getNetStats(),
-        p1: { x: Math.round(this.player.x), y: Math.round(this.player.y), hp: this.player.hp, stealth: this.player.stealthTimer, shield: this.player.shieldHits },
+        settings: { ...this.settings },
+        meta: { ...this.meta },
+        boss: (() => {
+          const b = this.enemies.find((e) => e.isBoss && e.alive);
+          return b
+            ? { hp: Math.round(b.hp), maxHp: b.maxHp, state: b.state, x: Math.round(b.x), y: Math.round(b.y) }
+            : null;
+        })(),
+        p1: {
+          heroId: this.player.heroId,
+          x: Math.round(this.player.x),
+          y: Math.round(this.player.y),
+          hp: this.player.hp,
+          maxHp: this.player.maxHp,
+          stealth: this.player.stealthTimer,
+          shield: this.player.shieldHits,
+          revives: this.player.revivesRemaining,
+        },
         p2: this.player2
-          ? { x: Math.round(this.player2.x), y: Math.round(this.player2.y), hp: this.player2.hp, downed: this.player2.downed }
+          ? {
+              heroId: this.player2.heroId,
+              x: Math.round(this.player2.x),
+              y: Math.round(this.player2.y),
+              hp: this.player2.hp,
+              downed: this.player2.downed,
+            }
           : null,
       }),
+      addGoldenSpores: (amount: number) => {
+        this.meta.goldenSpores = Math.max(0, this.meta.goldenSpores + Math.round(amount));
+        saveMetaState(this.meta);
+        this.ui.syncMetaState(this.meta);
+        return this.meta.goldenSpores;
+      },
       spawnPowerUp: (kind?: PowerUpKind) =>
         this.powerUps.spawnPowerUp(this.arenaBounds, this.getActivePlayers(), kind),
       jumpToWave: (w: number) => {
         if (this.state === 'PLAYING' && this.net.role !== 'guest') {
+          this.enemies.length = 0;
+          this.projectiles.length = 0;
+          this.bossChests.length = 0;
+          this.bossChestClearTimer = 0;
           const def = this.waves.startWave(w, this.isCoopActive);
           this.hazards.configureForWave(def.hazards, this.isCoopActive);
           this.beginArenaShrink(def.arenaScale);
+          this.pushHudUpdate();
         }
+      },
+      damageBoss: (amount: number) => {
+        const b = this.enemies.find((e) => e.isBoss && e.alive);
+        if (!b) return false;
+        const combatCtx = this.createCombatContext();
+        this.combat.damageEnemy(b, amount, 1, 0, 20, combatCtx, PALETTE.amberBright, 1.15);
+        return true;
       },
       openShopNow: () => {
         if (this.state === 'PLAYING' && this.net.role !== 'guest') {
@@ -326,6 +491,84 @@ export class Game {
     this.setupMenuAttractMode();
     this.setState('MENU');
     this.loop.start();
+  }
+
+  private vibrate(pattern: number | number[]): void {
+    if (!this.settings.vibration) return;
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(pattern);
+      } catch {
+        // Ignore browser vibration restrictions
+      }
+    }
+  }
+
+  private applyAllSettings(): void {
+    setLang(this.settings.lang);
+    this.audio.setMusicVolume(this.settings.musicVolume);
+    this.audio.setSfxVolume(this.settings.sfxVolume);
+    this.camera.setShakeEnabled(this.settings.screenShake);
+    this.particles.damageNumbersEnabled = this.settings.damageNumbers;
+    this.input.configureControls(this.settings.joystickMode, this.settings.touchSize);
+    this.ui.applySettings(this.settings);
+  }
+
+  private handleUpdateSettings(partial: Partial<GameSettings>): void {
+    const langChanged = partial.lang !== undefined && partial.lang !== this.settings.lang;
+    this.settings = { ...this.settings, ...partial };
+    saveSettings(this.settings);
+    this.applyAllSettings();
+    if (langChanged) {
+      this.audio.unlock();
+      this.audio.playLangSwitch();
+      this.ui.syncMetaState(this.meta);
+      if (this.state === 'UPGRADE') {
+        this.refreshShopUI();
+      }
+      if (this.state === 'PLAYING' || this.state === 'PAUSED') {
+        this.pushHudUpdate();
+      }
+    }
+  }
+
+  private handleBuyMetaUpgrade(id: MetaUpgradeId): void {
+    const lvl = this.meta.upgrades[id] ?? 0;
+    const cost = getMetaUpgradeNextCost(id, lvl);
+    if (cost === null || this.meta.goldenSpores < cost) return;
+    this.meta.goldenSpores -= cost;
+    this.meta.upgrades[id] = lvl + 1;
+    saveMetaState(this.meta);
+    this.audio.unlock();
+    this.audio.playMetaUpgrade();
+    this.ui.syncMetaState(this.meta);
+  }
+
+  private handleUnlockHero(id: HeroId): void {
+    if (this.meta.unlockedHeroes.includes(id)) {
+      this.meta.selectedHero = id;
+      saveMetaState(this.meta);
+      this.ui.syncMetaState(this.meta);
+      return;
+    }
+    const cost = HEROES[id].unlockCost;
+    if (this.meta.goldenSpores < cost) return;
+    this.meta.goldenSpores -= cost;
+    this.meta.unlockedHeroes.push(id);
+    this.meta.selectedHero = id;
+    saveMetaState(this.meta);
+    this.audio.unlock();
+    this.audio.playMetaUpgrade();
+    this.ui.syncMetaState(this.meta);
+  }
+
+  private handleSelectLoadout(loadout: PlayerLoadout): void {
+    if (this.meta.unlockedHeroes.includes(loadout.heroId)) {
+      this.meta.selectedHero = loadout.heroId;
+    }
+    this.meta.selectedWeapon = loadout.starterWeapon;
+    saveMetaState(this.meta);
+    this.ui.syncMetaState(this.meta);
   }
 
   private get isCoopActive(): boolean {
@@ -450,6 +693,8 @@ export class Game {
     this.audio.unlock();
     this.loop.clearHitStop();
     this.disconnectedPauseActive = false;
+    this.coopPauseMenuOpen = false;
+    this.ui.setCoopOverlayPause(false, false);
     this.ui.hideDisconnectModal();
     this.ui.closeCoopLobby();
 
@@ -457,11 +702,25 @@ export class Game {
     const cx = ARENA_CONFIG.width * 0.5;
     const cy = ARENA_CONFIG.height * 0.5;
 
+    const metaBonuses = getMetaBonuses(this.meta);
+
     if (coop) {
-      this.player = new Player(cx - 48, cy, 'host', 1);
-      this.player2 = new Player(cx + 48, cy, 'guest', 2);
+      this.player = new Player(cx - 48, cy, 'host', 1, {
+        heroId: this.hostLoadout.heroId,
+        starterWeapon: this.hostLoadout.starterWeapon,
+        metaBonuses,
+      });
+      this.player2 = new Player(cx + 48, cy, 'guest', 2, {
+        heroId: this.guestLoadout.heroId,
+        starterWeapon: this.guestLoadout.starterWeapon,
+        metaBonuses,
+      });
     } else {
-      this.player = new Player(cx, cy, 'host', 1);
+      this.player = new Player(cx, cy, 'host', 1, {
+        heroId: this.hostLoadout.heroId,
+        starterWeapon: this.hostLoadout.starterWeapon,
+        metaBonuses,
+      });
       this.player2 = null;
     }
 
@@ -469,6 +728,8 @@ export class Game {
     this.projectiles = [];
     this.acidPuddles = [];
     this.xpGems = [];
+    this.bossChests = [];
+    this.sporeClouds = [];
     this.shopOffers = [];
     this.guestShopOffers = [];
     this.rerollCount = 0;
@@ -493,9 +754,12 @@ export class Game {
 
     this.runTimeSurvived = 0;
     this.kills = 0;
+    this.bossesDefeated = 0;
+    this.runChestSpores = 0;
     this.damageDealt = 0;
     this.dashesUsed = 0;
     this.waveClearTimer = 0;
+    this.bossChestClearTimer = 0;
     this.damageVignetteAlpha = 0;
 
     const waveDef = this.waves.startWave(1, coop);
@@ -507,7 +771,13 @@ export class Game {
     this.camera.snapTo(localPl.x, localPl.y, this.arenaBounds);
 
     if (coop && this.net.role === 'host') {
-      this.net.sendReliable({ t: 'start' });
+      this.net.sendReliable({
+        t: 'start',
+        p1Hero: this.hostLoadout.heroId,
+        p1Weapon: this.hostLoadout.starterWeapon,
+        p2Hero: this.guestLoadout.heroId,
+        p2Weapon: this.guestLoadout.starterWeapon,
+      });
     }
 
     this.setState('PLAYING');
@@ -541,19 +811,24 @@ export class Game {
 
   private returnToMenu(): void {
     this.disconnectedPauseActive = false;
+    this.coopPauseMenuOpen = false;
+    this.ui.setCoopOverlayPause(false, false);
     this.ui.hideDisconnectModal();
     this.ui.closeCoopLobby();
     this.net.disconnect(true);
+    this.bossChests.length = 0;
+    this.sporeClouds.length = 0;
     this.setupMenuAttractMode();
     this.setState('MENU');
   }
 
   private setState(next: GameState): void {
     this.state = next;
-    this.input.setGameplayActive(next === 'PLAYING' || next === 'WAVE_CLEAR');
-    // Continuous BGM: full energy in combat, gently softened in Shop/Pause, mellow in Menu — NEVER restarts!
+    this.input.setGameplayActive((next === 'PLAYING' || next === 'WAVE_CLEAR') && !this.coopPauseMenuOpen);
+    // Continuous BGM: never restarts between Menu, Shop, Combat, and Boss!
     if (next === 'PLAYING' || next === 'WAVE_CLEAR') {
-      this.audio.setBgmMode('combat');
+      const hasBoss = this.enemies.some((e) => e.isBoss && e.alive);
+      this.audio.setBgmMode(hasBoss ? 'boss' : 'combat');
     } else if (next === 'UPGRADE' || next === 'PAUSED') {
       this.audio.setBgmMode('shop');
     } else {
@@ -564,8 +839,15 @@ export class Game {
   }
 
   private togglePause(): void {
-    // Co-op stays live to prevent desync when pausing locally; Solo pauses cleanly
-    if (this.net.isConnected) return;
+    if (this.net.isConnected) {
+      // In Co-op, open a non-blocking local Pause/Settings/Leave overlay so players can tweak settings or disconnect cleanly!
+      if (this.state === 'PLAYING') {
+        this.coopPauseMenuOpen = !this.coopPauseMenuOpen;
+        this.input.setGameplayActive(!this.coopPauseMenuOpen);
+        this.ui.setCoopOverlayPause(this.coopPauseMenuOpen, true);
+      }
+      return;
+    }
     if (this.state === 'PLAYING') {
       this.setState('PAUSED');
     } else if (this.state === 'PAUSED') {
@@ -574,6 +856,12 @@ export class Game {
   }
 
   private resumeGame(): void {
+    if (this.coopPauseMenuOpen) {
+      this.coopPauseMenuOpen = false;
+      this.input.setGameplayActive(this.state === 'PLAYING' || this.state === 'WAVE_CLEAR');
+      this.ui.setCoopOverlayPause(false, this.net.isConnected);
+      return;
+    }
     if (this.state === 'PAUSED') {
       this.setState('PLAYING');
     }
@@ -810,6 +1098,9 @@ export class Game {
 
     this.projectiles = [];
     this.acidPuddles = [];
+    this.bossChests = [];
+    this.sporeClouds = [];
+    this.bossChestClearTimer = 0;
     this.powerUps.resetForWave();
 
     const nextDef = this.waves.startWave(this.waves.currentWave + 1, this.isCoopActive);
@@ -830,6 +1121,7 @@ export class Game {
   private triggerWaveClear(): void {
     this.setState('WAVE_CLEAR');
     this.waveClearTimer = GAME_FEEL_CONFIG.waveClearDelay;
+    this.bossChestClearTimer = 0;
     this.audio.playWaveClear();
     this.ui.pulseWaveCrest();
     this.camera.addTrauma(0.14);
@@ -837,6 +1129,8 @@ export class Game {
     this.waves.clearBurrows();
     this.hazards.clear();
     this.powerUps.clear();
+    this.bossChests.length = 0;
+    this.sporeClouds.length = 0;
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
       if (!e.alive) continue;
@@ -873,10 +1167,15 @@ export class Game {
   }
 
   private triggerGameOver(): void {
+    this.coopPauseMenuOpen = false;
+    this.ui.setCoopOverlayPause(false, false);
     this.audio.playGameOver();
     this.camera.addTrauma(0.5);
+    this.vibrate([80, 40, 120]);
     this.hazards.clear();
     this.powerUps.clear();
+    this.bossChests.length = 0;
+    this.sporeClouds.length = 0;
     this.particles.spawnExplosion(
       this.player.x,
       this.player.y,
@@ -884,6 +1183,20 @@ export class Game {
       PALETTE.fungalCrimson,
       PALETTE.warmBone
     );
+
+    // Award persistent Golden Spores for waves reached, kills, and bosses defeated!
+    // (Chest spores were already banked immediately on pickup, so only bank end-of-run spores here!)
+    const endRunSpores = calculateRunGoldenSpores(
+      this.waves.currentWave,
+      this.kills,
+      this.bossesDefeated,
+      0
+    );
+    this.meta.goldenSpores += endRunSpores;
+    saveMetaState(this.meta);
+    this.ui.syncMetaState(this.meta);
+
+    const totalRunSpores = endRunSpores + this.runChestSpores;
 
     const hostStats: RunStats = {
       wave: this.waves.currentWave,
@@ -895,6 +1208,10 @@ export class Game {
       dashesUsed: this.dashesUsed,
       weapons: this.player.weapons.map((w) => ({ weaponId: w.weaponId, tier: w.tier })),
       isCoop: this.isCoopActive,
+      heroId: this.player.heroId,
+      bossesDefeated: this.bossesDefeated,
+      goldenSporesEarned: totalRunSpores,
+      totalGoldenSpores: this.meta.goldenSpores,
     };
 
     if (this.player2 && this.net.role === 'host' && this.net.isConnected) {
@@ -902,6 +1219,7 @@ export class Game {
         ...hostStats,
         shards: this.player2.shards,
         level: this.player2.level,
+        heroId: this.player2.heroId,
         weapons: this.player2.weapons.map((w) => ({ weaponId: w.weaponId, tier: w.tier })),
       };
       this.net.send({ t: 'gameover', stats: guestStats });
@@ -909,6 +1227,77 @@ export class Game {
 
     this.ui.showGameOver(hostStats, false);
     this.setState('GAMEOVER');
+  }
+
+  private handleBossDefeated(boss: Enemy): void {
+    this.bossesDefeated += 1;
+    this.waves.bossDefeatedInWave = true;
+    this.waves.clearBurrows();
+    this.audio.setBgmMode('combat');
+    this.vibrate([45, 25, 85]);
+
+    // Clear leftover enemy projectiles cleanly on boss defeat
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      if (this.projectiles[i].owner === 'enemy') {
+        this.projectiles.splice(i, 1);
+      }
+    }
+
+    // Spawn the Brood Queen's Loot Chest right where she fell!
+    const pad = 54;
+    const cx = clamp(boss.x, this.arenaBounds.left + pad, this.arenaBounds.right - pad);
+    const cy = clamp(boss.y, this.arenaBounds.top + pad, this.arenaBounds.bottom - pad);
+    const tier = boss.bossTier;
+    this.bossChests.push({
+      id: nextBossChestId++,
+      x: cx,
+      y: cy,
+      shards: 45 + tier * 20,
+      goldenSpores: 28 + tier * 18,
+      healFraction: 0.3,
+      age: 0,
+      opened: false,
+    });
+    this.bossChestClearTimer = 9.0;
+  }
+
+  private collectBossChest(chest: BossLootChest): void {
+    if (chest.opened) return;
+    chest.opened = true;
+    this.audio.playBossChest();
+    this.particles.spawnBossChestBurst(chest.x, chest.y);
+    this.camera.addTrauma(0.18);
+    this.vibrate([25, 20, 45]);
+
+    const players = this.getActivePlayers();
+    for (let i = 0; i < players.length; i++) {
+      const pl = players[i];
+      pl.shards += chest.shards;
+      if (pl.isAlive) {
+        const healAmt = Math.max(10, Math.round(pl.maxHp * chest.healFraction));
+        pl.hp = Math.min(pl.maxHp, pl.hp + healAmt);
+      }
+    }
+
+    this.runChestSpores += chest.goldenSpores;
+    this.meta.goldenSpores += chest.goldenSpores;
+    saveMetaState(this.meta);
+    this.ui.syncMetaState(this.meta);
+
+    this.particles.spawnFloatingText(
+      chest.x,
+      chest.y - 24,
+      `+${chest.goldenSpores}`,
+      PALETTE.amberBright,
+      1.32,
+      true
+    );
+    if (this.net.role === 'host' && this.net.isConnected && this.pendingNetEvents.length < 14) {
+      this.pendingNetEvents.push([NET_EV_BOSS_CHEST, Math.round(chest.x), Math.round(chest.y)]);
+    }
+
+    // Short celebratory beat so player sees the burst before transitioning to Shop
+    this.bossChestClearTimer = 1.15;
   }
 
   private createCombatContext(): CombatContext {
@@ -929,6 +1318,11 @@ export class Game {
       onKill: () => {
         if (this.state === 'PLAYING') {
           this.kills += 1;
+        }
+      },
+      onBossKilled: (boss) => {
+        if (this.state === 'PLAYING') {
+          this.handleBossDefeated(boss);
         }
       },
       onDamageDealt: (amt) => {
@@ -996,6 +1390,14 @@ export class Game {
 
   private handleNetPacket(pkt: NetPacket): void {
     if (this.net.role === 'host') {
+      if (pkt.t === 'lobby_loadout') {
+        this.guestLoadout = {
+          heroId: pkt.heroId,
+          starterWeapon: pkt.starterWeapon,
+        };
+        this.ui.updateCoopFriendLoadout(this.guestLoadout);
+        return;
+      }
       if (pkt.t === 'in') {
         // Ignore stale out-of-order movement packets on unreliable channel (always honor reliable dashes)
         if (pkt.d === 1) {
@@ -1042,8 +1444,14 @@ export class Game {
 
     // GUEST RECEIVING FROM HOST
     if (this.net.role === 'guest') {
-      if (pkt.t === 'start') {
-        this.initGuestRunState();
+      if (pkt.t === 'lobby_loadout') {
+        this.hostLoadout = {
+          heroId: pkt.heroId,
+          starterWeapon: pkt.starterWeapon,
+        };
+        this.ui.updateCoopFriendLoadout(this.hostLoadout);
+      } else if (pkt.t === 'start') {
+        this.initGuestRunState(pkt.p1Hero, pkt.p1Weapon, pkt.p2Hero, pkt.p2Weapon);
       } else if (pkt.t === 'snap') {
         this.applyGuestSnapshot(pkt.data);
       } else if (pkt.t === 'shop') {
@@ -1053,16 +1461,33 @@ export class Game {
         }
         this.refreshShopUI();
       } else if (pkt.t === 'gameover') {
+        // Persist Golden Spores earned for Guest on their own device too!
+        const earned = pkt.stats.goldenSporesEarned ?? 0;
+        if (earned > 0) {
+          this.meta.goldenSpores += earned;
+          saveMetaState(this.meta);
+          this.ui.syncMetaState(this.meta);
+        }
         this.audio.playGameOver();
-        this.ui.showGameOver(pkt.stats, true);
+        this.ui.showGameOver(
+          { ...pkt.stats, totalGoldenSpores: this.meta.goldenSpores },
+          true
+        );
         this.setState('GAMEOVER');
       }
     }
   }
 
-  private initGuestRunState(): void {
+  private initGuestRunState(
+    p1Hero: HeroId = 'classic',
+    p1Weapon: PlayerLoadout['starterWeapon'] = 'spine_shooter',
+    p2Hero: HeroId = 'classic',
+    p2Weapon: PlayerLoadout['starterWeapon'] = 'spine_shooter'
+  ): void {
     this.audio.unlock();
     this.disconnectedPauseActive = false;
+    this.coopPauseMenuOpen = false;
+    this.ui.setCoopOverlayPause(false, false);
     this.ui.hideDisconnectModal();
     this.ui.closeCoopLobby();
     this.ui.resetHudState();
@@ -1074,6 +1499,8 @@ export class Game {
     this.projectiles.length = 0;
     this.acidPuddles.length = 0;
     this.xpGems.length = 0;
+    this.bossChests.length = 0;
+    this.sporeClouds.length = 0;
     this.clearGuestCaches();
     this.guestInputSeq = 0;
     this.lastAppliedSnapSeq = -1;
@@ -1081,8 +1508,8 @@ export class Game {
 
     const cx = ARENA_CONFIG.width * 0.5;
     const cy = ARENA_CONFIG.height * 0.5;
-    this.player = new Player(cx - 48, cy, 'host', 1);
-    this.player2 = new Player(cx + 48, cy, 'guest', 2);
+    this.player = new Player(cx - 48, cy, 'host', 1, { heroId: p1Hero, starterWeapon: p1Weapon });
+    this.player2 = new Player(cx + 48, cy, 'guest', 2, { heroId: p2Hero, starterWeapon: p2Weapon });
     this.setArenaScaleImmediate(1.0);
     this.camera.snapTo(this.player2.x, this.player2.y, this.arenaBounds);
 
@@ -1140,6 +1567,7 @@ export class Game {
       (p.isDashing ? 2 : 0) |
       (p.downed ? 4 : 0) |
       (p.facingSign > 0 ? 8 : 0);
+    const heroIdx = Math.max(0, NET_HERO_IDS.indexOf(p.heroId));
     return [
       Math.round(p.x),
       Math.round(p.y),
@@ -1165,6 +1593,7 @@ export class Game {
       Math.round(p.moveSpeed),
       Math.round(p.dashCooldownDuration * 100),
       p.weapons.map((w) => this.serializeWeaponTuple(w)),
+      heroIdx,
     ];
   }
 
@@ -1184,6 +1613,7 @@ export class Game {
         Math.round(c.actor.lookAngle * 100),
         Math.round(c.lifetime * 10),
         c.actor.weapons.map((w) => this.serializeWeaponTuple(w)),
+        Math.max(0, NET_HERO_IDS.indexOf(c.actor.heroId)),
       ]);
     }
 
@@ -1197,9 +1627,14 @@ export class Game {
         (e.squashTimer > 0 ? 4 : 0);
       let extraA = 0;
       let extraB = 0;
-      if (e.state === 'windup') {
+      if (e.state === 'windup' || e.state === 'boss_charge_windup') {
         extraA = Math.round(e.telegraphProgress * 100);
         extraB = Math.round(Math.atan2(e.telegraphDirY, e.telegraphDirX) * 100);
+      } else if (e.state === 'boss_slam_windup') {
+        extraA = Math.round(e.bossSlamProgress * 100);
+        extraB = Math.round(e.bossSlamRadius);
+      } else if (e.state === 'boss_volley_windup') {
+        extraA = Math.round(e.bossVolleyProgress * 100);
       } else if (e.state === 'aim') {
         extraA = Math.round((e.archetype === 'flyer' ? e.emberChargeRatio : e.spitChargeRatio) * 100);
         extraB = Math.round(e.spitSacInflate * 100);
@@ -1297,6 +1732,25 @@ export class Game {
       ]);
     }
 
+    const bc: NetBossChestTuple[] = [];
+    for (let i = 0; i < this.bossChests.length; i++) {
+      const ch = this.bossChests[i];
+      if (!ch.opened) bc.push([ch.id, Math.round(ch.x), Math.round(ch.y)]);
+    }
+
+    const sp: NetSporeCloudTuple[] = [];
+    for (let i = 0; i < this.sporeClouds.length; i++) {
+      const c = this.sporeClouds[i];
+      sp.push([
+        c.id,
+        Math.round(c.x),
+        Math.round(c.y),
+        Math.round(c.radius),
+        Math.round(c.lifetime * 10),
+        Math.round(c.maxLifetime * 10),
+      ]);
+    }
+
     const b = this.hazards.beam;
     const snap: NetWorldSnapshot = {
       q: ++this.netSnapSeq,
@@ -1325,6 +1779,8 @@ export class Game {
         Math.round(b.timer * 100),
         Math.round(b.phaseDuration * 100),
       ],
+      bc: bc.length > 0 ? bc : undefined,
+      sp: sp.length > 0 ? sp : undefined,
       ev: this.pendingNetEvents.splice(0, this.pendingNetEvents.length),
     };
 
@@ -1428,6 +1884,7 @@ export class Game {
       if (target.playerId === 2) {
         this.damageVignetteAlpha = 1;
         this.camera.addTrauma(0.36);
+        this.vibrate(35);
       }
       this.audio.playPlayerHurt();
     }
@@ -1447,6 +1904,7 @@ export class Game {
     target.shieldTimer = t[18] / 10;
     target.shieldHits = t[19];
     target.cloneTimer = t[20] / 10;
+    target.heroId = NET_HERO_IDS[t[24] ?? 0] ?? target.heroId;
     this.syncWeaponsFromTuples(target, t[23]);
   }
 
@@ -1494,8 +1952,9 @@ export class Game {
       this.guestSeenIds.add(cid);
       let clone = this.guestCloneMap.get(cid);
       let targetPos = this.guestCloneTargets.get(cid);
+      const cHero = NET_HERO_IDS[ct[8] ?? 0] ?? 'classic';
       if (!clone) {
-        const actor = new Player(ct[2], ct[3], ct[1] === 2 ? 'guest' : 'host', ct[1]);
+        const actor = new Player(ct[2], ct[3], ct[1] === 2 ? 'guest' : 'host', ct[1], { heroId: cHero });
         clone = {
           id: cid,
           ownerPlayerId: ct[1],
@@ -1511,6 +1970,7 @@ export class Game {
         targetPos.x = ct[2];
         targetPos.y = ct[3];
       }
+      clone.actor.heroId = cHero;
       clone.lifetime = ct[6] / 10;
       clone.actor.isMoving = (ct[4] & 1) !== 0;
       clone.actor.facingSign = (ct[4] & 2) !== 0 ? 1 : -1;
@@ -1525,7 +1985,7 @@ export class Game {
       }
     });
 
-    // 2. In-Place Sync: Enemies (Zero-GC + Local Damage Numbers & Hit Droplets!)
+    // 2. In-Place Sync: Enemies & Boss (Zero-GC + Local Damage Numbers & Hit Droplets!)
     this.guestSeenIds.clear();
     this.enemies.length = 0;
     for (let i = 0; i < s.en.length; i++) {
@@ -1543,7 +2003,7 @@ export class Game {
       let e = this.guestEnemyMap.get(eid);
       let targetPos = this.guestEnemyTargets.get(eid);
       if (!e) {
-        e = new Enemy(arch, ex, ey, 1, 1, undefined, s.w);
+        e = new Enemy(arch, ex, ey, 1, 1, undefined, s.w, true);
         (e as unknown as { id: number }).id = eid;
         e.hp = newHp;
         e.maxHp = maxHp;
@@ -1572,7 +2032,7 @@ export class Game {
           );
           e.hitFlashTimer = GAME_FEEL_CONFIG.hitFlashDuration;
           e.squashTimer = 0.11;
-          this.audio.playHit(e.archetype === 'charger');
+          this.audio.playHit(e.archetype === 'charger' || e.isBoss);
         }
       }
 
@@ -1586,12 +2046,17 @@ export class Game {
         e.squashTimer = 0.1;
       }
       e.state = st;
-      if (st === 'windup') {
+      if (st === 'windup' || st === 'boss_charge_windup') {
         e.telegraphProgress = et[8] / 100;
         const ang = et[9] / 100;
         e.telegraphDirX = Math.cos(ang);
         e.telegraphDirY = Math.sin(ang);
-        e.telegraphLength = (e.def.chargeSpeed ?? 545) * (e.def.chargeDuration ?? 0.54);
+        e.telegraphLength = (e.def.chargeSpeed ?? 560) * (e.def.chargeDuration ?? 0.62);
+      } else if (st === 'boss_slam_windup') {
+        e.bossSlamProgress = et[8] / 100;
+        e.bossSlamRadius = et[9] || 150;
+      } else if (st === 'boss_volley_windup') {
+        e.bossVolleyProgress = et[8] / 100;
       } else if (st === 'aim') {
         if (e.archetype === 'flyer') e.emberChargeRatio = et[8] / 100;
         else e.spitChargeRatio = et[8] / 100;
@@ -1839,6 +2304,41 @@ export class Game {
       this.audio.playLaserBeamTick();
     }
 
+    // 9b. Boss Loot Chests & Swift Spore Toxic Trail Clouds on Guest
+    this.bossChests.length = 0;
+    if (s.bc) {
+      for (let i = 0; i < s.bc.length; i++) {
+        const ch = s.bc[i];
+        this.bossChests.push({
+          id: ch[0],
+          x: ch[1],
+          y: ch[2],
+          shards: 0,
+          goldenSpores: 0,
+          healFraction: 0,
+          age: 0,
+          opened: false,
+        });
+      }
+    }
+    this.sporeClouds.length = 0;
+    if (s.sp) {
+      for (let i = 0; i < s.sp.length; i++) {
+        const sc = s.sp[i];
+        this.sporeClouds.push({
+          id: sc[0],
+          ownerPlayerId: 1,
+          x: sc[1],
+          y: sc[2],
+          radius: sc[3],
+          damage: 0,
+          lifetime: sc[4] / 10,
+          maxLifetime: sc[5] / 10,
+          tickTimer: 0,
+        });
+      }
+    }
+
     // 10. Replay compact short non-derivable events locally on Guest
     for (let i = 0; i < s.ev.length; i++) {
       this.replayGuestShortEvent(s.ev[i]);
@@ -1915,6 +2415,28 @@ export class Game {
     } else if (code === NET_EV_DASH) {
       this.particles.spawnDashBurst(x, y, (ev[3] ?? 100) / 100, (ev[4] ?? 0) / 100);
       this.audio.playDash();
+    } else if (code === NET_EV_BOSS_INTRO) {
+      this.audio.playBossIntro();
+      this.audio.setBgmMode('boss');
+      this.camera.addTrauma(0.36);
+      this.particles.spawnBossSlamBurst(x, y, 118);
+    } else if (code === NET_EV_BOSS_CHARGE) {
+      this.audio.playBossCharge();
+      this.camera.addTrauma(0.2);
+    } else if (code === NET_EV_BOSS_VOLLEY) {
+      this.audio.playBossVolley();
+    } else if (code === NET_EV_BOSS_SLAM) {
+      this.audio.playBossSlam();
+      this.camera.addTrauma(0.32);
+      this.particles.spawnBossSlamBurst(x, y, ev[3] ?? 150);
+    } else if (code === NET_EV_BOSS_CHEST) {
+      this.audio.playBossChest();
+      this.audio.setBgmMode('combat');
+      this.particles.spawnBossChestBurst(x, y);
+    } else if (code === NET_EV_AUTO_REVIVE) {
+      this.audio.playRevive();
+      this.particles.spawnPowerUpPickupBurst(x, y, PALETTE.amberBright);
+      this.particles.spawnShockwave(x, y, 110, PALETTE.amberBright, 5.0, 0.3, 'top');
     }
   }
 
@@ -2329,6 +2851,7 @@ export class Game {
       if (dashed) {
         this.dashesUsed += 1;
         this.audio.playDash();
+        this.vibrate(15);
         this.particles.spawnDashBurst(
           this.player.x,
           this.player.y,
@@ -2388,8 +2911,32 @@ export class Game {
       onPlayerDamaged: (target) => {
         if (target.playerId === 1) {
           this.damageVignetteAlpha = 1;
+          this.vibrate(35);
         }
         if (target.hp <= 0) {
+          // 1x Permanent Meta-Progression Auto-Revive before Downed / Game Over!
+          if (target.tryAutoRevive()) {
+            this.audio.playRevive();
+            this.vibrate([30, 20, 60]);
+            this.particles.spawnPowerUpPickupBurst(target.x, target.y, PALETTE.amberBright);
+            this.particles.spawnShockwave(target.x, target.y, 118, PALETTE.amberBright, 5.2, 0.3, 'top');
+            this.camera.addTrauma(0.24);
+            // Push nearby enemies back so the revived shroom gets fair breathing room
+            for (let ei = 0; ei < this.enemies.length; ei++) {
+              const en = this.enemies[ei];
+              if (!en.alive || en.isBoss) continue;
+              const d2 = distSq(target.x, target.y, en.x, en.y);
+              if (d2 < 145 * 145 && d2 > 1) {
+                const away = normalize(en.x - target.x, en.y - target.y);
+                en.kbX += away.x * 360;
+                en.kbY += away.y * 360;
+              }
+            }
+            if (this.net.role === 'host' && this.net.isConnected && this.pendingNetEvents.length < 14) {
+              this.pendingNetEvents.push([NET_EV_AUTO_REVIVE, Math.round(target.x), Math.round(target.y)]);
+            }
+            return;
+          }
           if (this.isCoopActive) {
             target.enterDowned();
             const anyAlive = players.some((p) => p.isAlive);
@@ -2411,6 +2958,59 @@ export class Game {
     if (this.state === 'PLAYING') {
       this.runTimeSurvived += dt;
 
+      // Swift Spore special perk: drops damaging toxic spore clouds behind while dashing!
+      for (let p = 0; p < players.length; p++) {
+        const pl = players[p];
+        if (!pl.isAlive || pl.heroId !== 'swift') continue;
+        if (pl.isDashing) {
+          pl.dashTrailSpawnTimer -= dt;
+          if (pl.dashTrailSpawnTimer <= 0) {
+            pl.dashTrailSpawnTimer = 0.048;
+            const cx = pl.x;
+            const cy = pl.y + 8;
+            this.sporeClouds.push({
+              id: nextSporeCloudId++,
+              ownerPlayerId: pl.playerId,
+              x: cx,
+              y: cy,
+              radius: 30,
+              damage: Math.max(6, Math.round(9 * pl.meleeDamageMult)),
+              lifetime: 2.35,
+              maxLifetime: 2.35,
+              tickTimer: 0.05,
+            });
+            if (this.sporeClouds.length > 16) {
+              this.sporeClouds.shift();
+            }
+            this.particles.spawnSporeTrailPuff(cx, cy);
+          }
+        } else {
+          pl.dashTrailSpawnTimer = 0;
+        }
+      }
+
+      // Tick Swift Spore toxic clouds against enemies
+      for (let i = this.sporeClouds.length - 1; i >= 0; i--) {
+        const cloud = this.sporeClouds[i];
+        cloud.lifetime -= dt;
+        if (cloud.lifetime <= 0) {
+          this.sporeClouds.splice(i, 1);
+          continue;
+        }
+        cloud.tickTimer -= dt;
+        if (cloud.tickTimer <= 0) {
+          cloud.tickTimer = 0.34;
+          for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
+            const en = this.enemies[ei];
+            if (!en.isTargetable) continue;
+            const reach = cloud.radius + en.radius;
+            if (distSq(cloud.x, cloud.y, en.x, en.y) <= reach * reach) {
+              this.combat.damageEnemy(en, cloud.damage, 0, 0, 12, combatCtx, '#a5e862', 0.88);
+            }
+          }
+        }
+      }
+
       // Pick spawn reference center (average of living players)
       let spawnRefX = this.player.x;
       let spawnRefY = this.player.y;
@@ -2422,7 +3022,7 @@ export class Game {
         spawnRefY = this.player2.y;
       }
 
-      // 1. Wave Director & Spawns
+      // 1. Wave Director & Spawns (including Wave 5+ Brood Queen Boss entrance!)
       const waveRes = this.waves.update(
         dt,
         spawnRefX,
@@ -2431,6 +3031,16 @@ export class Game {
         this.particles,
         this.arenaBounds
       );
+      if (waveRes.bossSpawnedNow) {
+        const b = waveRes.bossSpawnedNow;
+        this.audio.playBossIntro();
+        this.audio.setBgmMode('boss');
+        this.camera.addTrauma(0.38);
+        this.vibrate([45, 30, 65]);
+        if (this.net.role === 'host' && this.net.isConnected && this.pendingNetEvents.length < 14) {
+          this.pendingNetEvents.push([NET_EV_BOSS_INTRO, Math.round(b.x), Math.round(b.y)]);
+        }
+      }
       if (waveRes.waveCompleted) {
         this.triggerWaveClear();
         this.pushHudUpdate();
@@ -2440,7 +3050,7 @@ export class Game {
         return;
       }
 
-      // 2. Enemy AI Updates (pursues nearest living NON-STEALTHED player, or wanders if all stealthed!)
+      // 2. Enemy & Boss AI Updates (pursues nearest living NON-STEALTHED player, or wanders if all stealthed!)
       for (let i = this.enemies.length - 1; i >= 0; i--) {
         const enemy = this.enemies[i];
         if (!enemy.alive) {
@@ -2518,6 +3128,42 @@ export class Game {
 
       // 7. Separation, Projectiles, Contact, Pickups & Co-op Revive Circles
       this.collision.update(dt, combatCtx, this.combat, collisionCallbacks);
+
+      // 8. Boss Loot Chest pickup & post-boss wave clear transition
+      if (this.waves.definition.isBossWave && this.waves.bossDefeatedInWave) {
+        for (let i = 0; i < this.bossChests.length; i++) {
+          const ch = this.bossChests[i];
+          if (ch.opened) continue;
+          ch.age += dt;
+          for (let p = 0; p < players.length; p++) {
+            const pl = players[p];
+            if (!pl.isAlive) continue;
+            const grabR = 50 + pl.radius;
+            if (distSq(ch.x, ch.y, pl.x, pl.y) <= grabR * grabR) {
+              this.collectBossChest(ch);
+              break;
+            }
+          }
+        }
+
+        if (this.bossChestClearTimer > 0) {
+          this.bossChestClearTimer -= dt;
+          if (this.bossChestClearTimer <= 0) {
+            // Auto-open any uncollected chest before clearing so the player never loses boss loot
+            for (let i = 0; i < this.bossChests.length; i++) {
+              if (!this.bossChests[i].opened) {
+                this.collectBossChest(this.bossChests[i]);
+              }
+            }
+            this.triggerWaveClear();
+            this.pushHudUpdate();
+            if (this.net.role === 'host' && this.net.isConnected) {
+              this.broadcastHostSnapshot(true);
+            }
+            return;
+          }
+        }
+      }
     } else if (this.state === 'WAVE_CLEAR') {
       for (let i = 0; i < this.xpGems.length; i++) {
         this.xpGems[i].magnetized = true;
@@ -2675,6 +3321,71 @@ export class Game {
           this.collision.applyDamageToPlayer(target, dmg, sx, sy, combatCtx, callbacks);
         }
       );
+    } else if (event.type === 'boss_charge_telegraph') {
+      this.audio.playChargerTelegraph();
+    } else if (event.type === 'boss_charge_launch') {
+      this.audio.playBossCharge();
+      this.camera.addTrauma(0.24);
+      this.particles.spawnShockwave(event.x, event.y, 76, '#e35d6b', 4.5, 0.24, 'ground');
+      this.particles.spawnDustPuff(event.x, event.y, -event.dirX, -event.dirY, true);
+      if (this.net.role === 'host' && this.net.isConnected && this.pendingNetEvents.length < 14) {
+        this.pendingNetEvents.push([NET_EV_BOSS_CHARGE, Math.round(event.x), Math.round(event.y)]);
+      }
+    } else if (event.type === 'boss_volley') {
+      this.audio.playBossVolley();
+      const count = Math.max(3, event.count);
+      for (let k = 0; k < count; k++) {
+        const frac = count > 1 ? k / (count - 1) - 0.5 : 0;
+        const ang = event.aimAngle + frac * event.spreadAngle;
+        const isVenom = k % 2 === 1;
+        this.projectiles.push(
+          new Projectile({
+            owner: 'enemy',
+            style: isVenom ? 'enemy_acid' : 'enemy_ember',
+            x: event.x + Math.cos(ang) * 10,
+            y: event.y + Math.sin(ang) * 10,
+            vx: Math.cos(ang) * event.speed,
+            vy: Math.sin(ang) * event.speed,
+            radius: 8.5,
+            damage: event.damage,
+            knockback: 0,
+            lifetime: 2.1,
+            pierce: 0,
+            colorCore: isVenom ? PALETTE.venomBright : '#ffe566',
+            colorGlow: isVenom ? PALETTE.venom : '#ff4b1f',
+          })
+        );
+      }
+      if (this.net.role === 'host' && this.net.isConnected && this.pendingNetEvents.length < 14) {
+        this.pendingNetEvents.push([NET_EV_BOSS_VOLLEY, Math.round(event.x), Math.round(event.y)]);
+      }
+    } else if (event.type === 'boss_slam') {
+      this.audio.playBossSlam();
+      this.camera.addTrauma(0.36);
+      this.vibrate(55);
+      this.particles.spawnBossSlamBurst(event.x, event.y, event.radius);
+
+      const players = this.getActivePlayers();
+      for (let p = 0; p < players.length; p++) {
+        const pl = players[p];
+        if (!pl.isAlive || pl.isInvulnerable) continue;
+        const reach = event.radius + pl.radius * 0.55;
+        if (distSq(event.x, event.y, pl.x, pl.y) <= reach * reach) {
+          this.collision.applyDamageToPlayer(pl, event.damage, event.x, event.y, combatCtx, callbacks);
+        }
+      }
+
+      // Summon 3-4 small Swarmer brood around the seismic slam ring!
+      this.waves.summonSwarmersAround(event.x, event.y, event.summonCount, this.arenaBounds);
+
+      if (this.net.role === 'host' && this.net.isConnected && this.pendingNetEvents.length < 14) {
+        this.pendingNetEvents.push([
+          NET_EV_BOSS_SLAM,
+          Math.round(event.x),
+          Math.round(event.y),
+          Math.round(event.radius),
+        ]);
+      }
     }
   }
 
@@ -2690,6 +3401,8 @@ export class Game {
     const waveNum = this.net.role === 'guest' ? this.guestWaveNumber : this.waves.currentWave;
     const waveRem = this.net.role === 'guest' ? this.guestWaveTimeRem : this.waves.timeRemaining;
     const waveDur = this.net.role === 'guest' ? this.guestWaveDuration : this.waves.definition.duration;
+    const isBossWave = waveNum > 0 && waveNum % 5 === 0;
+    const activeBoss = this.enemies.find((e) => e.isBoss && e.alive);
 
     this.ui.updateHud({
       hp: localPl.hp,
@@ -2700,11 +3413,16 @@ export class Game {
       wave: waveNum,
       waveTimeRemaining: waveRem,
       waveDuration: waveDur,
+      isBossWave,
+      boss: activeBoss
+        ? { hp: activeBoss.hp, maxHp: activeBoss.maxHp, tier: activeBoss.bossTier }
+        : null,
       kills: this.kills,
       shards: localPl.shards,
       dashCooldownRatio: localPl.dashCooldownRatio,
       isDashing: localPl.isDashing,
       downed: localPl.downed,
+      revivesLeft: localPl.revivesRemaining,
       activePowerUps: localPl.getActivePowerUpBadges(),
       teammate: teammatePl
         ? {
@@ -2713,8 +3431,10 @@ export class Game {
             downed: teammatePl.downed,
             reviveProgress: teammatePl.reviveProgress,
             variant: teammatePl.variant,
+            heroId: teammatePl.heroId,
           }
         : null,
+      fps: this.loop.currentFps,
     });
   }
 
@@ -2733,6 +3453,8 @@ export class Game {
       players: this.getActivePlayers(),
       clones: this.powerUps.clones,
       powerUps: this.powerUps.items,
+      bossChests: this.bossChests,
+      sporeClouds: this.sporeClouds,
       enemies: this.enemies,
       pendingBurrows: this.waves.pendingBurrows,
       projectiles: this.projectiles,
@@ -2762,6 +3484,7 @@ export class Game {
     this.canvas.style.height = `${cssHeight}px`;
 
     this.camera.resize(cssWidth, cssHeight, dpr);
+    this.input.updateFixedAnchor();
   };
 
   private readonly handleVisibilityChange = (): void => {

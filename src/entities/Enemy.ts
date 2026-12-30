@@ -55,6 +55,26 @@ export type EnemyActionEvent =
       xpValue: number;
       shardValue: number;
       enemyId: number;
+    }
+  | { type: 'boss_charge_telegraph'; x: number; y: number }
+  | { type: 'boss_charge_launch'; x: number; y: number; dirX: number; dirY: number }
+  | {
+      type: 'boss_volley';
+      x: number;
+      y: number;
+      aimAngle: number;
+      count: number;
+      spreadAngle: number;
+      speed: number;
+      damage: number;
+    }
+  | {
+      type: 'boss_slam';
+      x: number;
+      y: number;
+      radius: number;
+      damage: number;
+      summonCount: number;
     };
 
 let nextEnemyId = 1;
@@ -65,6 +85,9 @@ export class Enemy {
   public readonly def: EnemyDefinition;
   public readonly waveNumber: number;
   public readonly isFlying: boolean;
+  public readonly isBoss: boolean;
+  public readonly bossTier: number;
+  public isCoopBoss = false;
 
   public x: number;
   public y: number;
@@ -100,7 +123,7 @@ export class Enemy {
   private wanderAngle = Math.random() * Math.PI * 2;
   private wanderTimer = 0;
 
-  // Charger telegraph state
+  // Charger & Boss Charge telegraph state
   public telegraphDirX = 1;
   public telegraphDirY = 0;
   public telegraphLength = 270;
@@ -110,6 +133,12 @@ export class Enemy {
   public chargeBrakeTimer = 0;
   public chargeDustTimer = 0;
   public stepDustTimer = 0.25;
+
+  // Brood Queen Boss attack cycle state (v0.9)
+  public bossAttackIndex = 0;
+  public bossSlamRadius = 142;
+  public bossSlamProgress = 0;
+  public bossVolleyProgress = 0;
 
   // Spitter sac inflation & recoil state
   public spitChargeRatio = 0;
@@ -145,20 +174,32 @@ export class Enemy {
     hpMultiplier = 1,
     speedMultiplier = 1,
     targetX?: number,
-    waveNumber = 1
+    waveNumber = 1,
+    isCoop = false
   ) {
     this.id = nextEnemyId++;
     this.archetype = archetype;
     this.def = ENEMIES[archetype];
     this.waveNumber = waveNumber;
     this.isFlying = Boolean(this.def.isFlying);
+    this.isBoss = Boolean(this.def.isBoss);
+    this.bossTier = Math.max(1, Math.floor(waveNumber / 5));
+    this.isCoopBoss = this.isBoss && isCoop;
 
     this.x = x;
     this.y = y;
-    this.maxHp = Math.round(this.def.maxHp * hpMultiplier);
+    if (this.isBoss) {
+      // Escalate cleanly on Wave 5 (tier 1), Wave 10 (tier 2), Wave 15 (tier 3)... + proportionate Co-op scaling!
+      const tierHpScale = 1 + (this.bossTier - 1) * 0.82;
+      const coopHpScale = isCoop ? 1.75 : 1.0;
+      this.maxHp = Math.round(this.def.maxHp * tierHpScale * coopHpScale);
+      this.speed = this.def.speed * (1 + (this.bossTier - 1) * 0.08);
+    } else {
+      this.maxHp = Math.round(this.def.maxHp * hpMultiplier);
+      this.speed = this.def.speed * speedMultiplier;
+    }
     this.hp = this.maxHp;
     this.radius = this.def.radius;
-    this.speed = this.def.speed * speedMultiplier;
 
     if (targetX !== undefined) {
       const dx = targetX - x;
@@ -172,13 +213,15 @@ export class Enemy {
     this.wingPhase = Math.random() * Math.PI * 2;
     this.weaveSeed = Math.random() * Math.PI * 2;
 
-    if (archetype === 'charger') {
+    if (archetype === 'boss_brood_queen') {
+      this.actionCooldown = 1.65;
+      this.spawnPopTimer = 0.28;
+    } else if (archetype === 'charger') {
       this.actionCooldown =
         waveNumber <= 2 ? 1.65 + Math.random() * 0.9 : 1.0 + Math.random() * 0.85;
     } else if (archetype === 'spitter') {
       this.actionCooldown = 0.8 + Math.random() * 0.8;
     } else if (archetype === 'burrower') {
-      // Walk briefly on surface so the player sees it before its first tunnel dive
       this.actionCooldown = 1.15 + Math.random() * 0.75;
     } else if (archetype === 'flyer') {
       this.actionCooldown = 0.75 + Math.random() * 0.7;
@@ -305,6 +348,8 @@ export class Enemy {
     // (Primed drones still finish their countdown so they don't freeze mid-blast.)
     if (!targetVisible && this.state !== 'prime' && this.state !== 'burrow_warn') {
       this.updateStealthWander(dt, bounds);
+    } else if (this.archetype === 'boss_brood_queen') {
+      event = this.updateBroodQueen(dt, playerX, playerY);
     } else if (this.archetype === 'swarmer') {
       this.updateSwarmer(dt, playerX, playerY);
     } else if (this.archetype === 'charger') {
@@ -324,12 +369,13 @@ export class Enemy {
     }
 
     const sepWeight =
+      this.isBoss ||
       (this.archetype === 'charger' && (this.state === 'windup' || this.state === 'charge')) ||
       this.state === 'burrowed' ||
       this.state === 'burrow_warn' ||
       this.state === 'burrow_dive' ||
       this.state === 'prime'
-        ? 0.04
+        ? 0.03
         : 1.0;
 
     const totalVx = this.vx + this.sepVx * sepWeight + this.kbX;
@@ -355,16 +401,17 @@ export class Enemy {
     this.clampToBounds(bounds);
 
     if (
-      this.archetype === 'charger' &&
-      this.state === 'charge' &&
-      (unclampedX !== this.x || unclampedY !== this.y)
+      (this.archetype === 'charger' && this.state === 'charge') ||
+      (this.archetype === 'boss_brood_queen' && this.state === 'boss_charge')
     ) {
-      this.state = 'recover';
-      this.stateTimer = (this.def.chargeRecover ?? 0.7) * 1.1;
-      this.chargeBrakeTimer = 0.34;
-      this.chargeDustTimer = 0;
-      this.vx = 0;
-      this.vy = 0;
+      if (unclampedX !== this.x || unclampedY !== this.y) {
+        this.state = 'recover';
+        this.stateTimer = (this.def.chargeRecover ?? 0.7) * 1.05;
+        this.chargeBrakeTimer = 0.34;
+        this.chargeDustTimer = 0;
+        this.vx = 0;
+        this.vy = 0;
+      }
     }
 
     const dxToPlayer = playerX - this.x;
@@ -372,7 +419,11 @@ export class Enemy {
       if (Math.abs(this.vx) > 8) {
         this.facingSign = this.vx >= 0 ? 1 : -1;
       }
-    } else if (this.archetype === 'charger' && (this.state === 'windup' || this.state === 'charge')) {
+    } else if (
+      (this.archetype === 'charger' && (this.state === 'windup' || this.state === 'charge')) ||
+      (this.archetype === 'boss_brood_queen' &&
+        (this.state === 'boss_charge_windup' || this.state === 'boss_charge'))
+    ) {
       if (Math.abs(this.telegraphDirX) > 0.04) {
         this.facingSign = this.telegraphDirX >= 0 ? 1 : -1;
       }
@@ -400,19 +451,21 @@ export class Enemy {
     this.moveSpeedRatio += (targetSpeedRatio - this.moveSpeedRatio) * (1 - Math.exp(-14 * dt));
 
     const gaitScale =
-      this.archetype === 'charger'
-        ? 0.14
-        : this.archetype === 'spitter'
-          ? 0.19
-          : this.archetype === 'burrower'
-            ? 0.21
-            : 0.23;
+      this.archetype === 'boss_brood_queen'
+        ? 0.095
+        : this.archetype === 'charger'
+          ? 0.14
+          : this.archetype === 'spitter'
+            ? 0.19
+            : this.archetype === 'burrower'
+              ? 0.21
+              : 0.23;
     this.animPhase += walkStep * gaitScale;
 
     if (!this.isFlying && this.state !== 'burrowed' && this.state !== 'burrow_warn' && !event && walkSpeed > 45) {
       this.stepDustTimer -= dt;
       if (this.stepDustTimer <= 0) {
-        this.stepDustTimer = this.archetype === 'charger' ? 0.26 : 0.55;
+        this.stepDustTimer = this.isBoss ? 0.2 : this.archetype === 'charger' ? 0.26 : 0.55;
         const inv = 1 / Math.max(1, walkSpeed);
         event = {
           type: 'charge_dust',
@@ -420,7 +473,7 @@ export class Enemy {
           y: this.y + this.radius * 0.55,
           dirX: -dxStep * inv,
           dirY: -dyStep * inv,
-          heavy: this.archetype === 'charger' && this.state === 'charge',
+          heavy: this.isBoss || (this.archetype === 'charger' && this.state === 'charge'),
         };
       }
     }
@@ -429,9 +482,17 @@ export class Enemy {
   }
 
   private updateStealthWander(dt: number, bounds: ArenaBounds): void {
-    if (this.state === 'windup' || this.state === 'aim') {
+    if (
+      this.state === 'windup' ||
+      this.state === 'aim' ||
+      this.state === 'boss_charge_windup' ||
+      this.state === 'boss_volley_windup' ||
+      this.state === 'boss_slam_windup'
+    ) {
       this.state = 'chase';
       this.telegraphProgress = 0;
+      this.bossSlamProgress = 0;
+      this.bossVolleyProgress = 0;
       this.spitChargeRatio = 0;
       this.emberChargeRatio = 0;
     }
@@ -1002,6 +1063,193 @@ export class Enemy {
       return { type: 'drone_buzz', x: this.x, y: this.y };
     }
 
+    return null;
+  }
+
+  /**
+   * Wave 5+ Boss — Brood Queen (ملكة الخنافس المدرّعة):
+   * 3 fair, clearly telegraphed attacks cycling rhythmically:
+   * 1) Fast Armored Charge Lunge with clear floor trajectory warning lane (0.85s windup)
+   * 2) Spread Venom/Ember Orb Volley with dodgeable gaps (0.68s windup)
+   * 3) Seismic Ground Slam with red circular danger zone (0.95s windup) + summons 3-4 Swarmer brood!
+   */
+  private updateBroodQueen(dt: number, playerX: number, playerY: number): EnemyActionEvent | null {
+    const dx = playerX - this.x;
+    const dy = playerY - this.y;
+    const dir = normalize(dx, dy);
+    const tierBoost = 1 + (this.bossTier - 1) * 0.1;
+
+    const chargeWindup = 0.85;
+    const chargeDuration = 0.62;
+    const chargeSpeed = (this.def.chargeSpeed ?? 560) * Math.min(1.25, tierBoost);
+    const volleyWindup = 0.68;
+    const slamWindup = 0.95;
+    const recoverTime = 0.68;
+    const nextCooldown = Math.max(1.45, 2.25 - (this.bossTier - 1) * 0.18);
+
+    if (this.state === 'chase') {
+      this.telegraphProgress = 0;
+      this.bossSlamProgress = 0;
+      this.bossVolleyProgress = 0;
+      this.chargeBackstep += (0 - this.chargeBackstep) * (1 - Math.exp(-10 * dt));
+
+      const smooth = 1 - Math.exp(-5.0 * dt);
+      this.vx += (dir.x * this.speed - this.vx) * smooth;
+      this.vy += (dir.y * this.speed - this.vy) * smooth;
+      this.facingAngle = Math.atan2(dir.y, dir.x);
+
+      if (this.actionCooldown <= 0) {
+        const pattern = this.bossAttackIndex % 3;
+        this.bossAttackIndex += 1;
+        this.vx *= 0.15;
+        this.vy *= 0.15;
+
+        if (pattern === 0) {
+          // Attack 1: Fast Lunge with clear lane telegraph
+          this.state = 'boss_charge_windup';
+          this.stateTimer = chargeWindup;
+          this.telegraphDirX = dir.x;
+          this.telegraphDirY = dir.y;
+          this.telegraphLength = chargeSpeed * chargeDuration;
+          this.telegraphProgress = 0;
+          this.chargeBackstep = 0;
+          this.facingAngle = Math.atan2(dir.y, dir.x);
+          return { type: 'boss_charge_telegraph', x: this.x, y: this.y };
+        } else if (pattern === 1) {
+          // Attack 2: Spread Molten/Venom Volley
+          this.state = 'boss_volley_windup';
+          this.stateTimer = volleyWindup;
+          this.bossVolleyProgress = 0;
+          this.facingAngle = Math.atan2(dir.y, dir.x);
+          return null;
+        } else {
+          // Attack 3: Seismic Slam + Summon 3-4 small bugs!
+          this.state = 'boss_slam_windup';
+          this.stateTimer = slamWindup;
+          this.bossSlamProgress = 0;
+          this.bossSlamRadius = this.isCoopBoss ? 156 : 142;
+          return null;
+        }
+      }
+      return null;
+    }
+
+    if (this.state === 'boss_charge_windup') {
+      this.stateTimer -= dt;
+      this.telegraphProgress = clamp(1 - this.stateTimer / chargeWindup, 0, 1);
+
+      if (this.telegraphProgress < 0.36) {
+        this.telegraphDirX = dir.x;
+        this.telegraphDirY = dir.y;
+        this.facingAngle = Math.atan2(dir.y, dir.x);
+      }
+
+      if (this.telegraphProgress < 0.5) {
+        const backSpeed = 48 * (1 - this.telegraphProgress / 0.5);
+        this.vx = -this.telegraphDirX * backSpeed;
+        this.vy = -this.telegraphDirY * backSpeed;
+      } else {
+        this.vx *= Math.exp(-15 * dt);
+        this.vy *= Math.exp(-15 * dt);
+      }
+      this.chargeBackstep = Math.sin(this.telegraphProgress * Math.PI * 0.85);
+
+      if (this.stateTimer <= 0) {
+        this.state = 'boss_charge';
+        this.stateTimer = chargeDuration;
+        this.telegraphProgress = 0;
+        this.chargeBackstep = 0;
+        this.vx = this.telegraphDirX * chargeSpeed;
+        this.vy = this.telegraphDirY * chargeSpeed;
+        return {
+          type: 'boss_charge_launch',
+          x: this.x,
+          y: this.y,
+          dirX: this.telegraphDirX,
+          dirY: this.telegraphDirY,
+        };
+      }
+      return null;
+    }
+
+    if (this.state === 'boss_charge') {
+      this.stateTimer -= dt;
+      this.vx = this.telegraphDirX * chargeSpeed;
+      this.vy = this.telegraphDirY * chargeSpeed;
+      if (this.stateTimer <= 0) {
+        this.state = 'recover';
+        this.stateTimer = recoverTime;
+        this.actionCooldown = nextCooldown;
+        return {
+          type: 'charge_dust',
+          x: this.x + this.telegraphDirX * this.radius * 0.8,
+          y: this.y + this.telegraphDirY * this.radius * 0.8,
+          dirX: this.telegraphDirX,
+          dirY: this.telegraphDirY,
+          heavy: true,
+        };
+      }
+      return null;
+    }
+
+    if (this.state === 'boss_volley_windup') {
+      this.stateTimer -= dt;
+      this.bossVolleyProgress = clamp(1 - this.stateTimer / volleyWindup, 0, 1);
+      this.vx *= Math.exp(-12 * dt);
+      this.vy *= Math.exp(-12 * dt);
+      this.facingAngle = Math.atan2(dir.y, dir.x);
+
+      if (this.stateTimer <= 0) {
+        this.state = 'recover';
+        this.stateTimer = 0.45;
+        this.bossVolleyProgress = 0;
+        this.actionCooldown = nextCooldown;
+        const count = this.isCoopBoss ? 7 : 5;
+        return {
+          type: 'boss_volley',
+          x: this.x + dir.x * (this.radius * 0.72),
+          y: this.y + dir.y * (this.radius * 0.72),
+          aimAngle: Math.atan2(dy, dx),
+          count,
+          spreadAngle: this.isCoopBoss ? 1.55 : 1.24,
+          speed: 325 * Math.min(1.22, tierBoost),
+          damage: Math.round(16 * tierBoost),
+        };
+      }
+      return null;
+    }
+
+    if (this.state === 'boss_slam_windup') {
+      this.stateTimer -= dt;
+      this.bossSlamProgress = clamp(1 - this.stateTimer / slamWindup, 0, 1);
+      this.vx *= Math.exp(-12 * dt);
+      this.vy *= Math.exp(-12 * dt);
+
+      if (this.stateTimer <= 0) {
+        this.state = 'recover';
+        this.stateTimer = 0.62;
+        this.bossSlamProgress = 0;
+        this.actionCooldown = nextCooldown + 0.35;
+        return {
+          type: 'boss_slam',
+          x: this.x,
+          y: this.y,
+          radius: this.bossSlamRadius,
+          damage: Math.round(24 * tierBoost),
+          summonCount: this.isCoopBoss ? 4 : 3,
+        };
+      }
+      return null;
+    }
+
+    // Recover phase
+    this.stateTimer -= dt;
+    const brake = Math.exp(-8.5 * dt);
+    this.vx *= brake;
+    this.vy *= brake;
+    if (this.stateTimer <= 0) {
+      this.state = 'chase';
+    }
     return null;
   }
 }

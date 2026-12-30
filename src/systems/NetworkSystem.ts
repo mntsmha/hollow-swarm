@@ -4,10 +4,12 @@ import {
   EnemyArchetypeId,
   EnemyBehaviorState,
   GameState,
+  HeroId,
   PowerUpKind,
   ProjectileStyle,
   RunStats,
   ShopOffer,
+  StarterWeaponId,
   WeaponAnimPhase,
   WeaponId,
 } from '../core/types';
@@ -44,6 +46,7 @@ export const NET_ARCHETYPES: readonly EnemyArchetypeId[] = [
   'burrower',
   'flyer',
   'drone',
+  'boss_brood_queen',
 ];
 
 export const NET_ENEMY_STATES: readonly EnemyBehaviorState[] = [
@@ -52,11 +55,18 @@ export const NET_ENEMY_STATES: readonly EnemyBehaviorState[] = [
   'charge',
   'recover',
   'aim',
+  'retreat',
   'burrow_dive',
   'burrowed',
   'burrow_warn',
   'prime',
+  'boss_charge_windup',
+  'boss_charge',
+  'boss_volley_windup',
+  'boss_slam_windup',
 ];
+
+export const NET_HERO_IDS: readonly HeroId[] = ['classic', 'armored', 'swift'];
 
 export const NET_WEAPON_IDS: readonly WeaponId[] = [
   'mushroom_spear',
@@ -101,6 +111,12 @@ export const NET_EV_LEVEL = 7; // [7, x, y]
 export const NET_EV_REVIVE = 8; // [8, x, y]
 export const NET_EV_METEOR = 9; // [9, x, y, radius, isFireBit]
 export const NET_EV_DASH = 10; // [10, x, y, dxX100, dyX100]
+export const NET_EV_BOSS_INTRO = 11; // [11, x, y]
+export const NET_EV_BOSS_SLAM = 12; // [12, x, y, radius]
+export const NET_EV_BOSS_CHEST = 13; // [13, x, y]
+export const NET_EV_AUTO_REVIVE = 14; // [14, x, y]
+export const NET_EV_BOSS_CHARGE = 15; // [15, x, y]
+export const NET_EV_BOSS_VOLLEY = 16; // [16, x, y]
 
 // ==================== COMPACT INTEGER TUPLE SNAPSHOT FORMAT ====================
 
@@ -120,7 +136,7 @@ export type NetWeaponTuple = [
 ];
 
 /**
- * [x, y, vx, vy, hp, maxHp, xp, xpNext, lvl, shards, faX100, laX100, flags, dcdPct, invCs, hflCs, rpPct, stlDs, shdDs, shh, clnDs, moveSpd, dashCdCs, weapons]
+ * [x, y, vx, vy, hp, maxHp, xp, xpNext, lvl, shards, faX100, laX100, flags, dcdPct, invCs, hflCs, rpPct, stlDs, shdDs, shh, clnDs, moveSpd, dashCdCs, weapons, heroIdx]
  * flags bitmask: bit0=isMoving, bit1=isDashing, bit2=downed, bit3=facingSign>0
  */
 export type NetPlayerTuple = [
@@ -148,10 +164,11 @@ export type NetPlayerTuple = [
   number,
   number,
   NetWeaponTuple[],
+  number,
 ];
 
-/** [id, ownerPlayerId, x, y, flags (bit0=mv, bit1=fs>0), laX100, ltDs, weapons] */
-export type NetCloneTuple = [number, 1 | 2, number, number, number, number, number, NetWeaponTuple[]];
+/** [id, ownerPlayerId, x, y, flags (bit0=mv, bit1=fs>0), laX100, ltDs, weapons, heroIdx] */
+export type NetCloneTuple = [number, 1 | 2, number, number, number, number, number, NetWeaponTuple[], number];
 
 /**
  * [id, archIdx, x, y, hp, maxHp, stateIdx, flags, extraA, extraB]
@@ -190,6 +207,12 @@ export type NetMeteorTuple = [number, number, number, number, 0 | 1, number, num
 
 /** [phaseIdx, x, y, r, tmCs, durCs] */
 export type NetBeamTuple = [number, number, number, number, number, number];
+
+/** [id, x, y] */
+export type NetBossChestTuple = [number, number, number];
+
+/** [id, x, y, r, ltDs, mltDs] */
+export type NetSporeCloudTuple = [number, number, number, number, number, number];
 
 /** Compact short event tuple of integers only */
 export type NetShortEvent = number[];
@@ -231,6 +254,10 @@ export interface NetWorldSnapshot {
   mt: NetMeteorTuple[];
   /** Tracking Beam */
   bm: NetBeamTuple;
+  /** Boss loot chests */
+  bc?: NetBossChestTuple[];
+  /** Swift Spore toxic trail clouds */
+  sp?: NetSporeCloudTuple[];
   /** Short non-derivable one-shot events (NO particles, NO damage numbers, NO dust) */
   ev: NetShortEvent[];
 }
@@ -253,8 +280,15 @@ export interface GuestInputState {
 
 export type NetPacket =
   | { t: 'hello'; role: 'host' | 'guest' }
+  | { t: 'lobby_loadout'; heroId: HeroId; starterWeapon: StarterWeaponId }
   | { t: 'in'; q: number; mx: number; my: number; d: 0 | 1 }
-  | { t: 'start' }
+  | {
+      t: 'start';
+      p1Hero: HeroId;
+      p1Weapon: StarterWeaponId;
+      p2Hero: HeroId;
+      p2Weapon: StarterWeaponId;
+    }
   | { t: 'snap'; data: NetWorldSnapshot }
   | { t: 'shop'; data: NetShopSync }
   | { t: 'shop_buy'; offerId: string }

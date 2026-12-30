@@ -17,11 +17,23 @@ export class Camera {
   private shakeOffsetY = 0;
   private kickX = 0;
   private kickY = 0;
+  private shakeEnabled = true;
 
   private readonly targetWorldHeight = 550;
   private readonly followSpeed = 8.5;
   private readonly traumaDecay = 2.6;
   private readonly maxShakePx = 15;
+
+  public setShakeEnabled(enabled: boolean): void {
+    this.shakeEnabled = enabled;
+    if (!enabled) {
+      this.trauma = 0;
+      this.shakeOffsetX = 0;
+      this.shakeOffsetY = 0;
+      this.kickX = 0;
+      this.kickY = 0;
+    }
+  }
 
   public resize(cssWidth: number, cssHeight: number, devicePixelRatio: number): void {
     this.viewportWidth = Math.max(1, cssWidth);
@@ -41,6 +53,7 @@ export class Camera {
   }
 
   public addTrauma(amount: number, kickDirX = 0, kickDirY = 0): void {
+    if (!this.shakeEnabled) return;
     this.trauma = clamp(this.trauma + amount, 0, 1);
     if (kickDirX !== 0 || kickDirY !== 0) {
       const magnitude = amount * 14;

@@ -1,4 +1,4 @@
-import { TouchJoystickState, Vec2, clamp } from './types';
+import { JoystickMode, TouchButtonSize, TouchJoystickState, Vec2, clamp } from './types';
 
 export interface InputCallbacks {
   onPauseToggle: () => void;
@@ -9,7 +9,8 @@ export interface InputCallbacks {
 
 /**
  * Unified input controller:
- * - Mobile / Touch: floating minimal virtual joystick on left half + dedicated icon-only Dash button on right.
+ * - Mobile / Touch: Free floating OR Fixed virtual joystick on left half + dedicated Dash button on right.
+ * - Touch Size setting: scales joystick maxRadius comfortably between Normal (54px) and Large (66px).
  * - Desktop / Testing: WASD / Arrow Keys + Space / Shift Dash + Esc / P Pause + 1/2/3/4 Shop buy + Enter confirm.
  */
 export class InputManager {
@@ -20,13 +21,16 @@ export class InputManager {
   public readonly joystick: TouchJoystickState = {
     active: false,
     pointerId: null,
-    originX: 0,
-    originY: 0,
-    currentX: 0,
-    currentY: 0,
+    originX: 96,
+    originY: 320,
+    currentX: 96,
+    currentY: 320,
     vectorX: 0,
     vectorY: 0,
     maxRadius: 54,
+    mode: 'free',
+    fixedAnchorX: 96,
+    fixedAnchorY: 320,
   };
 
   private pendingMouseOrigin: { pointerId: number; x: number; y: number } | null = null;
@@ -36,7 +40,35 @@ export class InputManager {
   constructor(canvas: HTMLCanvasElement, callbacks: InputCallbacks) {
     this.canvas = canvas;
     this.callbacks = callbacks;
+    this.updateFixedAnchor();
     this.bindEvents();
+  }
+
+  public configureControls(mode: JoystickMode, size: TouchButtonSize): void {
+    this.joystick.mode = mode;
+    this.joystick.maxRadius = size === 'large' ? 66 : 54;
+    this.updateFixedAnchor();
+    if (!this.joystick.active) {
+      this.joystick.originX = this.joystick.fixedAnchorX;
+      this.joystick.originY = this.joystick.fixedAnchorY;
+      this.joystick.currentX = this.joystick.fixedAnchorX;
+      this.joystick.currentY = this.joystick.fixedAnchorY;
+    }
+  }
+
+  public updateFixedAnchor(): void {
+    const w = Math.max(320, window.innerWidth || 915);
+    const h = Math.max(240, window.innerHeight || 412);
+    const padX = this.joystick.maxRadius + 36;
+    const padY = this.joystick.maxRadius + 30;
+    this.joystick.fixedAnchorX = clamp(padX, 68, w * 0.28);
+    this.joystick.fixedAnchorY = clamp(h - padY, h * 0.55, h - 56);
+    if (!this.joystick.active) {
+      this.joystick.originX = this.joystick.fixedAnchorX;
+      this.joystick.originY = this.joystick.fixedAnchorY;
+      this.joystick.currentX = this.joystick.fixedAnchorX;
+      this.joystick.currentY = this.joystick.fixedAnchorY;
+    }
   }
 
   public setGameplayActive(active: boolean): void {
@@ -105,6 +137,10 @@ export class InputManager {
     this.joystick.pointerId = null;
     this.joystick.vectorX = 0;
     this.joystick.vectorY = 0;
+    this.joystick.originX = this.joystick.fixedAnchorX;
+    this.joystick.originY = this.joystick.fixedAnchorY;
+    this.joystick.currentX = this.joystick.fixedAnchorX;
+    this.joystick.currentY = this.joystick.fixedAnchorY;
     this.pendingMouseOrigin = null;
   }
 
@@ -132,6 +168,12 @@ export class InputManager {
 
   private readonly handleKeyDown = (e: KeyboardEvent): void => {
     this.callbacks.onUserGesture();
+
+    // Never hijack typing inside inputs (like Co-op room code)
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+      return;
+    }
 
     if (
       e.code === 'ArrowUp' ||
@@ -205,9 +247,19 @@ export class InputManager {
 
     if (e.pointerType === 'touch' || e.pointerType === 'pen') {
       e.preventDefault();
-      this.activateJoystick(e.pointerId, localX, localY);
+      if (this.joystick.mode === 'fixed') {
+        this.activateJoystick(e.pointerId, this.joystick.fixedAnchorX, this.joystick.fixedAnchorY);
+        this.updateJoystickVector(localX, localY, rect);
+      } else {
+        this.activateJoystick(e.pointerId, localX, localY);
+      }
     } else if (e.button === 0) {
-      this.pendingMouseOrigin = { pointerId: e.pointerId, x: localX, y: localY };
+      if (this.joystick.mode === 'fixed') {
+        this.activateJoystick(e.pointerId, this.joystick.fixedAnchorX, this.joystick.fixedAnchorY);
+        this.updateJoystickVector(localX, localY, rect);
+      } else {
+        this.pendingMouseOrigin = { pointerId: e.pointerId, x: localX, y: localY };
+      }
     }
   };
 
@@ -237,12 +289,17 @@ export class InputManager {
       e.preventDefault();
     }
 
+    this.updateJoystickVector(localX, localY, rect);
+  };
+
+  private updateJoystickVector(localX: number, localY: number, rect: DOMRect): void {
     const dx = localX - this.joystick.originX;
     const dy = localY - this.joystick.originY;
     const distance = Math.hypot(dx, dy);
     const maxR = this.joystick.maxRadius;
 
-    if (distance > maxR * 1.18) {
+    // Only float-follow in Free mode; Fixed mode stays firmly anchored!
+    if (this.joystick.mode === 'free' && distance > maxR * 1.18) {
       const pull = distance - maxR * 1.18;
       const nx = dx / distance;
       const ny = dy / distance;
@@ -267,7 +324,7 @@ export class InputManager {
       this.joystick.vectorX = Math.cos(angle) * normalizedMag;
       this.joystick.vectorY = Math.sin(angle) * normalizedMag;
     }
-  };
+  }
 
   private readonly handlePointerUp = (e: PointerEvent): void => {
     if (this.pendingMouseOrigin && this.pendingMouseOrigin.pointerId === e.pointerId) {

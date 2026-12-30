@@ -52,7 +52,15 @@ export function drawGrumpyShroomLocal(
 
   // Palette selection (P1 LOCKED original, P2 Turquoise + Gold + Bandana, Clone spectral cyan)
   const strokeCol = isFlash ? '#ffffff' : isClone ? '#0b3838' : OUTLINE;
-  const footCol = isFlash ? '#ffffff' : isClone ? '#7aece0' : PALETTE.shroomFoot;
+  const footCol = isFlash
+    ? '#ffffff'
+    : isClone
+      ? '#7aece0'
+      : player.heroId === 'armored'
+        ? '#685f66'
+        : player.heroId === 'swift'
+          ? '#4e3f6e'
+          : PALETTE.shroomFoot;
   const stalkCol = isFlash
     ? '#ffffff'
     : isClone
@@ -94,7 +102,7 @@ export function drawGrumpyShroomLocal(
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // 1. Two stubby cute cartoon feet alternating under the stalk
+  // 1. Two stubby cute cartoon feet alternating under the stalk (ALL 3 heroes share this lively stride!)
   const leftFootX = -8.5 + (player.isMoving ? walkSin * 4.5 * stride : 0);
   const leftFootY = 17 - (player.isMoving ? Math.max(0, walkCos) * 3.8 * stride : 0);
   const rightFootX = 8.5 - (player.isMoving ? walkSin * 4.5 * stride : 0);
@@ -116,6 +124,25 @@ export function drawGrumpyShroomLocal(
   ctx.translate(0, hopY);
   ctx.rotate(wobbleTilt);
   ctx.scale(sx * player.facingSign, sy);
+
+  // New v0.9 Sprite Heroes (Armored Shroom & Swift Spore) rendered cleanly atop the animated feet!
+  // Classic Grumpy Shroom ('classic') falls through completely untouched below.
+  if (player.heroId === 'armored' || player.heroId === 'swift') {
+    const heroSprite = isFlash
+      ? spriteAtlas.getHeroFlash(player.heroId) ?? spriteAtlas.getHero(player.heroId)
+      : isClone
+        ? spriteAtlas.getHeroClone(player.heroId) ?? spriteAtlas.getHero(player.heroId)
+        : spriteAtlas.getHero(player.heroId);
+
+    if (heroSprite) {
+      // Both 256x256 sprites have stalk bottom at y=226 (88.28%).
+      // At drawSize=68 placed at (-34, -44), bottom lands cleanly at y=+16.0 atop the animated feet!
+      const drawSize = 68;
+      ctx.drawImage(heroSprite, -drawSize * 0.5, -44, drawSize, drawSize);
+      ctx.restore();
+      return;
+    }
+  }
 
   // Player 2 fluttering bandana tails behind the stalk!
   if (isGuest && !isFlash) {
@@ -397,9 +424,19 @@ const BURROWER_LEGS: readonly BugLegSpec[] = [
   { hipX: 12, hipY: 9.0, footX: 18.0, footY: 20.0, kneeBiasX: 3.4, kneeLift: 2.8, phaseOffset: Math.PI, strideX: 7.6, liftY: 5.6, far: false },
 ];
 
+// Brood Queen Boss (Wave 5+): 6 massive articulated cartoon insect legs rendered underneath her legless carapace!
+const BOSS_QUEEN_LEGS: readonly BugLegSpec[] = [
+  { hipX: -36, hipY: 16, footX: -48.0, footY: 42.0, kneeBiasX: -6.5, kneeLift: 5.0, phaseOffset: Math.PI, strideX: 13.0, liftY: 9.0, far: true },
+  { hipX: -4, hipY: 18, footX: -6.0, footY: 43.0, kneeBiasX: -2.0, kneeLift: 5.2, phaseOffset: 0, strideX: 12.5, liftY: 9.0, far: true },
+  { hipX: 24, hipY: 16, footX: 36.0, footY: 42.0, kneeBiasX: 6.0, kneeLift: 5.0, phaseOffset: Math.PI, strideX: 13.0, liftY: 9.0, far: true },
+  { hipX: -26, hipY: 20, footX: -36.0, footY: 46.5, kneeBiasX: -5.5, kneeLift: 5.5, phaseOffset: 0, strideX: 14.5, liftY: 10.5, far: false },
+  { hipX: 6, hipY: 21, footX: 10.0, footY: 47.0, kneeBiasX: 2.5, kneeLift: 5.8, phaseOffset: Math.PI, strideX: 14.0, liftY: 10.5, far: false },
+  { hipX: 32, hipY: 19, footX: 46.0, footY: 46.0, kneeBiasX: 7.0, kneeLift: 5.5, phaseOffset: 0, strideX: 14.5, liftY: 10.5, far: false },
+];
+
 /**
  * Draws articulated cartoon insect legs with crisp solid black ink outline (#0b0a0c)
- * synced smoothly at 60 FPS to ground enemy locomotion speed.
+ * synced smoothly at 60 FPS to ground enemy & Brood Queen Boss locomotion speed.
  */
 function drawAnimatedInsectLegs(
   ctx: CanvasRenderingContext2D,
@@ -409,8 +446,10 @@ function drawAnimatedInsectLegs(
   shiftX: number,
   isFlash: boolean
 ): void {
-  const legs =
-    e.archetype === 'charger'
+  const isBoss = e.archetype === 'boss_brood_queen';
+  const legs = isBoss
+    ? BOSS_QUEEN_LEGS
+    : e.archetype === 'charger'
       ? CHARGER_LEGS
       : e.archetype === 'spitter'
         ? SPITTER_LEGS
@@ -418,16 +457,18 @@ function drawAnimatedInsectLegs(
           ? BURROWER_LEGS
           : SWARMER_LEGS;
 
-  const farColor =
-    e.archetype === 'charger'
+  const farColor = isBoss
+    ? '#3b0b22'
+    : e.archetype === 'charger'
       ? '#5c1120'
       : e.archetype === 'spitter'
         ? '#26343e'
         : e.archetype === 'burrower'
           ? '#4a3015'
           : '#59230b';
-  const nearColor =
-    e.archetype === 'charger'
+  const nearColor = isBoss
+    ? '#7a1e47'
+    : e.archetype === 'charger'
       ? '#a8223a'
       : e.archetype === 'spitter'
         ? '#4a6273'
@@ -435,23 +476,34 @@ function drawAnimatedInsectLegs(
           ? '#96652f'
           : '#bf4d19';
 
-  const innerWidth =
-    e.archetype === 'charger'
+  const innerWidth = isBoss
+    ? 6.4
+    : e.archetype === 'charger'
       ? 4.6
       : e.archetype === 'spitter' || e.archetype === 'burrower'
         ? 3.4
         : 3.0;
-  const outlineWidth = innerWidth + 5.6;
-  const strideAmp = clamp(e.moveSpeedRatio, 0, e.state === 'charge' ? 1.45 : 1.25);
-  const phaseRate =
-    e.archetype === 'charger'
+  const outlineWidth = innerWidth + (isBoss ? 6.4 : 5.6);
+  const isCharging = e.state === 'charge' || e.state === 'boss_charge';
+  const strideAmp = clamp(e.moveSpeedRatio, 0, isCharging ? 1.55 : 1.25);
+  const phaseRate = isBoss
+    ? 1.15
+    : e.archetype === 'charger'
       ? 1.25
       : e.archetype === 'spitter'
         ? 1.35
         : e.archetype === 'burrower'
           ? 1.42
           : 1.45;
-  const braceSpread = e.archetype === 'spitter' ? e.spitChargeRatio * 3.2 : 0;
+  const braceSpread = isBoss
+    ? e.state === 'boss_slam_windup'
+      ? e.bossSlamProgress * 12.0
+      : e.state === 'boss_volley_windup'
+        ? e.bossVolleyProgress * 6.5
+        : 0
+    : e.archetype === 'spitter'
+      ? e.spitChargeRatio * 3.2
+      : 0;
 
   ctx.save();
   ctx.scale(e.facingSign, 1);
@@ -463,10 +515,13 @@ function drawAnimatedInsectLegs(
     let swingX = 0;
     let liftY = 0;
 
-    if (e.archetype === 'charger' && e.state === 'windup' && i === legs.length - 1) {
-      const paw = Math.sin(time * 22);
-      swingX = paw * 6.5;
-      liftY = Math.max(0, -Math.cos(time * 22)) * 4.5;
+    if (
+      (e.archetype === 'charger' && e.state === 'windup' && i === legs.length - 1) ||
+      (isBoss && e.state === 'boss_charge_windup' && i >= legs.length - 2)
+    ) {
+      const paw = Math.sin(time * 24 + i * 1.4);
+      swingX = paw * (isBoss ? 9.5 : 6.5);
+      liftY = Math.max(0, -Math.cos(time * 24 + i * 1.4)) * (isBoss ? 7.5 : 4.5);
     } else if (e.archetype === 'burrower' && e.state === 'burrow_dive') {
       const dig = Math.sin(time * 34 + i * 1.6);
       swingX = dig * 6.0;
@@ -574,7 +629,7 @@ function drawFlappingInsectWing(
 }
 
 /**
- * Draws all 6 cartoon insect enemies with ZERO runtime offscreen allocation:
+ * Draws all cartoon insect enemies + Wave 5+ Brood Queen Boss with ZERO runtime offscreen allocation:
  * - Uses load-time pre-baked solid #FFFFFF silhouettes for instant Hit-Flash.
  * - Uses load-time pre-baked deep crimson Kamikaze Drone + pulsing glowing volatile back core.
  */
@@ -588,18 +643,28 @@ export function drawCartoonEnemyLocal(
     return;
   }
 
-  const hitSquash = e.squashTimer > 0 ? (e.squashTimer / 0.11) * 0.18 : 0;
-  const popScale = e.spawnPopTimer > 0 ? 1 - (e.spawnPopTimer / 0.16) * 0.45 : 1;
-  const strideAmp = clamp(e.moveSpeedRatio, 0, e.state === 'charge' ? 1.4 : 1.2);
-  const phaseRate =
-    e.archetype === 'charger' ? 1.25 : e.archetype === 'spitter' ? 1.35 : 1.45;
+  const isBoss = e.archetype === 'boss_brood_queen';
+  const hitSquash = e.squashTimer > 0 ? (e.squashTimer / 0.11) * (isBoss ? 0.1 : 0.18) : 0;
+  const popScale = e.spawnPopTimer > 0 ? 1 - (e.spawnPopTimer / (isBoss ? 0.28 : 0.16)) * 0.45 : 1;
+  const strideAmp = clamp(
+    e.moveSpeedRatio,
+    0,
+    e.state === 'charge' || e.state === 'boss_charge' ? 1.45 : 1.2
+  );
+  const phaseRate = isBoss
+    ? 1.15
+    : e.archetype === 'charger'
+      ? 1.25
+      : e.archetype === 'spitter'
+        ? 1.35
+        : 1.45;
   const wobble = e.isFlying
     ? Math.sin(time * 8 + e.weaveSeed) * 0.08
-    : Math.sin(e.animPhase * phaseRate) * 0.065 * strideAmp;
-  const hopAmp = e.archetype === 'charger' ? 2.4 : 2.9;
+    : Math.sin(e.animPhase * phaseRate) * (isBoss ? 0.045 : 0.065) * strideAmp;
+  const hopAmp = isBoss ? 3.8 : e.archetype === 'charger' ? 2.4 : 2.9;
 
   const hoverLift = e.isFlying ? -21 - Math.sin(time * 9.5 + e.weaveSeed) * 4.2 : 0;
-  const bobY = e.isFlying
+  let bobY = e.isFlying
     ? hoverLift
     : -Math.abs(Math.sin(e.animPhase * phaseRate)) * hopAmp * strideAmp;
 
@@ -608,7 +673,27 @@ export function drawCartoonEnemyLocal(
   let shiftX = 0;
   let diveSinkY = 0;
 
-  if (e.archetype === 'charger') {
+  if (isBoss) {
+    if (e.state === 'boss_charge_windup') {
+      const p = e.telegraphProgress;
+      sx *= 1 - 0.14 * p;
+      sy *= 1 + 0.16 * p;
+      shiftX = -e.chargeBackstep * 10;
+    } else if (e.state === 'boss_charge') {
+      sx *= 1.14;
+      sy *= 0.88;
+    } else if (e.state === 'boss_volley_windup') {
+      const swell = 1 + e.bossVolleyProgress * 0.12;
+      sx *= swell;
+      sy *= swell;
+    } else if (e.state === 'boss_slam_windup') {
+      const p = e.bossSlamProgress;
+      // Rear up cleanly then coil down right before seismic slam impact!
+      bobY -= Math.sin(p * Math.PI) * 16;
+      sx *= 1 + (p > 0.72 ? (p - 0.72) * 0.45 : -p * 0.08);
+      sy *= 1 + (p > 0.72 ? -(p - 0.72) * 0.35 : p * 0.14);
+    }
+  } else if (e.archetype === 'charger') {
     if (e.state === 'windup') {
       const p = e.telegraphProgress;
       sx *= 1 - 0.16 * p;
@@ -651,7 +736,7 @@ export function drawCartoonEnemyLocal(
     }
   }
 
-  // 1. Ground bugs: articulated cartoon legs rendered cleanly underneath the legless PNG body
+  // 1. Ground bugs & Brood Queen: articulated cartoon legs rendered cleanly underneath the legless PNG body
   if (!e.isFlying) {
     ctx.save();
     ctx.translate(0, diveSinkY * 0.55);
@@ -678,7 +763,11 @@ export function drawCartoonEnemyLocal(
     let drawSize = 52;
     let ox = 0;
     let oy = -2;
-    if (e.archetype === 'charger') {
+    if (isBoss) {
+      drawSize = 148;
+      ox = 4;
+      oy = -8;
+    } else if (e.archetype === 'charger') {
       drawSize = 84;
       ox = 3;
       oy = -4;
@@ -703,7 +792,22 @@ export function drawCartoonEnemyLocal(
     ctx.drawImage(sprite, -drawSize * 0.5 + ox, -drawSize * 0.5 + oy, drawSize, drawSize);
 
     if (!isFlash) {
-      if (e.archetype === 'charger' && e.state === 'windup') {
+      if (isBoss && e.state === 'boss_volley_windup') {
+        // Matte charging venom-ember orb in front of Brood Queen's mandibles (zero shadowBlur!)
+        const orbR = 6 + e.bossVolleyProgress * 10;
+        ctx.fillStyle = PALETTE.ember;
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(46, 6, orbR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = PALETTE.amberBright;
+        ctx.beginPath();
+        ctx.arc(46, 6, orbR * 0.52, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (e.archetype === 'charger' && e.state === 'windup') {
         const ragePulse = 0.5 + 0.5 * Math.sin(time * 36);
         ctx.fillStyle = ragePulse > 0.5 ? '#fff2a6' : '#e84338';
         ctx.globalAlpha = 0.6 + e.telegraphProgress * 0.35;

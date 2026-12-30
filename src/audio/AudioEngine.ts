@@ -19,6 +19,7 @@ type SoundCategory =
   | 'powerup'
   | 'shield'
   | 'revive'
+  | 'boss'
   | 'ui';
 
 const THROTTLE_SECONDS: Record<SoundCategory, number> = {
@@ -40,14 +41,16 @@ const THROTTLE_SECONDS: Record<SoundCategory, number> = {
   powerup: 0.12,
   shield: 0.12,
   revive: 0.2,
+  boss: 0.18,
   ui: 0.06,
 };
 
 const MAX_CONCURRENT_SFX = 5;
-const MASTER_VOLUME = 0.74;
-const BGM_COMBAT_GAIN = 0.22;
-const BGM_SHOP_GAIN = 0.115;
-const BGM_MENU_GAIN = 0.095;
+const MASTER_VOLUME = 0.78;
+const BGM_COMBAT_GAIN = 0.26;
+const BGM_BOSS_GAIN = 0.30;
+const BGM_SHOP_GAIN = 0.14;
+const BGM_MENU_GAIN = 0.125;
 const BPM = 114;
 const STEP_SECONDS = 60 / BPM / 4; // 0.1315789s per 16th-note step
 const TOTAL_STEPS = 768; // 48 full bars = ~101-second deep evolving cavern score!
@@ -231,7 +234,9 @@ export class AudioEngine {
 
   private muted = false;
   private sfxSilenced = false;
-  private bgmMode: 'combat' | 'shop' | 'menu' = 'menu';
+  private musicVolume = 0.75;
+  private sfxVolume = 0.85;
+  private bgmMode: 'combat' | 'boss' | 'shop' | 'menu' = 'menu';
   private bgmTimerId: number | null = null;
   private nextStepTime = 0;
   private currentStep = 0;
@@ -247,6 +252,47 @@ export class AudioEngine {
 
   public setSfxSilenced(silenced: boolean): void {
     this.sfxSilenced = silenced;
+  }
+
+  public setMusicVolume(vol: number): void {
+    this.musicVolume = Math.max(0, Math.min(1, vol));
+    this.applyBgmTargetGain(0.08);
+  }
+
+  public setSfxVolume(vol: number): void {
+    this.sfxVolume = Math.max(0, Math.min(1, vol));
+    if (this.sfxBus && this.ctx) {
+      this.sfxBus.gain.setTargetAtTime(this.sfxVolume, this.ctx.currentTime, 0.04);
+    }
+  }
+
+  private getEffectiveBgmGain(): number {
+    const base =
+      this.bgmMode === 'boss'
+        ? BGM_BOSS_GAIN
+        : this.bgmMode === 'combat'
+          ? BGM_COMBAT_GAIN
+          : this.bgmMode === 'shop'
+            ? BGM_SHOP_GAIN
+            : BGM_MENU_GAIN;
+    return base * this.musicVolume;
+  }
+
+  private getEffectiveBgmFilterFreq(): number {
+    return this.bgmMode === 'boss'
+      ? 1950
+      : this.bgmMode === 'combat'
+        ? 1650
+        : this.bgmMode === 'shop'
+          ? 940
+          : 720;
+  }
+
+  private applyBgmTargetGain(timeConstant = 0.22): void {
+    if (!this.ctx || !this.bgmBus || !this.bgmFilter) return;
+    const now = this.ctx.currentTime;
+    this.bgmBus.gain.setTargetAtTime(this.getEffectiveBgmGain(), now, timeConstant);
+    this.bgmFilter.frequency.setTargetAtTime(this.getEffectiveBgmFilterFreq(), now, timeConstant + 0.04);
   }
 
   public unlock(): void {
@@ -269,24 +315,15 @@ export class AudioEngine {
       this.masterGain.gain.value = this.muted ? 0 : MASTER_VOLUME;
 
       this.sfxBus = this.ctx.createGain();
-      this.sfxBus.gain.value = 1.0;
-
-      const initGain =
-        this.bgmMode === 'combat'
-          ? BGM_COMBAT_GAIN
-          : this.bgmMode === 'shop'
-            ? BGM_SHOP_GAIN
-            : BGM_MENU_GAIN;
-      const initFreq =
-        this.bgmMode === 'combat' ? 1650 : this.bgmMode === 'shop' ? 920 : 680;
+      this.sfxBus.gain.value = this.sfxVolume;
 
       this.bgmFilter = this.ctx.createBiquadFilter();
       this.bgmFilter.type = 'lowpass';
-      this.bgmFilter.frequency.value = initFreq;
+      this.bgmFilter.frequency.value = this.getEffectiveBgmFilterFreq();
       this.bgmFilter.Q.value = 0.55;
 
       this.bgmBus = this.ctx.createGain();
-      this.bgmBus.gain.value = initGain;
+      this.bgmBus.gain.value = this.getEffectiveBgmGain();
 
       this.sfxBus.connect(compressor);
       this.bgmBus.connect(this.bgmFilter);
@@ -320,18 +357,12 @@ export class AudioEngine {
   }
 
   /**
-   * Smoothly transitions BGM intensity between combat, shop, and menu without ever
-   * cutting or restarting the 60-second cavern track!
+   * Smoothly transitions BGM intensity between menu, shop, combat, and boss without ever
+   * cutting or restarting the evolving cavern track!
    */
-  public setBgmMode(mode: 'combat' | 'shop' | 'menu'): void {
+  public setBgmMode(mode: 'combat' | 'boss' | 'shop' | 'menu'): void {
     this.bgmMode = mode;
-    if (!this.ctx || !this.bgmBus || !this.bgmFilter) return;
-    const now = this.ctx.currentTime;
-    const targetGain =
-      mode === 'combat' ? BGM_COMBAT_GAIN : mode === 'shop' ? BGM_SHOP_GAIN : BGM_MENU_GAIN;
-    const targetFreq = mode === 'combat' ? 1650 : mode === 'shop' ? 920 : 680;
-    this.bgmBus.gain.setTargetAtTime(targetGain, now, 0.22);
-    this.bgmFilter.frequency.setTargetAtTime(targetFreq, now, 0.26);
+    this.applyBgmTargetGain(0.22);
   }
 
   public setBgmDucked(ducked: boolean): void {
@@ -360,7 +391,7 @@ export class AudioEngine {
   }
 
   private canPlay(category: SoundCategory, estDuration = 0.09): boolean {
-    if (this.muted || !this.ctx || !this.sfxBus || this.ctx.state !== 'running') {
+    if (this.muted || this.sfxVolume <= 0.005 || !this.ctx || !this.sfxBus || this.ctx.state !== 'running') {
       return false;
     }
     if (this.sfxSilenced && category !== 'ui') {
@@ -383,7 +414,8 @@ export class AudioEngine {
       category === 'hurt' ||
       category === 'powerup' ||
       category === 'shield' ||
-      category === 'revive';
+      category === 'revive' ||
+      category === 'boss';
     if (!isPriority && this.activeSfxEndTimes.length >= MAX_CONCURRENT_SFX) {
       return false;
     }
@@ -396,7 +428,7 @@ export class AudioEngine {
     return true;
   }
 
-  // ==================== CRISP DRY COMBAT SFX ====================
+  // ==================== CRISP VELVET COMBAT SFX ====================
 
   public playMeleeSwing(style: MeleeStyle): void {
     if (!this.canPlay('melee') || !this.ctx || !this.sfxBus || !this.noiseBuffer) return;
@@ -444,40 +476,46 @@ export class AudioEngine {
     const now = this.ctx.currentTime;
     const jitter = 0.94 + Math.random() * 0.12;
 
-    // Clean, round soft-pop impact (replaces harsh dry woody knock!)
+    // Velvet-smooth cushioned impact (zero dry wooden click!)
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = heavy ? 520 : 680;
+    lp.Q.value = 0.6;
+    lp.connect(this.sfxBus);
+
     const osc = this.ctx.createOscillator();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime((heavy ? 122 : 156) * jitter, now);
-    osc.frequency.exponentialRampToValueAtTime((heavy ? 52 : 72) * jitter, now + 0.044);
+    osc.frequency.setValueAtTime((heavy ? 114 : 148) * jitter, now);
+    osc.frequency.exponentialRampToValueAtTime((heavy ? 48 : 68) * jitter, now + 0.05);
 
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(heavy ? 0.19 : 0.135, now + 0.005);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.052);
+    g.gain.linearRampToValueAtTime(heavy ? 0.19 : 0.13, now + 0.007);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
 
     osc.connect(g);
-    g.connect(this.sfxBus);
+    g.connect(lp);
     osc.start(now);
-    osc.stop(now + 0.058);
+    osc.stop(now + 0.066);
 
-    // Subtle soft airy brush transient (gentle on ears even during rapid hits)
+    // Subtle cushioned air-brush transient
     if (this.noiseBuffer) {
       const n = this.ctx.createBufferSource();
       n.buffer = this.noiseBuffer;
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.value = (heavy ? 1050 : 1320) * jitter;
-      bp.Q.value = 0.6;
+      bp.frequency.value = (heavy ? 880 : 1120) * jitter;
+      bp.Q.value = 0.55;
 
       const ng = this.ctx.createGain();
       ng.gain.setValueAtTime(0.0001, now);
-      ng.gain.linearRampToValueAtTime(heavy ? 0.085 : 0.055, now + 0.003);
-      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.024);
+      ng.gain.linearRampToValueAtTime(heavy ? 0.07 : 0.045, now + 0.004);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.026);
 
       n.connect(bp);
       bp.connect(ng);
       ng.connect(this.sfxBus);
-      n.start(now, Math.random() * 0.25, 0.03);
+      n.start(now, Math.random() * 0.25, 0.032);
     }
   }
 
@@ -1212,6 +1250,146 @@ export class AudioEngine {
     this.playTone(880.0, 0.16, 0.19, 'triangle', now + 0.13);
   }
 
+  // ==================== v0.9 MENU, SETTINGS, META & BOSS SFX ====================
+
+  public playUiClick(): void {
+    if (!this.canPlay('ui', 0.05) || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.playTone(420, 0.036, 0.095, 'sine', now);
+    this.playTone(620, 0.03, 0.055, 'triangle', now + 0.012);
+  }
+
+  public playLangSwitch(): void {
+    if (!this.canPlay('ui', 0.12) || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.playTone(523.25, 0.055, 0.1, 'sine', now);
+    this.playTone(659.25, 0.075, 0.11, 'triangle', now + 0.045);
+  }
+
+  public playMetaUpgrade(): void {
+    if (!this.canPlay('ui', 0.24) || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.playTone(440.0, 0.08, 0.14, 'triangle', now);
+    this.playTone(554.37, 0.08, 0.15, 'triangle', now + 0.055);
+    this.playTone(659.25, 0.1, 0.16, 'triangle', now + 0.11);
+    this.playTone(880.0, 0.17, 0.15, 'sine', now + 0.165);
+  }
+
+  /** Deep subterranean stomp + regal resonant beetle roar for Brood Queen entrance! */
+  public playBossIntro(): void {
+    if (!this.canPlay('boss', 0.72) || !this.ctx || !this.sfxBus) return;
+    const now = this.ctx.currentTime;
+
+    // Two heavy approaching foot-stomps
+    for (let s = 0; s < 2; s++) {
+      const t = now + s * 0.22;
+      const stomp = this.ctx.createOscillator();
+      stomp.type = 'sine';
+      stomp.frequency.setValueAtTime(92, t);
+      stomp.frequency.exponentialRampToValueAtTime(32, t + 0.17);
+      const sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(0.0001, t);
+      sg.gain.linearRampToValueAtTime(0.32, t + 0.01);
+      sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
+      stomp.connect(sg);
+      sg.connect(this.sfxBus);
+      stomp.start(t);
+      stomp.stop(t + 0.2);
+    }
+
+    // Deep resonant low roar chord (warm filtered sawtooth — bold & regal, never piercing!)
+    const roarT = now + 0.16;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(640, roarT);
+    lp.frequency.exponentialRampToValueAtTime(220, roarT + 0.52);
+    lp.Q.value = 1.6;
+    lp.connect(this.sfxBus);
+
+    for (const f of [110, 146.83]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, roarT);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.76, roarT + 0.52);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, roarT);
+      g.gain.linearRampToValueAtTime(0.14, roarT + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, roarT + 0.55);
+      osc.connect(g);
+      g.connect(lp);
+      osc.start(roarT);
+      osc.stop(roarT + 0.58);
+    }
+  }
+
+  public playBossCharge(): void {
+    if (!this.canPlay('boss', 0.26) || !this.ctx || !this.sfxBus) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.22);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.28, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    osc.connect(g);
+    g.connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  public playBossVolley(): void {
+    if (!this.canPlay('boss', 0.2) || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.playTone(260, 0.075, 0.14, 'triangle', now);
+    this.playTone(340, 0.085, 0.15, 'triangle', now + 0.045);
+    this.playTone(420, 0.09, 0.14, 'sine', now + 0.09);
+  }
+
+  public playBossSlam(): void {
+    if (!this.canPlay('boss', 0.36) || !this.ctx || !this.sfxBus) return;
+    const now = this.ctx.currentTime;
+    const sub = this.ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(118, now);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.3);
+    const sg = this.ctx.createGain();
+    sg.gain.setValueAtTime(0.0001, now);
+    sg.gain.linearRampToValueAtTime(0.4, now + 0.008);
+    sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.33);
+    sub.connect(sg);
+    sg.connect(this.sfxBus);
+    sub.start(now);
+    sub.stop(now + 0.35);
+
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(920, now);
+      lp.frequency.exponentialRampToValueAtTime(220, now + 0.24);
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, now);
+      ng.gain.linearRampToValueAtTime(0.28, now + 0.008);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+      n.connect(lp);
+      lp.connect(ng);
+      ng.connect(this.sfxBus);
+      n.start(now, 0, 0.28);
+    }
+  }
+
+  public playBossChest(): void {
+    if (!this.canPlay('ui', 0.36) || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.playTone(587.33, 0.09, 0.16, 'triangle', now);
+    this.playTone(739.99, 0.09, 0.17, 'triangle', now + 0.07);
+    this.playTone(880.0, 0.11, 0.18, 'triangle', now + 0.14);
+    this.playTone(1174.66, 0.22, 0.18, 'sine', now + 0.21);
+  }
+
   private playTone(
     freq: number,
     duration: number,
@@ -1235,7 +1413,7 @@ export class AudioEngine {
     osc.stop(startTime + duration + 0.01);
   }
 
-  // ==================== 60-SECOND (32-BAR) DEEP CAVERN-ACTION BGM SEQUENCER ====================
+  // ==================== 48-BAR (~101s) DEEP CAVERN-ACTION BGM SEQUENCER ====================
 
   private startBgmLoop(): void {
     if (this.bgmTimerId !== null || !this.ctx) return;
@@ -1267,9 +1445,9 @@ export class AudioEngine {
     const mvt = Math.floor(bar / 8); // 0=Descent, 1=Stride, 2=Amber(F Maj), 3=Abyss(Breather), 4=Rising, 5=Climax
     const isCalmMvt = mvt === 0 || mvt === 3;
     const isLiftMvt = mvt === 2;
-    const isClimax = mvt === 5;
-    const isDriving = mvt === 1 || mvt === 4 || mvt === 5;
-    const isCalmMode = this.bgmMode !== 'combat'; // Soften percussion seamlessly in Shop & Menu!
+    const isClimax = mvt === 5 || this.bgmMode === 'boss';
+    const isDriving = mvt === 1 || mvt === 4 || mvt === 5 || this.bgmMode === 'boss';
+    const isCalmMode = this.bgmMode === 'shop' || this.bgmMode === 'menu'; // Soften percussion seamlessly in Shop & Menu!
 
     // 1. Deep Warm Cavern Heartbeat Kick
     const kickHit = isCalmMvt

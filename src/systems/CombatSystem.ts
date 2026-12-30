@@ -34,6 +34,7 @@ export interface CombatContext {
   loop: GameLoop;
   audio: AudioEngine;
   onKill: () => void;
+  onBossKilled?: (boss: Enemy) => void;
   onDamageDealt: (amount: number) => void;
   onNetVfx?: (
     kind: string,
@@ -161,7 +162,11 @@ export class CombatSystem {
     } else if (!wasPrimedBefore && enemy.state === 'prime') {
       ctx.audio.playDroneBeep(0);
     } else {
-      ctx.audio.playHit(enemy.archetype === 'charger');
+      if (enemy.archetype === 'boss_brood_queen') {
+        ctx.audio.playHit(true);
+      } else {
+        ctx.audio.playHit(enemy.archetype === 'charger');
+      }
     }
   }
 
@@ -288,8 +293,18 @@ export class CombatSystem {
               ? 3
               : enemy.archetype === 'flyer'
                 ? 4
-                : 5;
+                : enemy.archetype === 'drone'
+                  ? 5
+                  : 6;
     ctx.onNetVfx?.('die', enemy.x, enemy.y, archIdx);
+
+    if (enemy.archetype === 'boss_brood_queen') {
+      ctx.particles.spawnExplosion(enemy.x, enemy.y, 125, '#8f2956', PALETTE.amberBright);
+      ctx.camera.addTrauma(0.55);
+      ctx.loop.triggerHitStop(0.06);
+      ctx.onBossKilled?.(enemy);
+      return;
+    }
 
     ctx.xpGems.push(
       new XpGem(
@@ -387,14 +402,14 @@ export class CombatSystem {
         } else {
           const isClaw = def.meleeStyle === 'slash';
           const span = def.meleeArcSpan ?? Math.PI * 0.85;
-          // Match Bone Scythe cutting crescent tightly to physical blade sweep radius
-          const visualRadius = isClaw ? w.attackReach : Math.round(w.attackReach * 0.82);
+          // Match Bone Scythe cutting crescent tightly to physical blade edge (zero overhanging outer line)
+          const visualRadius = isClaw ? w.attackReach : Math.round(w.attackReach * 0.76);
           ctx.particles.spawnSlashArc(
             actor.x,
             actor.y,
             w.attackAngle,
             visualRadius,
-            isClaw ? span : span * 0.88,
+            isClaw ? span : span * 0.86,
             isClaw ? '#ffdbe3' : '#ffffff',
             w.sweepDir,
             isClaw ? 'slash' : 'sweep'

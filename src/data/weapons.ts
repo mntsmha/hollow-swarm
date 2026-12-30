@@ -1,6 +1,6 @@
 import { StatLine, WeaponDefinition, WeaponId } from '../core/types';
 import { PALETTE } from './config';
-import { STRINGS } from './strings';
+import { t } from './i18n';
 
 export const TIER_DAMAGE_MULT = [1, 1.45, 2.0, 2.7] as const;
 export const TIER_COOLDOWN_MULT = [1, 0.92, 0.84, 0.76] as const;
@@ -14,11 +14,12 @@ export function getWaveShopPriceScale(waveCleared: number): number {
  * 6 distinct weapons with strict physical separation between Melee and Ranged:
  * - Melee (mushroom_spear, bone_scythe, fast_claw): NEVER fire projectiles! Only strike physically in close range.
  * - Ranged (ember_launcher, spine_shooter, venom_wand): Aim, recoil, and launch distinct projectiles.
+ * v0.9: Buffed spine_shooter fire cadence (0.43s) so Wave 1 feels snappy and never sluggish!
  */
 export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
   mushroom_spear: {
     id: 'mushroom_spear',
-    name: STRINGS.weapons.mushroom_spear,
+    name: 'mushroom_spear',
     kind: 'melee',
     meleeStyle: 'thrust',
     baseDamage: 13,
@@ -31,11 +32,11 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
   },
   bone_scythe: {
     id: 'bone_scythe',
-    name: STRINGS.weapons.bone_scythe,
+    name: 'bone_scythe',
     kind: 'melee',
     meleeStyle: 'sweep',
     baseDamage: 15,
-    baseCooldown: 0.96,
+    baseCooldown: 0.94,
     range: 124,
     knockback: 265,
     baseCost: 34,
@@ -45,7 +46,7 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
   },
   fast_claw: {
     id: 'fast_claw',
-    name: STRINGS.weapons.fast_claw,
+    name: 'fast_claw',
     kind: 'melee',
     meleeStyle: 'slash',
     baseDamage: 9,
@@ -59,11 +60,11 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
   },
   ember_launcher: {
     id: 'ember_launcher',
-    name: STRINGS.weapons.ember_launcher,
+    name: 'ember_launcher',
     kind: 'ranged',
     projectileStyle: 'ember',
     baseDamage: 16,
-    baseCooldown: 1.08,
+    baseCooldown: 1.05,
     range: 340,
     knockback: 215,
     baseCost: 38,
@@ -77,16 +78,16 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
   },
   spine_shooter: {
     id: 'spine_shooter',
-    name: STRINGS.weapons.spine_shooter,
+    name: 'spine_shooter',
     kind: 'ranged',
     projectileStyle: 'spine',
     baseDamage: 11,
-    baseCooldown: 0.51,
+    baseCooldown: 0.43,
     range: 365,
     knockback: 175,
     baseCost: 26,
     accentColor: '#e6d8b5',
-    projectileSpeed: 775,
+    projectileSpeed: 790,
     projectileRadius: 6,
     projectileLifetime: 0.56,
     colorCore: PALETTE.white,
@@ -94,7 +95,7 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
   },
   venom_wand: {
     id: 'venom_wand',
-    name: STRINGS.weapons.venom_wand,
+    name: 'venom_wand',
     kind: 'ranged',
     projectileStyle: 'venom',
     baseDamage: 11,
@@ -121,6 +122,10 @@ export const WEAPON_IDS: readonly WeaponId[] = [
   'venom_wand',
 ];
 
+export function getWeaponDisplayName(weaponId: WeaponId): string {
+  return t().weapons[weaponId];
+}
+
 export function getWeaponTierDamage(def: WeaponDefinition, tier: number): number {
   const idx = Math.max(0, Math.min(3, tier - 1));
   return Math.round(def.baseDamage * TIER_DAMAGE_MULT[idx]);
@@ -140,27 +145,28 @@ export function getWeaponStatLines(weaponId: WeaponId, tier: number): StatLine[]
   const def = WEAPONS[weaponId];
   const dmg = getWeaponTierDamage(def, tier);
   const cd = getWeaponTierCooldown(def, tier);
+  const ws = t().weaponStats;
   const lines: StatLine[] = [
-    { text: `الضرر: ${dmg}`, kind: 'pos' },
-    { text: `التهدئة: ${cd} ث`, kind: 'neutral' },
-    { text: `المدى: ${def.range}`, kind: 'neutral' },
+    { text: ws.damage(dmg), kind: 'pos' },
+    { text: ws.cooldown(cd), kind: 'neutral' },
+    { text: ws.range(def.range), kind: 'neutral' },
   ];
 
   if (def.kind === 'melee') {
     if (def.meleeStyle === 'thrust') {
-      lines.push({ text: 'طعنة مستقيمة', kind: 'pos' });
+      lines.push({ text: ws.thrust, kind: 'pos' });
     } else if (def.meleeStyle === 'sweep') {
-      lines.push({ text: 'قوس عريض + دفع قوي', kind: 'pos' });
+      lines.push({ text: ws.sweep, kind: 'pos' });
     } else {
-      lines.push({ text: 'هجوم قريب سريع جداً', kind: 'pos' });
+      lines.push({ text: ws.slash, kind: 'pos' });
     }
   } else {
     if (def.projectileStyle === 'ember') {
-      lines.push({ text: 'كرات جمر متفجرة', kind: 'pos' });
+      lines.push({ text: ws.ember, kind: 'pos' });
     } else if (def.projectileStyle === 'venom') {
-      lines.push({ text: 'انفجار سم مساحي', kind: 'pos' });
+      lines.push({ text: ws.venom, kind: 'pos' });
     } else {
-      lines.push({ text: 'شوكات سريعة ودقيقة', kind: 'pos' });
+      lines.push({ text: ws.spine, kind: 'pos' });
     }
   }
 

@@ -20,6 +20,7 @@ export interface WaveUpdateResult {
   waveCompleted: boolean;
   spawnsMarked: number;
   enemiesEmerged: number;
+  bossSpawnedNow: Enemy | null;
 }
 
 let nextBurrowId = 1;
@@ -27,13 +28,17 @@ let nextBurrowId = 1;
 /**
  * Wave Director with crisp 0.8s pulsing red X spawn telegraphs,
  * strictly clamped inside the shrinking ArenaBounds so NO enemy ever spawns in walls!
- * In 2-Player Co-op mode: scales enemy density +65% and enemy HP +40% for true chaotic fun!
+ * Supports Wave 5, 10, 15... Brood Queen Boss waves + 2-Player Co-op scaling.
  */
 export class WaveSystem {
   public currentWave = 1;
   public definition: WaveDefinition = getWaveDefinition(1);
   public timeRemaining = this.definition.duration;
   public readonly pendingBurrows: PendingBurrow[] = [];
+
+  public bossSpawned = false;
+  public bossDefeatedInWave = false;
+  private bossIntroTimer = 0.75;
 
   private isCoop = false;
   private beatIndex = 0;
@@ -46,7 +51,10 @@ export class WaveSystem {
     this.timeRemaining = this.definition.duration;
     this.pendingBurrows.length = 0;
     this.beatIndex = 0;
-    this.breatherTimer = isCoop ? 0.35 : 0.5;
+    this.bossSpawned = false;
+    this.bossDefeatedInWave = false;
+    this.bossIntroTimer = this.definition.isBossWave ? 0.75 : 0;
+    this.breatherTimer = this.definition.isBossWave ? 2.4 : isCoop ? 0.35 : 0.5;
     return this.definition;
   }
 
@@ -63,6 +71,35 @@ export class WaveSystem {
     }
   }
 
+  /**
+   * Telegraphs 3-4 small Swarmer brood around the Brood Queen's Seismic Slam impact!
+   */
+  public summonSwarmersAround(x: number, y: number, count: number, bounds: ArenaBounds): void {
+    const pad = 34;
+    const minX = bounds.left + pad;
+    const maxX = Math.max(minX, bounds.right - pad);
+    const minY = bounds.top + pad;
+    const maxY = Math.max(minY, bounds.bottom - pad);
+    const hpMult = this.definition.hpMultiplier * 0.85 * (this.isCoop ? COOP_CONFIG.enemyHpMultiplier : 1.0);
+    const baseAngle = Math.random() * Math.PI * 2;
+
+    for (let i = 0; i < count; i++) {
+      const a = baseAngle + (i / Math.max(1, count)) * Math.PI * 2 + randRange(-0.22, 0.22);
+      const d = randRange(82, 128);
+      this.pendingBurrows.push({
+        id: nextBurrowId++,
+        archetype: 'swarmer',
+        x: clamp(x + Math.cos(a) * d, minX, maxX),
+        y: clamp(y + Math.sin(a) * d, minY, maxY),
+        elapsed: 0,
+        duration: 0.58,
+        hpMultiplier: hpMult,
+        speedMultiplier: this.definition.speedMultiplier,
+        seed: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
   public update(
     dt: number,
     playerX: number,
@@ -71,14 +108,56 @@ export class WaveSystem {
     particles: ParticleSystem,
     bounds: ArenaBounds
   ): WaveUpdateResult {
-    this.timeRemaining = Math.max(0, this.timeRemaining - dt);
-
-    if (this.timeRemaining <= 0) {
-      this.pendingBurrows.length = 0;
-      return { waveCompleted: true, spawnsMarked: 0, enemiesEmerged: 0 };
+    const isBossWave = Boolean(this.definition.isBossWave);
+    if (!isBossWave) {
+      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+      if (this.timeRemaining <= 0) {
+        this.pendingBurrows.length = 0;
+        return { waveCompleted: true, spawnsMarked: 0, enemiesEmerged: 0, bossSpawnedNow: null };
+      }
+    } else {
+      // Keep gentle elapsed display without force-ending before Brood Queen falls
+      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
     }
 
     this.clampPendingBurrows(bounds);
+
+    let bossSpawnedNow: Enemy | null = null;
+    if (isBossWave && !this.bossSpawned) {
+      this.bossIntroTimer -= dt;
+      if (this.bossIntroTimer <= 0) {
+        this.bossSpawned = true;
+        const pad = ENEMIES.boss_brood_queen.radius + 36;
+        const cx = (bounds.left + bounds.right) * 0.5;
+        const cy = (bounds.top + bounds.bottom) * 0.5;
+        // Spawn safely away from player near upper/opposite arena interior
+        const awayA = Math.atan2(cy - playerY, cx - playerX);
+        const rawX =
+          Math.hypot(cx - playerX, cy - playerY) > 160
+            ? cx
+            : playerX + Math.cos(awayA) * 260;
+        const rawY =
+          Math.hypot(cx - playerX, cy - playerY) > 160
+            ? Math.max(bounds.top + pad + 20, cy - 110)
+            : playerY + Math.sin(awayA) * 220;
+        const sx = clamp(rawX, bounds.left + pad, bounds.right - pad);
+        const sy = clamp(rawY, bounds.top + pad, bounds.bottom - pad);
+
+        const boss = new Enemy(
+          'boss_brood_queen',
+          sx,
+          sy,
+          1,
+          1,
+          playerX,
+          this.currentWave,
+          this.isCoop
+        );
+        enemies.push(boss);
+        particles.spawnBossSlamBurst(sx, sy, 118);
+        bossSpawnedNow = boss;
+      }
+    }
 
     let enemiesEmerged = 0;
     for (let i = this.pendingBurrows.length - 1; i >= 0; i--) {
@@ -105,11 +184,15 @@ export class WaveSystem {
       }
     }
 
-    if (this.timeRemaining <= 1.4) {
-      return { waveCompleted: false, spawnsMarked: 0, enemiesEmerged };
+    // Stop spawning new escorts once Boss is defeated or non-boss wave is almost over
+    if (isBossWave && this.bossDefeatedInWave) {
+      return { waveCompleted: false, spawnsMarked: 0, enemiesEmerged, bossSpawnedNow };
+    }
+    if (!isBossWave && this.timeRemaining <= 1.4) {
+      return { waveCompleted: false, spawnsMarked: 0, enemiesEmerged, bossSpawnedNow };
     }
 
-    if (enemies.length === 0 && this.pendingBurrows.length === 0 && this.breatherTimer > 0.75) {
+    if (!isBossWave && enemies.length === 0 && this.pendingBurrows.length === 0 && this.breatherTimer > 0.75) {
       this.breatherTimer = 0.75;
     }
 
@@ -121,7 +204,7 @@ export class WaveSystem {
       spawnsMarked = this.dispatchFormationBeat(beat, playerX, playerY, enemies, bounds);
       this.beatIndex += 1;
 
-      const rawBreather = clamp(beat.breatherAfter, 1.7, 3.0);
+      const rawBreather = clamp(beat.breatherAfter, 1.7, 3.8);
       const breather = this.isCoop ? Math.max(1.05, rawBreather / 1.38) : rawBreather;
       this.breatherTimer =
         spawnsMarked > 0
@@ -131,7 +214,7 @@ export class WaveSystem {
             : 1.25;
     }
 
-    return { waveCompleted: false, spawnsMarked, enemiesEmerged };
+    return { waveCompleted: false, spawnsMarked, enemiesEmerged, bossSpawnedNow };
   }
 
   private dispatchFormationBeat(

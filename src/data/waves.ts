@@ -30,30 +30,6 @@ const WAVE_4_LASER: WaveHazardConfig = {
   },
 };
 
-const WAVE_5_COMBO: WaveHazardConfig = {
-  meteors: {
-    intervalMin: 2.6,
-    intervalMax: 3.7,
-    countMin: 2,
-    countMax: 3,
-    fireChance: 0.58,
-    radius: 48,
-    rockDamage: 22,
-    fireDamage: 26,
-    telegraphDuration: 1.4,
-  },
-  trackingBeam: {
-    initialDelay: 5.5,
-    cooldown: 7.2,
-    telegraphDuration: 0.9,
-    activeDuration: 3.5,
-    beamRadius: 25,
-    trackSpeed: 170,
-    tickDamage: 13,
-    tickInterval: 0.33,
-  },
-};
-
 const HANDCRAFTED_WAVES: readonly WaveDefinition[] = [
   {
     // Wave 1 (100% arena): Pure Swarmers — tougher HP & wider separation, genuine warm-up
@@ -249,50 +225,43 @@ const HANDCRAFTED_WAVES: readonly WaveDefinition[] = [
     ],
   },
   {
-    // Wave 5 (68% arena): Tight cave! Full 6-archetype swarm + Sky Meteors + Tracking Beam!
+    // Wave 5 (68% arena): FIRST TRUE BOSS — Brood Queen (ملكة الخنافس المدرّعة)!
+    // Lighter supporting swarm caps so the Queen's 3 telegraphed attacks shine cleanly.
     wave: 5,
-    duration: 36,
+    duration: 45,
     arenaScale: getWaveArenaScale(5),
-    hpMultiplier: 1.78,
-    speedMultiplier: 1.16,
+    hpMultiplier: 1.65,
+    speedMultiplier: 1.12,
+    isBossWave: true,
     caps: {
-      maxTotal: 34,
-      maxChargers: 3,
-      maxSpitters: 4,
-      maxBurrowers: 4,
-      maxFlyers: 4,
-      maxDrones: 5,
+      maxTotal: 14,
+      maxChargers: 0,
+      maxSpitters: 2,
+      maxBurrowers: 1,
+      maxFlyers: 2,
+      maxDrones: 1,
     },
-    hazards: WAVE_5_COMBO,
     beats: [
+      {
+        pattern: 'skitter_arc',
+        units: [{ archetype: 'swarmer', count: 3 }],
+        breatherAfter: 4.5,
+      },
       {
         pattern: 'flank_pincer',
         units: [
-          { archetype: 'drone', count: 3 },
-          { archetype: 'burrower', count: 2 },
-          { archetype: 'flyer', count: 2 },
-          { archetype: 'swarmer', count: 5 },
+          { archetype: 'swarmer', count: 3 },
+          { archetype: 'spitter', count: 1 },
         ],
-        breatherAfter: 2.1,
+        breatherAfter: 5.2,
       },
       {
-        pattern: 'goliath_vanguard',
+        pattern: 'escort_screen',
         units: [
-          { archetype: 'charger', count: 2 },
-          { archetype: 'spitter', count: 2 },
-          { archetype: 'swarmer', count: 6 },
+          { archetype: 'swarmer', count: 3 },
+          { archetype: 'flyer', count: 1 },
         ],
-        breatherAfter: 2.3,
-      },
-      {
-        pattern: 'encircle_ring',
-        units: [
-          { archetype: 'charger', count: 2 },
-          { archetype: 'drone', count: 3 },
-          { archetype: 'flyer', count: 2 },
-          { archetype: 'burrower', count: 2 },
-        ],
-        breatherAfter: 2.3,
+        breatherAfter: 5.2,
       },
     ],
   },
@@ -303,18 +272,19 @@ export function getWaveDefinition(waveNumber: number): WaveDefinition {
     return HANDCRAFTED_WAVES[waveNumber - 1];
   }
 
+  const isBossWave = waveNumber >= 5 && waveNumber % 5 === 0;
   const extra = Math.max(0, waveNumber - HANDCRAFTED_WAVES.length);
-  const maxChargers = Math.min(5, 3 + Math.floor((extra + 1) / 2));
-  const maxSpitters = Math.min(5, 4 + Math.floor(extra / 2));
-  const maxBurrowers = Math.min(5, 4 + Math.floor(extra / 2));
-  const maxFlyers = Math.min(6, 4 + Math.floor((extra + 1) / 2));
-  const maxDrones = Math.min(7, 5 + Math.floor((extra + 1) / 2));
-  const maxTotal = Math.min(44, 34 + extra * 2);
-  const breatherBase = Math.max(1.75, 2.2 - extra * 0.07);
+  const maxChargers = isBossWave ? 0 : Math.min(5, 3 + Math.floor((extra + 1) / 2));
+  const maxSpitters = isBossWave ? 2 : Math.min(5, 4 + Math.floor(extra / 2));
+  const maxBurrowers = isBossWave ? 2 : Math.min(5, 4 + Math.floor(extra / 2));
+  const maxFlyers = isBossWave ? 2 : Math.min(6, 4 + Math.floor((extra + 1) / 2));
+  const maxDrones = isBossWave ? 2 : Math.min(7, 5 + Math.floor((extra + 1) / 2));
+  const maxTotal = isBossWave ? 16 : Math.min(44, 34 + extra * 2);
+  const breatherBase = isBossWave ? 4.4 : Math.max(1.75, 2.2 - extra * 0.07);
 
-  // Alternate / combine Sky Meteors and Tracking Laser Beam cleanly in Wave 6+
-  const useMeteors = waveNumber % 2 === 1 || waveNumber >= 7;
-  const useBeam = waveNumber % 2 === 0 || waveNumber >= 6;
+  // Alternate / combine Sky Meteors and Tracking Laser Beam cleanly in Wave 6+ (kept subtle on Boss Waves)
+  const useMeteors = !isBossWave && (waveNumber % 2 === 1 || waveNumber >= 7);
+  const useBeam = !isBossWave && (waveNumber % 2 === 0 || waveNumber >= 6);
   const hazards: WaveHazardConfig = {};
   if (useMeteors) {
     hazards.meteors = {
@@ -342,44 +312,64 @@ export function getWaveDefinition(waveNumber: number): WaveDefinition {
     };
   }
 
-  const beats: WaveBeat[] = [
-    {
-      pattern: 'escort_screen',
-      units: [
-        { archetype: 'flyer', count: Math.min(4, 2 + Math.floor((extra + 1) / 2)) },
-        { archetype: 'spitter', count: Math.min(3, 2 + Math.floor(extra / 3)) },
-        { archetype: 'burrower', count: Math.min(3, 2 + Math.floor(extra / 2)) },
-        { archetype: 'swarmer', count: Math.min(8, 5 + Math.floor(extra / 2)) },
-      ],
-      breatherAfter: breatherBase,
-    },
-    {
-      pattern: 'goliath_vanguard',
-      units: [
-        { archetype: 'charger', count: Math.min(4, 2 + Math.floor((extra + 1) / 2)) },
-        { archetype: 'drone', count: Math.min(5, 3 + Math.floor((extra + 1) / 2)) },
-        { archetype: 'swarmer', count: Math.min(8, 5 + Math.floor(extra / 2)) },
-      ],
-      breatherAfter: breatherBase + 0.25,
-    },
-    {
-      pattern: 'encircle_ring',
-      units: [
-        { archetype: 'drone', count: Math.min(4, 2 + Math.floor(extra / 2)) },
-        { archetype: 'burrower', count: Math.min(3, 2 + Math.floor(extra / 3)) },
-        { archetype: 'flyer', count: Math.min(3, 2 + Math.floor(extra / 3)) },
-        { archetype: 'swarmer', count: Math.min(9, 6 + Math.floor(extra / 2)) },
-      ],
-      breatherAfter: breatherBase + 0.2,
-    },
-  ];
+  const beats: WaveBeat[] = isBossWave
+    ? [
+        {
+          pattern: 'skitter_arc',
+          units: [
+            { archetype: 'swarmer', count: 3 },
+            { archetype: 'spitter', count: 1 },
+          ],
+          breatherAfter: breatherBase,
+        },
+        {
+          pattern: 'flank_pincer',
+          units: [
+            { archetype: 'swarmer', count: 3 },
+            { archetype: 'flyer', count: 1 },
+          ],
+          breatherAfter: breatherBase + 0.5,
+        },
+      ]
+    : [
+        {
+          pattern: 'escort_screen',
+          units: [
+            { archetype: 'flyer', count: Math.min(4, 2 + Math.floor((extra + 1) / 2)) },
+            { archetype: 'spitter', count: Math.min(3, 2 + Math.floor(extra / 3)) },
+            { archetype: 'burrower', count: Math.min(3, 2 + Math.floor(extra / 2)) },
+            { archetype: 'swarmer', count: Math.min(8, 5 + Math.floor(extra / 2)) },
+          ],
+          breatherAfter: breatherBase,
+        },
+        {
+          pattern: 'goliath_vanguard',
+          units: [
+            { archetype: 'charger', count: Math.min(4, 2 + Math.floor((extra + 1) / 2)) },
+            { archetype: 'drone', count: Math.min(5, 3 + Math.floor((extra + 1) / 2)) },
+            { archetype: 'swarmer', count: Math.min(8, 5 + Math.floor(extra / 2)) },
+          ],
+          breatherAfter: breatherBase + 0.25,
+        },
+        {
+          pattern: 'encircle_ring',
+          units: [
+            { archetype: 'drone', count: Math.min(4, 2 + Math.floor(extra / 2)) },
+            { archetype: 'burrower', count: Math.min(3, 2 + Math.floor(extra / 3)) },
+            { archetype: 'flyer', count: Math.min(3, 2 + Math.floor(extra / 3)) },
+            { archetype: 'swarmer', count: Math.min(9, 6 + Math.floor(extra / 2)) },
+          ],
+          breatherAfter: breatherBase + 0.2,
+        },
+      ];
 
   return {
     wave: waveNumber,
-    duration: 36,
+    duration: isBossWave ? 45 : 36,
     arenaScale: getWaveArenaScale(waveNumber),
     hpMultiplier: 1.78 * Math.pow(1.2, extra),
     speedMultiplier: Math.min(1.4, 1.16 + extra * 0.028),
+    isBossWave,
     caps: {
       maxTotal,
       maxChargers,
@@ -388,7 +378,7 @@ export function getWaveDefinition(waveNumber: number): WaveDefinition {
       maxFlyers,
       maxDrones,
     },
-    hazards,
+    hazards: Object.keys(hazards).length > 0 ? hazards : undefined,
     beats,
   };
 }

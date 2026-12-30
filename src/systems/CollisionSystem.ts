@@ -71,10 +71,11 @@ export class CollisionSystem {
       return false;
     }
 
-    // 2. Normal HP damage
-    if (!target.takeDamage(damage)) return false;
+    // 2. Normal HP damage (respects Armored Shroom's damage resistance!)
+    const taken = target.takeDamage(damage);
+    if (taken <= 0) return false;
 
-    this.triggerPlayerHurtFeedback(target, damage, sourceX, sourceY, ctx, callbacks);
+    this.triggerPlayerHurtFeedback(target, taken, sourceX, sourceY, ctx, callbacks);
     return true;
   }
 
@@ -145,8 +146,8 @@ export class CollisionSystem {
         const tx = -ny * tangentSign * 0.28;
         const ty = nx * tangentSign * 0.28;
 
-        const aMobility = a.archetype === 'charger' ? 0.42 : 1;
-        const bMobility = b.archetype === 'charger' ? 0.42 : 1;
+        const aMobility = a.archetype === 'boss_brood_queen' ? 0.05 : a.archetype === 'charger' ? 0.42 : 1;
+        const bMobility = b.archetype === 'boss_brood_queen' ? 0.05 : b.archetype === 'charger' ? 0.42 : 1;
 
         a.sepVx = clamp(a.sepVx - (nx + tx) * pushAccel * aMobility, -maxSepSpeed, maxSepSpeed);
         a.sepVy = clamp(a.sepVy - (ny + ty) * pushAccel * aMobility, -maxSepSpeed, maxSepSpeed);
@@ -155,9 +156,9 @@ export class CollisionSystem {
 
         if (d < minShell) {
           const overlap = (minShell - d) * 0.82;
-          const aWeight = a.state === 'charge' ? 0.14 : aMobility;
-          const bWeight = b.state === 'charge' ? 0.14 : bMobility;
-          const sum = aWeight + bWeight;
+          const aWeight = a.state === 'charge' || a.state === 'boss_charge' ? 0.08 : aMobility;
+          const bWeight = b.state === 'charge' || b.state === 'boss_charge' ? 0.08 : bMobility;
+          const sum = Math.max(0.01, aWeight + bWeight);
 
           a.x -= nx * overlap * (aWeight / sum) * 2;
           a.y -= ny * overlap * (aWeight / sum) * 2;

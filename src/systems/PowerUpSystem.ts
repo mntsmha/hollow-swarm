@@ -237,7 +237,9 @@ export class PowerUpSystem {
     const startX = clamp(owner.x + Math.cos(angle) * 58, bounds.left + 28, bounds.right - 28);
     const startY = clamp(owner.y + Math.sin(angle) * 58, bounds.top + 28, bounds.bottom - 28);
 
-    const cloneActor = new Player(startX, startY, owner.variant, owner.playerId);
+    const cloneActor = new Player(startX, startY, owner.variant, owner.playerId, {
+      heroId: owner.heroId,
+    });
     cloneActor.level = owner.level;
     cloneActor.upgrades.clear();
     owner.upgrades.forEach((stacks, id) => {

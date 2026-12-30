@@ -24,13 +24,12 @@
     <main id="app-root" class="app-root">
       <canvas id="game-canvas" class="game-canvas" aria-label="ساحة اللعب"></canvas>
 
-      <!-- Original "Fungal Depths" (الأعماق الفطرية) RTL HUD -->
-      <header id="hud-overlay" class="hud hidden" dir="rtl" aria-label="الحالة">
+      <!-- Fungal Depths Flat Matte HUD (Mirrors cleanly between RTL & LTR) -->
+      <header id="hud-overlay" class="hud hidden" aria-label="الحالة">
         <div class="hud-top">
-          <!-- Top-Right (RTL Start): Circular Level Emblem with Glowing XP Ring + Organic Fungal-Crimson HP Bar + Dark Shards/Kills Badges -->
+          <!-- Start Corner: Level Orb + Organic Fungal-Crimson HP Bar + Shards/Kills/Powerups + Co-op Ally -->
           <div class="hud-vitals-col">
             <div class="hud-vitals-unit">
-              <!-- Circular Level Medallion framed by a Flat Matte Warm-Amber XP Ring w/ 3px Black Ink Border -->
               <div id="hud-level-orb" class="level-orb" aria-label="المستوى والخبرة">
                 <svg class="xp-ring-svg" viewBox="0 0 68 68" aria-hidden="true">
                   <circle class="xp-ring-ink" cx="34" cy="34" r="28" />
@@ -42,16 +41,14 @@
                 </div>
               </div>
 
-              <!-- Flat Matte Organic Health Bar extending from the circular Level badge -->
               <div class="hp-branch-wrap">
                 <div class="fungal-hp-bar" aria-label="الصحة">
                   <div id="hud-hp-fill" class="fungal-hp-fill"></div>
                   <span id="hud-hp-text" class="fungal-hp-text" dir="ltr">100 / 100</span>
                 </div>
 
-                <!-- Flat Matte Ink-Outlined Shards & Kills Mini-Badges directly underneath -->
                 <div class="hud-mini-stats">
-                  <div class="mini-badge amber-badge" title="الشظايا">
+                  <div id="hud-shards-badge" class="mini-badge amber-badge" title="الشظايا">
                     <svg class="mini-icon" viewBox="0 0 24 24" aria-hidden="true">
                       <polygon
                         points="12,2 20,11 12,22 4,11"
@@ -65,7 +62,7 @@
                     <span id="hud-shards" class="mini-num" dir="ltr">0</span>
                   </div>
 
-                  <div class="mini-badge" title="القتل">
+                  <div id="hud-kills-badge" class="mini-badge" title="القتل">
                     <svg class="mini-icon" viewBox="0 0 24 24" aria-hidden="true">
                       <path
                         d="M12 3C7.6 3 4.5 6 4.5 10.2c0 2.5 1.3 4.5 3.2 5.6L7.2 20h9.6l-.5-4.2c1.9-1.1 3.2-3.1 3.2-5.6C19.5 6 16.4 3 12 3z"
@@ -80,11 +77,18 @@
                     <span id="hud-kills" class="mini-num" dir="ltr">0</span>
                   </div>
 
-                  <!-- Compact Active Power-up Icon Badges w/ Radial Timer Ring (Zero center-screen text!) -->
+                  <div id="hud-revive-badge" class="mini-badge revive-badge hidden" title="إحياء">
+                    <svg class="mini-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9" fill="#d4922a" stroke="#0b0a0c" stroke-width="2.4" />
+                      <path d="M12 7.5v9M7.5 12h9" stroke="#f0e6d2" stroke-width="2.8" stroke-linecap="round" />
+                    </svg>
+                    <span id="hud-revives" class="mini-num" dir="ltr">1</span>
+                  </div>
+
                   <div id="hud-powerups" class="hud-powerups" aria-label="القدرات النشطة"></div>
                 </div>
 
-                <!-- 2-Player Co-op Teammate Mini-HP Bar (Hidden in Solo) -->
+                <!-- 2-Player Co-op Teammate Mini-HP Bar -->
                 <div id="hud-teammate" class="hud-teammate hidden" aria-label="صحة زميلك">
                   <span id="hud-teammate-dot" class="teammate-cap-dot"></span>
                   <div class="teammate-hp-track">
@@ -96,7 +100,7 @@
             </div>
           </div>
 
-          <!-- Top-Center: Unified Flat Charcoal-Purple Wave Plaque (Exact Pause Plaque Style!) -->
+          <!-- Top-Center: Wave Plaque + Wide Flat Matte Boss Health Bar underneath -->
           <div class="hud-center">
             <div id="hud-wave-crest" class="wave-crest">
               <div class="wave-crest-top">
@@ -115,27 +119,26 @@
               </div>
               <span id="hud-wave-timer" class="wave-crest-timer" dir="ltr">28</span>
             </div>
+
+            <!-- Wide Flat Matte Boss Health Bar (Wave 5, 10, 15...) -->
+            <div id="hud-boss-bar" class="boss-hud-bar hidden" aria-label="صحة الزعيم">
+              <div class="boss-hud-head">
+                <span id="hud-boss-crown" class="boss-hud-crown" aria-hidden="true"></span>
+                <span id="hud-boss-name" class="boss-hud-name">ملكة الخنافس المدرّعة</span>
+                <span id="hud-boss-hp-text" class="boss-hud-hp-num" dir="ltr">1150 / 1150</span>
+              </div>
+              <div class="boss-hp-track">
+                <div id="hud-boss-hp-fill" class="boss-hp-fill"></div>
+              </div>
+            </div>
           </div>
 
-          <!-- Top-Left (RTL End): Flat Matte Ink-Outlined Utility Buttons (Pause, Mute, Fullscreen) -->
+          <!-- End Corner: Optional FPS Pill (OFF by default) + Pause & Fullscreen Buttons -->
           <div class="hud-tools">
+            <span id="hud-fps" class="hud-fps-pill hidden" dir="ltr">60 FPS</span>
             <button id="btn-pause" class="fungal-tool-btn" type="button" aria-label="إيقاف مؤقت" title="إيقاف مؤقت">
               <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M6.5 5h3.5v14H6.5V5zm7.5 0h3.5v14H14V5z" fill="currentColor" />
-              </svg>
-            </button>
-            <button id="btn-mute" class="fungal-tool-btn" type="button" aria-label="الصوت" title="الصوت">
-              <svg id="icon-sound-on" class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4.03v8.06A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z"
-                  fill="currentColor"
-                />
-              </svg>
-              <svg id="icon-sound-off" class="icon-svg hidden" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M4 9v6h4l5 4V5L8 9H4zm12.5 3l3.2 3.2-1.4 1.4-3.2-3.2-3.2 3.2-1.4-1.4 3.2-3.2-3.2-3.2 1.4-1.4 3.2 3.2 3.2-3.2 1.4 1.4L16.5 12z"
-                  fill="currentColor"
-                />
               </svg>
             </button>
             <button id="btn-fullscreen" class="fungal-tool-btn" type="button" aria-label="ملء الشاشة" title="ملء الشاشة">
@@ -155,14 +158,13 @@
           </div>
         </div>
 
-        <!-- Fixed LTR Touch Controls Layer (Joystick LEFT half, Bold Large-Icon Dash Button RIGHT) -->
+        <!-- Fixed LTR Touch Controls Layer (Joystick LEFT, Dash Button RIGHT) -->
         <div id="controls-layer" class="controls-layer" dir="ltr">
           <button id="btn-dash" class="dash-btn" type="button" aria-label="اندفاع">
             <svg class="dash-ring-svg" viewBox="0 0 88 88" aria-hidden="true">
               <circle class="dash-ring-track" cx="44" cy="44" r="39" />
               <circle id="dash-ring-progress" class="dash-ring-progress" cx="44" cy="44" r="39" />
             </svg>
-            <!-- Bold Large Dash Icon filling the circular button cleanly -->
             <svg class="dash-icon-svg" viewBox="0 0 32 32" aria-hidden="true">
               <line x1="3" y1="10" x2="11" y2="10" stroke="#0b0a0c" stroke-width="5.6" stroke-linecap="round" />
               <line x1="3" y1="10" x2="11" y2="10" stroke="currentColor" stroke-width="3.0" stroke-linecap="round" />
@@ -182,52 +184,202 @@
         </div>
       </header>
 
-      <!-- Flat Matte Ink Start Screen over Live Auto-Battle Arena -->
-      <section id="screen-start" class="screen-overlay start-screen" dir="rtl" aria-label="البداية">
+      <!-- Live Main Menu over Attract-Mode Arena (Mushroom House Emblem + Title + 4 Flat Buttons, ZERO Best Wave!) -->
+      <section id="screen-start" class="screen-overlay start-screen" aria-label="القائمة الرئيسية">
+        <button id="btn-start-fullscreen" class="fungal-tool-btn start-corner-fs" type="button" aria-label="ملء الشاشة" title="ملء الشاشة">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9V4h5v2H6v3H4zm14-3h-3V4h5v5h-2V6zM6 18h3v2H4v-5h2v3zm12-3h2v5h-5v-2h3v-3z" fill="currentColor" />
+          </svg>
+        </button>
+
         <div class="start-menu-col">
-          <div class="title-crest-wrap">
-            <div class="title-emblem-row" aria-hidden="true">
-              <svg class="title-shroom-crest" viewBox="0 0 88 52">
-                <circle cx="12" cy="14" r="3.2" fill="#e09c2b" stroke="#0b0a0c" stroke-width="2.2" />
-                <circle cx="76" cy="16" r="2.8" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.2" />
-                <circle cx="68" cy="7" r="2.2" fill="#e09c2b" stroke="#0b0a0c" stroke-width="1.6" />
-                <path
-                  d="M 18 36 C 17 14, 34 6, 44 6 C 54 6, 71 14, 70 36 C 69 41, 56 44, 44 44 C 32 44, 19 41, 18 36 Z"
-                  fill="#9e2b52"
-                  stroke="#0b0a0c"
-                  stroke-width="4.5"
-                  stroke-linejoin="round"
-                />
-                <ellipse cx="36" cy="18" rx="14" ry="7" transform="rotate(-14 36 18)" fill="#bf3d67" />
-                <ellipse cx="31" cy="27" rx="5.2" ry="4" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
-                <ellipse cx="46" cy="17" rx="5.5" ry="3.8" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
-                <ellipse cx="58" cy="28" rx="4.5" ry="3.4" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
-              </svg>
-              <span class="title-kicker">الأعماق الفطرية</span>
+          <div class="start-brand-row">
+            <img
+              id="start-emblem-img"
+              class="start-emblem-img"
+              src="./assets/sprites/menu_emblem.png?v09"
+              alt=""
+              draggable="false"
+            />
+            <div class="title-crest-wrap">
+              <span id="start-kicker" class="title-kicker">الأعماق الفطرية</span>
+              <h1 id="start-title" class="game-title">سرب الأعماق</h1>
             </div>
-            <h1 id="start-title" class="game-title">سرب الأعماق</h1>
           </div>
 
-          <div class="start-btn-stack">
-            <div class="start-primary-row">
-              <button id="btn-start" class="fungal-btn-primary" type="button">ابدأ</button>
-              <button id="btn-coop-open" class="fungal-btn-coop" type="button">لعب ثنائي</button>
-            </div>
-            <button id="btn-start-mute" class="fungal-btn-dark" type="button">الصوت: شغال</button>
-            <button id="btn-start-fullscreen" class="fungal-btn-dark" type="button">ملء الشاشة</button>
+          <div class="start-btn-grid">
+            <button id="btn-start" class="fungal-btn-primary start-menu-btn" type="button">
+              <span id="icon-menu-play" class="btn-icon-slot" aria-hidden="true"></span>
+              <span id="txt-menu-play">ابدأ اللعب</span>
+            </button>
+            <button id="btn-coop-open" class="fungal-btn-coop start-menu-btn" type="button">
+              <span id="icon-menu-coop" class="btn-icon-slot" aria-hidden="true"></span>
+              <span id="txt-menu-coop">لعب ثنائي</span>
+            </button>
+            <button id="btn-meta-open" class="fungal-btn-dark start-menu-btn" type="button">
+              <span id="icon-menu-meta" class="btn-icon-slot" aria-hidden="true"></span>
+              <span id="txt-menu-meta">التطوير الدائم</span>
+              <span id="menu-spores-chip" class="menu-spores-chip" dir="ltr">0</span>
+            </button>
+            <button id="btn-settings-open" class="fungal-btn-dark start-menu-btn" type="button">
+              <span id="icon-menu-settings" class="btn-icon-slot" aria-hidden="true"></span>
+              <span id="txt-menu-settings">الإعدادات</span>
+            </button>
           </div>
         </div>
       </section>
 
-      <!-- 2-Player P2P Co-op Lobby Modal (Host / Join by 4-char Room Code) -->
+      <!-- Hero & Starting Weapon Loadout Modal (Solo Pre-Run) -->
+      <section id="screen-loadout" class="screen-overlay modal-screen hidden" aria-label="تجهيز الجولة">
+        <div class="cartoon-plaque wide-plaque loadout-plaque">
+          <div class="plaque-topbar">
+            <h2 id="loadout-title" class="modal-title-sm">تجهيز الجولة</h2>
+            <div class="spores-balance-pill">
+              <img class="spore-coin-img" src="./assets/sprites/golden_spore.png?v09" alt="" draggable="false" />
+              <span id="loadout-spores-val" dir="ltr">0</span>
+            </div>
+          </div>
+
+          <div class="loadout-section">
+            <span id="loadout-hero-heading" class="section-sublabel">اختر البطل الفطري</span>
+            <div id="loadout-heroes-grid" class="loadout-heroes-grid"></div>
+          </div>
+
+          <div class="loadout-section">
+            <span id="loadout-weapon-heading" class="section-sublabel">اختر سلاح البداية</span>
+            <div id="loadout-weapons-grid" class="loadout-weapons-grid"></div>
+          </div>
+
+          <div class="plaque-footer-row">
+            <button id="btn-loadout-back" class="fungal-btn-dark compact-btn" type="button">رجوع</button>
+            <button id="btn-loadout-start" class="fungal-btn-primary compact-btn" type="button">ابدأ الجولة</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Permanent Upgrades Modal (Meta-Progression with Golden Spores) -->
+      <section id="screen-meta" class="screen-overlay modal-screen hidden" aria-label="التطوير الدائم">
+        <div class="cartoon-plaque wide-plaque meta-plaque">
+          <div class="plaque-topbar">
+            <h2 id="meta-title" class="modal-title-sm">التطوير الدائم</h2>
+            <div class="spores-balance-pill">
+              <img class="spore-coin-img" src="./assets/sprites/golden_spore.png?v09" alt="" draggable="false" />
+              <span id="meta-spores-label" class="spores-label-txt">الأبواغ الذهبية</span>
+              <span id="meta-spores-val" class="spores-num-val" dir="ltr">0</span>
+            </div>
+          </div>
+
+          <div id="meta-grid" class="meta-grid"></div>
+
+          <div class="plaque-footer-row single-end">
+            <button id="btn-meta-back" class="fungal-btn-dark compact-btn" type="button">رجوع</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Settings Modal (Accessible from Main Menu & Mid-Run Pause Menu) -->
+      <section id="screen-settings" class="screen-overlay modal-screen modal-top-layer hidden" aria-label="الإعدادات">
+        <div class="cartoon-plaque wide-plaque settings-plaque">
+          <div class="plaque-topbar">
+            <h2 id="settings-title" class="modal-title-sm">الإعدادات</h2>
+          </div>
+
+          <div class="settings-grid">
+            <!-- Column 1: Language + Independent Music & SFX Volume Sliders -->
+            <div class="settings-col">
+              <div class="setting-row">
+                <div class="setting-label-wrap">
+                  <span id="icon-set-lang" class="set-icon-slot" aria-hidden="true"></span>
+                  <span id="lbl-set-lang" class="setting-label">اللغة</span>
+                </div>
+                <div class="seg-group" role="group">
+                  <button id="btn-lang-ar" class="seg-btn" type="button">العربية</button>
+                  <button id="btn-lang-en" class="seg-btn" type="button">English</button>
+                </div>
+              </div>
+
+              <div class="setting-row slider-row">
+                <div class="setting-label-wrap">
+                  <span id="icon-set-music" class="set-icon-slot" aria-hidden="true"></span>
+                  <span id="lbl-set-music" class="setting-label">الموسيقى</span>
+                </div>
+                <div class="slider-ctrl" dir="ltr">
+                  <input id="slider-music" class="fungal-slider" type="range" min="0" max="100" step="5" value="75" />
+                  <span id="val-music" class="slider-pct">75%</span>
+                </div>
+              </div>
+
+              <div class="setting-row slider-row">
+                <div class="setting-label-wrap">
+                  <span id="icon-set-sfx" class="set-icon-slot" aria-hidden="true"></span>
+                  <span id="lbl-set-sfx" class="setting-label">المؤثرات</span>
+                </div>
+                <div class="slider-ctrl" dir="ltr">
+                  <input id="slider-sfx" class="fungal-slider" type="range" min="0" max="100" step="5" value="85" />
+                  <span id="val-sfx" class="slider-pct">85%</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Column 2: Touch Controls + 4 Gameplay Toggles -->
+            <div class="settings-col">
+              <div class="setting-row">
+                <div class="setting-label-wrap">
+                  <span id="icon-set-joy" class="set-icon-slot" aria-hidden="true"></span>
+                  <span id="lbl-set-joy" class="setting-label">وضع الجوي ستيك</span>
+                </div>
+                <div class="seg-group" role="group">
+                  <button id="btn-joy-free" class="seg-btn" type="button">حر</button>
+                  <button id="btn-joy-fixed" class="seg-btn" type="button">ثابت</button>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-label-wrap">
+                  <span id="icon-set-touch" class="set-icon-slot" aria-hidden="true"></span>
+                  <span id="lbl-set-touch" class="setting-label">حجم أزرار التاتش</span>
+                </div>
+                <div class="seg-group" role="group">
+                  <button id="btn-touch-normal" class="seg-btn" type="button">عادي</button>
+                  <button id="btn-touch-large" class="seg-btn" type="button">كبير</button>
+                </div>
+              </div>
+
+              <div class="toggles-grid">
+                <button id="btn-tog-shake" class="toggle-chip" type="button">
+                  <span id="lbl-tog-shake" class="toggle-name">اهتزاز الشاشة</span>
+                  <span id="val-tog-shake" class="toggle-pill">تشغيل</span>
+                </button>
+                <button id="btn-tog-vibe" class="toggle-chip" type="button">
+                  <span id="lbl-tog-vibe" class="toggle-name">اهتزاز الموبايل</span>
+                  <span id="val-tog-vibe" class="toggle-pill">تشغيل</span>
+                </button>
+                <button id="btn-tog-dmg" class="toggle-chip" type="button">
+                  <span id="lbl-tog-dmg" class="toggle-name">أرقام الدمج</span>
+                  <span id="val-tog-dmg" class="toggle-pill">تشغيل</span>
+                </button>
+                <button id="btn-tog-fps" class="toggle-chip" type="button">
+                  <span id="lbl-tog-fps" class="toggle-name">عداد FPS</span>
+                  <span id="val-tog-fps" class="toggle-pill">إيقاف</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="plaque-footer-row single-end">
+            <button id="btn-settings-close" class="fungal-btn-primary compact-btn" type="button">حفظ ورجوع</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2-Player P2P Co-op Lobby Modal (Includes Per-Player Hero & Starting Weapon Picker!) -->
       <section
         id="screen-coop-lobby"
         class="screen-overlay modal-screen coop-modal-screen hidden"
-        dir="rtl"
         aria-label="لعب ثنائي"
       >
-        <div class="cartoon-plaque coop-plaque">
-          <h2 id="coop-title" class="modal-title">لعب ثنائي</h2>
+        <div id="coop-plaque" class="cartoon-plaque coop-plaque">
+          <h2 id="coop-title" class="modal-title-sm">لعب ثنائي</h2>
 
           <!-- Initial Choice: Create Room vs Join Room -->
           <div id="coop-choice-view" class="coop-view">
@@ -235,37 +387,49 @@
             <button id="btn-coop-join-view" class="fungal-btn-coop" type="button">انضمام لغرفة</button>
           </div>
 
-          <!-- Host View: 4-Char Code + Copy + Wait Status + Start Run -->
+          <!-- Host View: Room Code + Status + Compact Loadout Picker + Start -->
           <div id="coop-host-view" class="coop-view hidden">
-            <span class="coop-label">كود الغرفة</span>
-            <div class="coop-code-row">
-              <span id="coop-room-code" class="coop-code-box" dir="ltr">----</span>
-              <button id="btn-coop-copy" class="fungal-btn-dark coop-copy-btn" type="button">نسخ</button>
+            <div class="coop-lobby-split">
+              <div class="coop-conn-col">
+                <span id="lbl-coop-room-code" class="coop-label">كود الغرفة</span>
+                <div class="coop-code-row">
+                  <span id="coop-room-code" class="coop-code-box" dir="ltr">----</span>
+                  <button id="btn-coop-copy" class="fungal-btn-dark coop-copy-btn" type="button">نسخ</button>
+                </div>
+                <div id="coop-host-status" class="coop-status-pill">في انتظار الصديق...</div>
+                <div id="coop-host-friend-pick" class="coop-friend-pick hidden"></div>
+                <button id="btn-coop-start" class="fungal-btn-primary" type="button" disabled>ابدأ الجولة</button>
+              </div>
+              <div id="coop-host-loadout" class="coop-loadout-col"></div>
             </div>
-            <div id="coop-host-status" class="coop-status-pill">في انتظار الصديق...</div>
-            <button id="btn-coop-start" class="fungal-btn-primary" type="button" disabled>ابدأ الجولة</button>
           </div>
 
-          <!-- Guest View: 4-Char Code Input + Join + Status -->
+          <!-- Guest View: Code Input + Join + Status + Compact Loadout Picker -->
           <div id="coop-guest-view" class="coop-view hidden">
-            <span class="coop-label">أدخل كود الغرفة</span>
-            <div class="coop-join-row">
-              <input
-                id="input-coop-code"
-                class="coop-code-input"
-                type="text"
-                size="4"
-                maxlength="4"
-                autocomplete="off"
-                autocapitalize="characters"
-                spellcheck="false"
-                enterkeyhint="go"
-                dir="ltr"
-                placeholder="ABCD"
-              />
-              <button id="btn-coop-join-go" class="fungal-btn-primary coop-join-btn" type="button">انضمام</button>
+            <div class="coop-lobby-split">
+              <div class="coop-conn-col">
+                <span id="lbl-coop-enter-code" class="coop-label">أدخل كود الغرفة</span>
+                <div class="coop-join-row">
+                  <input
+                    id="input-coop-code"
+                    class="coop-code-input"
+                    type="text"
+                    size="4"
+                    maxlength="4"
+                    autocomplete="off"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    enterkeyhint="go"
+                    dir="ltr"
+                    placeholder="ABCD"
+                  />
+                  <button id="btn-coop-join-go" class="fungal-btn-primary coop-join-btn" type="button">انضمام</button>
+                </div>
+                <div id="coop-guest-status" class="coop-status-pill hidden"></div>
+                <div id="coop-guest-friend-pick" class="coop-friend-pick hidden"></div>
+              </div>
+              <div id="coop-guest-loadout" class="coop-loadout-col"></div>
             </div>
-            <div id="coop-guest-status" class="coop-status-pill hidden"></div>
           </div>
 
           <button id="btn-coop-back" class="fungal-btn-dark coop-back-btn" type="button">رجوع</button>
@@ -276,29 +440,27 @@
       <section
         id="screen-disconnect"
         class="screen-overlay modal-screen hidden"
-        dir="rtl"
         aria-label="انقطع الاتصال"
       >
         <div class="cartoon-plaque pause-plaque">
           <h2 id="disconnect-title" class="modal-title">انقطع الاتصال بالصديق</h2>
           <div class="modal-actions">
             <button id="btn-disconnect-solo" class="fungal-btn-primary" type="button">إكمال فردي</button>
-            <button id="btn-disconnect-menu" class="fungal-btn-dark" type="button">العودة للقائمة</button>
+            <button id="btn-disconnect-menu" class="fungal-btn-dark" type="button">القائمة الرئيسية</button>
           </div>
         </div>
       </section>
 
-      <!-- Flat Matte Ink Between-Wave Weapon & Upgrade Shop -->
+      <!-- Between-Wave Weapon & Upgrade Shop -->
       <section
         id="screen-upgrade"
         class="screen-overlay modal-screen hidden"
-        dir="rtl"
-        aria-label="اختيار سلاح أو ترقية"
+        aria-label="متجر الأعماق"
       >
         <div class="shop-shell">
           <div class="shop-header">
             <div class="shop-title-group">
-              <h2 id="shop-title" class="shop-title">اختر سلاح أو ترقية</h2>
+              <h2 id="shop-title" class="shop-title">متجر الأعماق</h2>
               <span id="shop-coop-status" class="shop-coop-pill hidden"></span>
             </div>
 
@@ -332,11 +494,10 @@
         </div>
       </section>
 
-      <!-- Hand-Inked Cartoon Cavern Stone Pause Plaque -->
+      <!-- Pause Plaque (Resume, Mid-Run Settings, Restart, Main Menu w/ Confirmation) -->
       <section
         id="screen-pause"
         class="screen-overlay modal-screen hidden"
-        dir="rtl"
         aria-label="إيقاف مؤقت"
       >
         <div class="cartoon-plaque pause-plaque">
@@ -352,44 +513,57 @@
               <ellipse cx="32" cy="24" rx="5.5" ry="4.2" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
               <ellipse cx="52" cy="18" rx="6" ry="4.2" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
               <ellipse cx="66" cy="29" rx="4.5" ry="3.5" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
-              <!-- Carved pause bars on emblem -->
               <rect x="37" y="27" width="6" height="14" rx="2" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.5" />
               <rect x="49" y="27" width="6" height="14" rx="2" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.5" />
             </svg>
           </div>
-          <svg class="plaque-corner tl" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 16 L3 5 L15 3" fill="none" stroke="#4c4452" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-            <circle cx="8" cy="8" r="2.6" fill="#18141c" stroke="#0b0a0c" stroke-width="1.8" />
-          </svg>
-          <svg class="plaque-corner tr" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M21 16 L21 5 L9 3" fill="none" stroke="#4c4452" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-            <circle cx="16" cy="8" r="2.6" fill="#18141c" stroke="#0b0a0c" stroke-width="1.8" />
-          </svg>
-          <svg class="plaque-corner bl" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 8 L3 19 L15 21" fill="none" stroke="#1b171f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-            <circle cx="8" cy="16" r="2.6" fill="#18141c" stroke="#0b0a0c" stroke-width="1.8" />
-          </svg>
-          <svg class="plaque-corner br" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M21 8 L21 19 L9 21" fill="none" stroke="#1b171f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-            <circle cx="16" cy="16" r="2.6" fill="#18141c" stroke="#0b0a0c" stroke-width="1.8" />
-          </svg>
           <h2 id="pause-title" class="modal-title">إيقاف مؤقت</h2>
           <div class="modal-actions">
             <button id="btn-resume" class="fungal-btn-primary" type="button">متابعة</button>
-            <button id="btn-pause-restart" class="fungal-btn-dark" type="button">إعادة</button>
+            <button id="btn-pause-settings" class="fungal-btn-dark" type="button">الإعدادات</button>
+            <button id="btn-pause-restart" class="fungal-btn-dark" type="button">إعادة الجولة</button>
+            <button id="btn-pause-menu" class="fungal-btn-danger" type="button">القائمة الرئيسية</button>
           </div>
         </div>
       </section>
 
-      <!-- Hand-Inked Cartoon Cavern Stone Game Over Plaque -->
+      <!-- Quick Leave-to-Main-Menu Confirmation Modal -->
+      <section
+        id="screen-confirm-leave"
+        class="screen-overlay modal-screen modal-top-layer hidden"
+        aria-label="تأكيد الخروج"
+      >
+        <div class="cartoon-plaque confirm-plaque">
+          <h2 id="confirm-leave-title" class="modal-title-sm">الرجوع للقائمة الرئيسية؟</h2>
+          <p id="confirm-leave-body" class="confirm-body">ستنتهي الجولة الحالية ويفقد تقدمك داخلها.</p>
+          <div class="gameover-btn-row">
+            <button id="btn-confirm-leave" class="fungal-btn-danger" type="button">خروج</button>
+            <button id="btn-confirm-cancel" class="fungal-btn-dark" type="button">إلغاء</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Game Over Plaque (Clearly Displays Golden Spores Earned + Total Balance) -->
       <section
         id="screen-gameover"
         class="screen-overlay modal-screen hidden"
-        dir="rtl"
         aria-label="انتهت الجولة"
       >
         <div class="cartoon-plaque gameover-modal">
           <h2 id="gameover-title" class="modal-title">انتهت الجولة</h2>
+
+          <div class="gameover-spores-banner">
+            <img class="spore-coin-img lg" src="./assets/sprites/golden_spore.png?v09" alt="" draggable="false" />
+            <div class="go-spores-info">
+              <span id="go-spores-earned-label" class="go-spores-label">الأبواغ الذهبية المكتسبة</span>
+              <span id="go-spores-earned-val" class="go-spores-val" dir="ltr">+0</span>
+            </div>
+            <div class="go-spores-total-wrap">
+              <span id="go-spores-total-label" class="go-spores-sub">الرصيد الإجمالي</span>
+              <span id="go-spores-total-val" class="go-spores-total" dir="ltr">0</span>
+            </div>
+          </div>
+
           <div class="gameover-stats">
             <div class="go-stat">
               <span id="stat-wave-label" class="go-stat-label">الموجة</span>
@@ -408,16 +582,18 @@
               <span id="stat-level" class="go-stat-val" dir="ltr">1</span>
             </div>
           </div>
+
           <div id="gameover-weapons" class="go-weapons-row"></div>
+
           <div class="gameover-btn-row">
-            <button id="btn-retry" class="fungal-btn-primary" type="button">إعادة</button>
-            <button id="btn-gameover-menu" class="fungal-btn-dark" type="button">القائمة</button>
+            <button id="btn-retry" class="fungal-btn-primary" type="button">إعادة اللعب</button>
+            <button id="btn-gameover-menu" class="fungal-btn-dark" type="button">القائمة الرئيسية</button>
           </div>
         </div>
       </section>
 
       <!-- Portrait Orientation Hint (Mobile) -->
-      <div id="portrait-hint" class="portrait-hint" dir="rtl" aria-live="polite">
+      <div id="portrait-hint" class="portrait-hint" aria-live="polite">
         <div class="portrait-hint-box">
           <span id="portrait-hint-text">اقلب الشاشة بالعرض للعب</span>
         </div>

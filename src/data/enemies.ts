@@ -1,11 +1,10 @@
 import { EnemyArchetypeId, EnemyDefinition } from '../core/types';
 import { PALETTE } from './config';
-import { STRINGS } from './strings';
 
 export const ENEMIES: Record<EnemyArchetypeId, EnemyDefinition> = {
   swarmer: {
     id: 'swarmer',
-    name: STRINGS.enemies.swarmer,
+    name: 'swarmer',
     maxHp: 42,
     speed: 158,
     radius: 15,
@@ -23,7 +22,7 @@ export const ENEMIES: Record<EnemyArchetypeId, EnemyDefinition> = {
   },
   charger: {
     id: 'charger',
-    name: STRINGS.enemies.charger,
+    name: 'charger',
     maxHp: 105,
     speed: 96,
     radius: 25,
@@ -47,7 +46,7 @@ export const ENEMIES: Record<EnemyArchetypeId, EnemyDefinition> = {
   },
   spitter: {
     id: 'spitter',
-    name: STRINGS.enemies.spitter,
+    name: 'spitter',
     maxHp: 62,
     speed: 114,
     radius: 18,
@@ -74,7 +73,7 @@ export const ENEMIES: Record<EnemyArchetypeId, EnemyDefinition> = {
   },
   burrower: {
     id: 'burrower',
-    name: STRINGS.enemies.burrower,
+    name: 'burrower',
     maxHp: 58,
     speed: 124,
     radius: 17,
@@ -101,7 +100,7 @@ export const ENEMIES: Record<EnemyArchetypeId, EnemyDefinition> = {
   },
   flyer: {
     id: 'flyer',
-    name: STRINGS.enemies.flyer,
+    name: 'flyer',
     maxHp: 48,
     speed: 176,
     radius: 16,
@@ -125,7 +124,7 @@ export const ENEMIES: Record<EnemyArchetypeId, EnemyDefinition> = {
   },
   drone: {
     id: 'drone',
-    name: STRINGS.enemies.drone,
+    name: 'drone',
     maxHp: 38,
     speed: 192,
     radius: 17,
@@ -147,5 +146,29 @@ export const ENEMIES: Record<EnemyArchetypeId, EnemyDefinition> = {
     droneBlastRadius: 110,
     droneBlastPlayerDamage: 32,
     droneBlastEnemyDamage: 54,
+  },
+  boss_brood_queen: {
+    id: 'boss_brood_queen',
+    name: 'boss_brood_queen',
+    maxHp: 1150,
+    speed: 108,
+    radius: 46,
+    contactDamage: 26,
+    xpValue: 120,
+    shardValue: 20,
+    xpTier: 'large',
+    knockbackResist: 0.96,
+    isFlying: false,
+    isBoss: true,
+    bodyColor: '#6b183d',
+    highlightColor: '#8f2956',
+    shadeColor: '#420c25',
+    accentColor: '#f5a623',
+    ichorColor: '#3a0d22',
+    chargeWindup: 0.85,
+    chargeDuration: 0.62,
+    chargeSpeed: 560,
+    chargeRecover: 0.72,
+    chargeCooldown: 2.35,
   },
 };

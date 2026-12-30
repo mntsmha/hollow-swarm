@@ -1,7 +1,9 @@
 import {
   ActivePowerUpBadge,
   ArenaBounds,
+  HeroId,
   PlayerVariant,
+  StarterWeaponId,
   UpgradeId,
   WeaponId,
   WeaponInstance,
@@ -10,6 +12,8 @@ import {
   wrapAngleDiff,
 } from '../core/types';
 import { COOP_CONFIG, PLAYER_CONFIG, POWERUP_CONFIG } from '../data/config';
+import { HEROES } from '../data/heroes';
+import { ComputedMetaBonuses } from '../data/metaUpgrades';
 import { WEAPONS, getWeaponTierCooldown, getWeaponTierDamage } from '../data/weapons';
 
 export interface LevelUpResult {
@@ -17,11 +21,18 @@ export interface LevelUpResult {
   levelsGained: number;
 }
 
+export interface PlayerInitOptions {
+  heroId?: HeroId;
+  starterWeapon?: StarterWeaponId;
+  metaBonuses?: ComputedMetaBonuses;
+}
+
 let nextWeaponUid = 1;
 
 export class Player {
   public readonly playerId: 1 | 2;
   public readonly variant: PlayerVariant;
+  public heroId: HeroId = 'classic';
 
   public x: number;
   public y: number;
@@ -34,7 +45,13 @@ export class Player {
   public invulnTimer = 0;
   public hitFlashTimer = 0;
 
-  // Power-up states (v0.8)
+  // Permanent Meta-Progression + Hero stats (v0.9)
+  public metaDamageMult = 1;
+  public metaSpeedMult = 1;
+  public metaDashCdMult = 1;
+  public revivesRemaining = 0;
+
+  // Power-up states (v0.8 — Stealth completely untouched!)
   public stealthTimer = 0;
   public shieldTimer = 0;
   public shieldHits = 0;
@@ -58,29 +75,55 @@ export class Player {
   public isMoving = false;
   public stepDustTimer = 0;
 
-  // Dash state
+  // Dash state (+ Swift Spore toxic trail timer)
   public isDashing = false;
   public dashTimer = 0;
   public dashCooldownTimer = 0;
   public dashDirX = 1;
   public dashDirY = 0;
   public afterimageTimer = 0;
+  public dashTrailSpawnTimer = 0;
 
-  // Multi-Weapon Slots (up to 6 weapons arranged in a clean ring around the Grumpy Shroom)
+  // Multi-Weapon Slots (up to 6 weapons arranged in a clean ring around the Shroom)
   public readonly weapons: WeaponInstance[] = [];
 
   // Upgrades & Stat Multipliers
   public readonly upgrades = new Map<UpgradeId, number>();
 
-  constructor(startX: number, startY: number, variant: PlayerVariant = 'host', playerId: 1 | 2 = 1) {
+  constructor(
+    startX: number,
+    startY: number,
+    variant: PlayerVariant = 'host',
+    playerId: 1 | 2 = 1,
+    opts?: PlayerInitOptions
+  ) {
     this.playerId = playerId;
     this.variant = variant;
     this.x = startX;
     this.y = startY;
 
-    // Start Wave 1 with 1 weapon so shopping for new weapons delivers a genuine power jump!
-    this.addWeapon('spine_shooter', 1);
+    this.heroId = opts?.heroId ?? 'classic';
+    const heroDef = HEROES[this.heroId];
+    const meta = opts?.metaBonuses;
+
+    if (meta) {
+      this.metaDamageMult = meta.damageMult;
+      this.metaSpeedMult = meta.moveSpeedMult;
+      this.metaDashCdMult = meta.dashCooldownMult;
+      this.revivesRemaining = meta.extraRevives;
+      this.shards = meta.startingShards;
+    }
+
+    this.maxHp = Math.max(50, PLAYER_CONFIG.maxHp + heroDef.maxHpBonus + (meta?.maxHpBonus ?? 0));
+    this.hp = this.maxHp;
+
+    const starter: StarterWeaponId = opts?.starterWeapon ?? 'spine_shooter';
+    this.addWeapon(starter, 1);
     this.updateWeaponSlots();
+  }
+
+  public get heroDef() {
+    return HEROES[this.heroId];
   }
 
   public getUpgradeStacks(id: UpgradeId): number {
@@ -99,14 +142,14 @@ export class Player {
     const mp = this.getUpgradeStacks('melee_power');
     const ad = this.getUpgradeStacks('all_damage');
     const lvl = 1 + (this.level - 1) * 0.08;
-    return (1 + mp * 0.25 + ad * 0.2) * lvl;
+    return (1 + mp * 0.25 + ad * 0.2) * lvl * this.metaDamageMult;
   }
 
   public get rangedDamageMult(): number {
     const rp = this.getUpgradeStacks('ranged_power');
     const ad = this.getUpgradeStacks('all_damage');
     const lvl = 1 + (this.level - 1) * 0.08;
-    return (1 + rp * 0.25 + ad * 0.2) * lvl;
+    return (1 + rp * 0.25 + ad * 0.2) * lvl * this.metaDamageMult;
   }
 
   public get rangeMult(): number {
@@ -132,7 +175,12 @@ export class Player {
     const swift = this.getUpgradeStacks('swift_legs');
     const heavy = this.getUpgradeStacks('melee_power');
     const lvlBonus = Math.min(0.2, (this.level - 1) * 0.025);
-    return PLAYER_CONFIG.moveSpeed * Math.max(0.72, 1 + swift * 0.14 - heavy * 0.04 + lvlBonus);
+    return (
+      PLAYER_CONFIG.moveSpeed *
+      this.heroDef.moveSpeedMult *
+      this.metaSpeedMult *
+      Math.max(0.72, 1 + swift * 0.14 - heavy * 0.04 + lvlBonus)
+    );
   }
 
   public get dashCooldownDuration(): number {
@@ -140,7 +188,13 @@ export class Player {
       return this.predictedDashCooldown;
     }
     const swift = this.getUpgradeStacks('swift_legs');
-    return PLAYER_CONFIG.dashCooldown * Math.pow(0.85, swift);
+    return Math.max(
+      0.38,
+      PLAYER_CONFIG.dashCooldown *
+        this.heroDef.dashCooldownMult *
+        this.metaDashCdMult *
+        Math.pow(0.85, swift)
+    );
   }
 
   public get dashCooldownRatio(): number {
@@ -189,8 +243,20 @@ export class Player {
     if (this.shieldHits <= 0) {
       this.shieldTimer = 0;
     }
-    // Brief i-frames so a single multi-hit contact never burns all 3 shield charges at once
     this.invulnTimer = 0.36;
+    return true;
+  }
+
+  /**
+   * Permanent Meta-Progression 1x Run Revive: saves the player from lethal damage once per run!
+   */
+  public tryAutoRevive(): boolean {
+    if (this.revivesRemaining <= 0) return false;
+    this.revivesRemaining -= 1;
+    this.downed = false;
+    this.hp = Math.max(1, Math.round(this.maxHp * 0.5));
+    this.invulnTimer = 1.9;
+    this.hitFlashTimer = 0.16;
     return true;
   }
 
@@ -302,10 +368,6 @@ export class Player {
     return inst;
   }
 
-  /**
-   * Adds a weapon into an empty slot, or merges two matching weapons of the same tier
-   * when slots are full (or when forceMerge is requested).
-   */
   public acquireWeapon(weaponId: WeaponId, tier: number): 'added' | 'merged' | 'full' {
     if (this.weapons.length < PLAYER_CONFIG.maxWeapons) {
       this.addWeapon(weaponId, tier);
@@ -320,7 +382,7 @@ export class Player {
   }
 
   public sellWeapon(uid: number): number {
-    if (this.weapons.length <= 1) return 0; // Always keep at least 1 weapon
+    if (this.weapons.length <= 1) return 0;
     const idx = this.weapons.findIndex((w) => w.uid === uid);
     if (idx === -1) return 0;
     const removed = this.weapons.splice(idx, 1)[0];
@@ -351,7 +413,6 @@ export class Player {
     const count = this.weapons.length;
     if (count === 0) return;
 
-    // Clean symmetric Brotato ring layout around the Grumpy Shroom
     const rx = PLAYER_CONFIG.weaponRingRadiusX;
     const ry = PLAYER_CONFIG.weaponRingRadiusY;
 
@@ -365,7 +426,6 @@ export class Player {
         const angles3 = [-Math.PI * 0.16, Math.PI + Math.PI * 0.16, Math.PI * 0.5];
         angle = angles3[i];
       } else {
-        // 4, 5, or 6 weapons evenly distributed in a crisp ring around the player
         const base = count === 4 ? -Math.PI * 0.25 : count === 6 ? -Math.PI / 6 : -Math.PI * 0.5;
         angle = base + (i * Math.PI * 2) / count;
       }
@@ -401,6 +461,7 @@ export class Player {
     }
     this.invulnTimer = Math.max(this.invulnTimer, PLAYER_CONFIG.dashIFrames);
     this.afterimageTimer = 0;
+    this.dashTrailSpawnTimer = 0;
     return true;
   }
 
@@ -409,9 +470,6 @@ export class Player {
     this.y = clamp(this.y, bounds.top + this.radius, bounds.bottom - this.radius);
   }
 
-  /**
-   * Returns true if a tiny cartoon footstep dust puff should be emitted on this tick.
-   */
   public update(dt: number, moveX: number, moveY: number, bounds: ArenaBounds): boolean {
     if (this.invulnTimer > 0) {
       this.invulnTimer = Math.max(0, this.invulnTimer - dt);
@@ -498,14 +556,16 @@ export class Player {
     return emitStepDust;
   }
 
-  public takeDamage(amount: number): boolean {
+  public takeDamage(amount: number): number {
     if (this.invulnTimer > 0 || this.downed || this.hp <= 0) {
-      return false;
+      return 0;
     }
-    this.hp = Math.max(0, this.hp - amount);
+    // Apply Armored Shroom's flat damage resistance cleanly!
+    const reduced = Math.max(1, Math.round(amount * (1 - this.heroDef.damageResist)));
+    this.hp = Math.max(0, this.hp - reduced);
     this.invulnTimer = PLAYER_CONFIG.postHitInvuln;
     this.hitFlashTimer = 0.11;
-    return true;
+    return reduced;
   }
 
   public addXpAndShards(rawXp: number, rawShards: number): LevelUpResult {
@@ -524,7 +584,6 @@ export class Player {
       this.xpToNext = Math.round(
         PLAYER_CONFIG.baseXpToLevel * Math.pow(PLAYER_CONFIG.xpLevelGrowth, this.level - 1)
       );
-      // Tangible free mushroom stat reward on every Level Up (+8 Max HP, +18 Heal, +8% DMG, +4% ATK SPD, +2.5% Move SPD)
       this.maxHp += 8;
       if (!this.downed) {
         this.hp = Math.min(this.maxHp, this.hp + 18);

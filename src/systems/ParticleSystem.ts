@@ -126,6 +126,7 @@ export class ParticleSystem {
   public readonly floatingTexts: FloatingText[] = [];
   public readonly decals: FloorDecal[] = [];
   public readonly burrowFissures: BurrowFissureSegment[] = [];
+  public damageNumbersEnabled = true;
 
   constructor() {
     this.particles = new Array<Particle>(MAX_PARTICLES);
@@ -832,8 +833,10 @@ export class ParticleSystem {
     y: number,
     text: string,
     color: string = PALETTE.white,
-    scale = 1
+    scale = 1,
+    alwaysShow = false
   ): void {
+    if (!alwaysShow && !this.damageNumbersEnabled) return;
     if (this.floatingTexts.length >= GAME_FEEL_CONFIG.maxDamageNumbers) {
       this.floatingTexts.shift();
     }
@@ -845,9 +848,78 @@ export class ParticleSystem {
       text,
       color,
       scale,
-      lifetime: 0.38,
-      maxLifetime: 0.38,
+      lifetime: alwaysShow ? 0.85 : 0.38,
+      maxLifetime: alwaysShow ? 0.85 : 0.38,
     });
+  }
+
+  public spawnBossSlamBurst(x: number, y: number, radius: number): void {
+    this.spawnShockwave(x, y, radius, '#e35d6b', 6.2, 0.32, 'ground');
+    this.spawnShockwave(x, y, radius * 0.72, PALETTE.amberBright, 4.0, 0.24, 'top');
+    this.spawnFloorDecal(x, y, radius * 0.45, PALETTE.crackDark);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + randRange(-0.15, 0.15);
+      const sp = randRange(120, 290);
+      const life = randRange(0.24, 0.42);
+      this.emitParticle(
+        x + Math.cos(a) * 18,
+        y + Math.sin(a) * 18,
+        Math.cos(a) * sp,
+        Math.sin(a) * sp - 24,
+        randRange(4.0, 6.8),
+        i % 3 === 0 ? PALETTE.amberBright : i % 2 === 0 ? PALETTE.rockHighlight : '#8f2956',
+        true,
+        1,
+        life,
+        5.2,
+        'droplet',
+        'top'
+      );
+    }
+  }
+
+  public spawnBossChestBurst(x: number, y: number): void {
+    this.spawnShockwave(x, y, 88, PALETTE.amberBright, 5.0, 0.32, 'top');
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + randRange(-0.15, 0.15);
+      const sp = randRange(80, 195);
+      const life = randRange(0.28, 0.48);
+      this.emitParticle(
+        x,
+        y,
+        Math.cos(a) * sp,
+        Math.sin(a) * sp - 36,
+        randRange(3.6, 5.8),
+        i % 2 === 0 ? PALETTE.amberBright : PALETTE.amberGold,
+        true,
+        1,
+        life,
+        4.6,
+        'spark',
+        'top'
+      );
+    }
+  }
+
+  public spawnSporeTrailPuff(x: number, y: number): void {
+    for (let i = 0; i < 3; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = randRange(24, 70);
+      this.emitParticle(
+        x + randRange(-8, 8),
+        y + randRange(-6, 6),
+        Math.cos(a) * sp,
+        Math.sin(a) * sp - 12,
+        randRange(3.0, 4.8),
+        i === 0 ? '#a5e862' : '#8063bf',
+        true,
+        0.92,
+        randRange(0.22, 0.36),
+        5.5,
+        'droplet',
+        'ground'
+      );
+    }
   }
 
   private spawnFloorDecal(x: number, y: number, radius: number, color: string): void {

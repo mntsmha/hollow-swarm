@@ -1,8 +1,10 @@
 import { Camera } from '../core/Camera';
 import {
   ArenaBounds,
+  BossLootChest,
   MapPowerUp,
   PendingBurrow,
+  SporeTrailCloud,
   TouchJoystickState,
   clamp,
 } from '../core/types';
@@ -21,6 +23,7 @@ import {
 import { BeamScorchPoint, SkyMeteor, TrackingBeamState } from './HazardSystem';
 import { ParticleLayer, ParticleSystem, SlashArc } from './ParticleSystem';
 import { ActiveShroomClone } from './PowerUpSystem';
+import { spriteAtlas } from './SpriteLoader';
 
 export interface RenderWorldState {
   time: number;
@@ -29,6 +32,8 @@ export interface RenderWorldState {
   players: Player[];
   clones: ActiveShroomClone[];
   powerUps: MapPowerUp[];
+  bossChests: BossLootChest[];
+  sporeClouds: SporeTrailCloud[];
   enemies: Enemy[];
   pendingBurrows: PendingBurrow[];
   projectiles: Projectile[];
@@ -204,6 +209,7 @@ export class RenderSystem {
     this.drawFloorDecals(ctx, camera, world.particles);
     this.drawBurrowFissures(ctx, camera, world.particles);
     this.drawAcidPuddles(ctx, camera, world.acidPuddles, world.time);
+    this.drawSporeTrailClouds(ctx, camera, world.sporeClouds, world.time);
     this.drawBeamScorchTrail(ctx, camera, world.scorchTrail);
 
     for (let i = 0; i < world.pendingBurrows.length; i++) {
@@ -213,17 +219,19 @@ export class RenderSystem {
     }
 
     this.drawChargerTelegraphs(ctx, camera, world.enemies, world.time);
+    this.drawBossSlamTelegraphs(ctx, camera, world.enemies, world.time);
     this.drawBurrowerGroundStates(ctx, camera, world.enemies, world.time);
     this.drawDronePrimeTelegraphs(ctx, camera, world.enemies, world.time);
     this.drawMeteorTelegraphs(ctx, camera, world.meteors, world.time);
     this.drawBeamGroundReticle(ctx, camera, world.beam, world.time);
     this.drawReviveCircles(ctx, camera, world.players, world.time);
 
-    // ==================== LAYER 2: GROUND PARTICLES, SHARDS & MAP POWER-UPS ====================
+    // ==================== LAYER 2: GROUND PARTICLES, SHARDS, BOSS CHESTS & MAP POWER-UPS ====================
     this.drawShockwaves(ctx, world.particles, 'ground');
     this.drawParticles(ctx, camera, world.particles, 'ground');
     this.drawXpGems(ctx, camera, world.xpGems, world.time);
     this.drawPowerUps(ctx, camera, world.powerUps, world.time);
+    this.drawBossChests(ctx, camera, world.bossChests, world.time);
 
     // ==================== LAYER 3: Y-SORTED ENEMIES, PLAYERS, CLONES & WEAPONS ====================
     this.drawSlashArcs(ctx, world.particles);
@@ -256,7 +264,7 @@ export class RenderSystem {
         e.alive &&
         e.state !== 'burrowed' &&
         e.state !== 'burrow_warn' &&
-        camera.isPointVisible(e.x, e.y, e.radius + 72)
+        camera.isPointVisible(e.x, e.y, e.radius + 92)
       ) {
         pushActor('enemy', e.y, e);
       }
@@ -311,7 +319,7 @@ export class RenderSystem {
       this.drawDamageFlash(ctx, w, h, world.damageVignetteAlpha);
     }
 
-    if (world.joystick.active) {
+    if (world.joystick.active || (world.joystick.mode === 'fixed' && !world.isMenuPreview)) {
       this.drawMinimalJoystick(ctx, world.joystick);
     }
   }
@@ -1409,6 +1417,163 @@ export class RenderSystem {
     }
   }
 
+  private drawSporeTrailClouds(
+    ctx: CanvasRenderingContext2D,
+    camera: Camera,
+    clouds: SporeTrailCloud[],
+    time: number
+  ): void {
+    for (let i = 0; i < clouds.length; i++) {
+      const c = clouds[i];
+      if (!camera.isPointVisible(c.x, c.y, c.radius + 16)) continue;
+      const ratio = clamp(c.lifetime / Math.max(0.05, c.maxLifetime), 0, 1);
+      const scale = 0.72 + 0.28 * Math.sqrt(ratio);
+      const fade = clamp(ratio * 2.0, 0, 1);
+      const r = c.radius * scale;
+
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.globalAlpha = 0.72 * fade;
+
+      // Flat matte night-violet toxic spore cloud with crisp ink border (zero shadowBlur!)
+      ctx.fillStyle = '#5a3f8a';
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r, r * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Rising matte toxic-lime spore bubbles inside cloud
+      ctx.fillStyle = '#a5e862';
+      for (let b = 0; b < 3; b++) {
+        const ang = c.id * 1.9 + b * 2.1 + time * 1.4;
+        const bx = Math.cos(ang) * r * 0.42;
+        const by = Math.sin(ang) * r * 0.28;
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.5 + (b % 2) * 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawBossSlamTelegraphs(
+    ctx: CanvasRenderingContext2D,
+    camera: Camera,
+    enemies: Enemy[],
+    time: number
+  ): void {
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e.alive || e.archetype !== 'boss_brood_queen' || e.state !== 'boss_slam_windup') continue;
+      const slamR = e.bossSlamRadius;
+      if (!camera.isPointVisible(e.x, e.y, slamR + 30)) continue;
+
+      const prog = clamp(e.bossSlamProgress, 0, 1);
+      const flash = prog > 0.72 && Math.floor(time * 24) % 2 === 0;
+
+      ctx.save();
+      ctx.translate(e.x, e.y);
+
+      // Matte dark-crimson seismic danger zone
+      ctx.fillStyle = 'rgba(181, 52, 71, 0.2)';
+      ctx.beginPath();
+      ctx.arc(0, 0, slamR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Expanding timing disc showing exact slam moment
+      ctx.fillStyle = flash ? 'rgba(227, 93, 107, 0.46)' : 'rgba(181, 52, 71, 0.34)';
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(12, slamR * prog), 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crisp solid outer ring with thick black ink stroke
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 6.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, slamR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = flash ? PALETTE.amberBright : '#e35d6b';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, slamR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  private drawBossChests(
+    ctx: CanvasRenderingContext2D,
+    camera: Camera,
+    chests: BossLootChest[],
+    time: number
+  ): void {
+    const sprite = spriteAtlas.getBossChest();
+    for (let i = 0; i < chests.length; i++) {
+      const ch = chests[i];
+      if (ch.opened || !camera.isPointVisible(ch.x, ch.y, 72)) continue;
+
+      const bob = Math.sin(time * 4.2 + ch.id) * 3.5;
+      const pulse = 1 + Math.sin(time * 5.6 + ch.id) * 0.08;
+
+      ctx.save();
+      ctx.translate(ch.x, ch.y);
+
+      // Matte golden pickup ring on floor (no neon/gradient)
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 5.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 14, 34 * pulse, 18 * pulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = PALETTE.amberBright;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 14, 34 * pulse, 18 * pulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Drop shadow
+      ctx.fillStyle = 'rgba(11, 10, 12, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(0, 15, 24, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Boss loot chest sprite
+      ctx.translate(0, bob - 10);
+      if (sprite) {
+        const size = 66;
+        ctx.drawImage(sprite, -size * 0.5, -size * 0.5, size, size);
+      } else {
+        ctx.fillStyle = '#9c5c2e';
+        ctx.strokeStyle = PALETTE.outline;
+        ctx.lineWidth = 3.6;
+        ctx.beginPath();
+        ctx.roundRect(-22, -16, 44, 32, 6);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // 2 tiny orbiting golden spore sparkles (flat circles with black ink)
+      for (let s = 0; s < 2; s++) {
+        const a = time * 2.8 + s * Math.PI;
+        const sx = Math.cos(a) * 30;
+        const sy = Math.sin(a) * 14 - 4;
+        ctx.fillStyle = PALETTE.amberBright;
+        ctx.strokeStyle = PALETTE.outline;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
   private drawChargerTelegraphs(
     ctx: CanvasRenderingContext2D,
     camera: Camera,
@@ -1417,15 +1582,17 @@ export class RenderSystem {
   ): void {
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
-      if (!e.alive || e.archetype !== 'charger' || e.state !== 'windup') continue;
-      if (!camera.isPointVisible(e.x, e.y, e.telegraphLength + 40)) continue;
+      const isChargerWindup = e.archetype === 'charger' && e.state === 'windup';
+      const isBossChargeWindup = e.archetype === 'boss_brood_queen' && e.state === 'boss_charge_windup';
+      if (!e.alive || (!isChargerWindup && !isBossChargeWindup)) continue;
+      if (!camera.isPointVisible(e.x, e.y, e.telegraphLength + 60)) continue;
 
       const angle = Math.atan2(e.telegraphDirY, e.telegraphDirX);
       const startX = e.radius + 14;
       const laneLen = Math.max(96, e.telegraphLength - startX * 0.45);
       const endX = startX + laneLen;
-      const halfW = e.radius * 0.6;
-      const tipLen = 28;
+      const halfW = isBossChargeWindup ? e.radius * 0.72 : e.radius * 0.6;
+      const tipLen = isBossChargeWindup ? 36 : 28;
       const prog = e.telegraphProgress;
       const fillEndX = startX + laneLen * prog;
       const pulseFast = prog > 0.72 && Math.floor(time * 22) % 2 === 0;
@@ -1450,23 +1617,27 @@ export class RenderSystem {
       };
 
       traceArrowCorridor(endX);
-      ctx.fillStyle = 'rgba(26, 16, 18, 0.34)';
+      ctx.fillStyle = 'rgba(26, 16, 18, 0.36)';
       ctx.fill();
 
       ctx.save();
       traceArrowCorridor(endX);
       ctx.clip();
 
-      ctx.fillStyle = pulseFast ? 'rgba(218, 90, 44, 0.56)' : 'rgba(186, 46, 42, 0.42)';
+      ctx.fillStyle = pulseFast
+        ? 'rgba(218, 90, 44, 0.58)'
+        : isBossChargeWindup
+          ? 'rgba(181, 52, 71, 0.48)'
+          : 'rgba(186, 46, 42, 0.42)';
       ctx.fillRect(startX, -halfW - 2, Math.max(0, fillEndX - startX), halfW * 2 + 4);
 
       ctx.fillStyle = PALETTE.amberBright;
       ctx.fillRect(fillEndX - 3.5, -halfW - 2, 4.5, halfW * 2 + 4);
 
-      const spacing = 42;
+      const spacing = isBossChargeWindup ? 48 : 42;
       const scroll = (time * 130) % spacing;
       ctx.strokeStyle = pulseFast ? PALETTE.warmBone : PALETTE.amberBright;
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = isBossChargeWindup ? 3.2 : 2.6;
       for (let cx = startX + 14 + scroll; cx < endX - 18; cx += spacing) {
         ctx.beginPath();
         ctx.moveTo(cx - 8, -halfW * 0.5);
@@ -1478,12 +1649,12 @@ export class RenderSystem {
 
       traceArrowCorridor(endX);
       ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = 4.8;
+      ctx.lineWidth = isBossChargeWindup ? 5.6 : 4.8;
       ctx.stroke();
 
       traceArrowCorridor(endX);
       ctx.strokeStyle = pulseFast ? PALETTE.amberBright : '#d9483b';
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = isBossChargeWindup ? 2.6 : 2.2;
       ctx.stroke();
 
       ctx.restore();
@@ -1842,34 +2013,49 @@ export class RenderSystem {
       ctx.fill();
     } else {
       const shadowY =
-        e.archetype === 'charger'
-          ? 26.5
-          : e.archetype === 'spitter'
-            ? 20.5
-            : e.archetype === 'burrower'
-              ? 19.5
-              : 17.5;
-      ctx.fillStyle = 'rgba(11, 10, 12, 0.34)';
+        e.archetype === 'boss_brood_queen'
+          ? 43.0
+          : e.archetype === 'charger'
+            ? 26.5
+            : e.archetype === 'spitter'
+              ? 20.5
+              : e.archetype === 'burrower'
+                ? 19.5
+                : 17.5;
+      ctx.fillStyle = e.isBoss ? 'rgba(11, 10, 12, 0.44)' : 'rgba(11, 10, 12, 0.34)';
       ctx.beginPath();
-      ctx.ellipse(0, shadowY, e.radius * 1.15, e.radius * 0.44, 0, 0, Math.PI * 2);
+      ctx.ellipse(
+        0,
+        shadowY,
+        e.isBoss ? e.radius * 1.28 : e.radius * 1.15,
+        e.isBoss ? e.radius * 0.48 : e.radius * 0.44,
+        0,
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
     }
 
     if (
       (e.archetype === 'charger' && e.state === 'windup') ||
-      (e.archetype === 'drone' && e.state === 'prime')
+      (e.archetype === 'drone' && e.state === 'prime') ||
+      (e.archetype === 'boss_brood_queen' &&
+        (e.state === 'boss_charge_windup' || e.state === 'boss_slam_windup'))
     ) {
       const jitter =
         e.archetype === 'drone'
           ? 2.2 + e.primeProgress * 4.0
-          : 1.5 + e.telegraphProgress * 3.2;
+          : e.archetype === 'boss_brood_queen'
+            ? 2.2 + Math.max(e.telegraphProgress, e.bossSlamProgress) * 4.2
+            : 1.5 + e.telegraphProgress * 3.2;
       ctx.translate(Math.sin(time * 80 + e.id) * jitter * 0.5, Math.cos(time * 74 + e.id) * jitter * 0.5);
     }
 
     // Zero runtime offscreen buffer! Uses pre-baked white-flash sprite directly when flash === true
     drawCartoonEnemyLocal(ctx, e, time, flash);
 
-    if (e.hp < e.maxHp && e.archetype !== 'swarmer' && e.state !== 'prime') {
+    // Boss uses the wide top HUD Boss Bar instead of a tiny floating bar
+    if (!e.isBoss && e.hp < e.maxHp && e.archetype !== 'swarmer' && e.state !== 'prime') {
       const bw = e.radius * 1.9;
       const bh = 6;
       const bx = -bw * 0.5;
@@ -2026,7 +2212,9 @@ export class RenderSystem {
     for (let i = 0; i < particles.slashArcs.length; i++) {
       const sl = particles.slashArcs[i];
       const ratio = clamp(sl.lifetime / sl.maxLifetime, 0, 1);
-      const fade = Math.pow(ratio, 0.72);
+      if (ratio <= 0.24) continue;
+      const cleanRatio = (ratio - 0.24) / 0.76;
+      const fade = Math.pow(cleanRatio, 0.72);
       const progress = 1 - ratio;
 
       ctx.save();
@@ -2038,7 +2226,7 @@ export class RenderSystem {
         const offsets = [-11, 0, 11];
         for (let c = 0; c < offsets.length; c++) {
           const rOuter = sl.outerRadius + offsets[c] * 0.75 + progress * 7;
-          const maxThick = (c === 1 ? 11.5 : 8.0) * (0.28 + 0.72 * ratio);
+          const maxThick = (c === 1 ? 11.5 : 8.0) * (0.32 + 0.68 * cleanRatio);
           const spanScale = c === 1 ? 1.0 : 0.86;
           this.drawTaperedCrescent(
             ctx,
@@ -2052,9 +2240,9 @@ export class RenderSystem {
           );
         }
       } else {
-        // Single crisp pure-white cutting crescent locked tightly to actual Bone Scythe blade reach (ZERO wide gray outer arc!)
+        // Single crisp pure-white cutting crescent locked tightly to actual Bone Scythe blade reach (ZERO lingering thin gray line!)
         const rOuter = sl.outerRadius;
-        const maxThick = Math.min(20, sl.outerRadius * 0.19) * (0.25 + 0.75 * ratio);
+        const maxThick = Math.min(20, sl.outerRadius * 0.2) * (0.38 + 0.62 * cleanRatio);
         this.drawTaperedCrescent(
           ctx,
           sl,
@@ -2062,7 +2250,7 @@ export class RenderSystem {
           maxThick,
           sl.arcSpan,
           '#ffffff',
-          fade * 0.92,
+          fade * 0.94,
           0
         );
       }
@@ -2257,20 +2445,27 @@ export class RenderSystem {
   }
 
   private drawMinimalJoystick(ctx: CanvasRenderingContext2D, joy: TouchJoystickState): void {
+    const ox = joy.active ? joy.originX : joy.fixedAnchorX;
+    const oy = joy.active ? joy.originY : joy.fixedAnchorY;
+    const cx = joy.active ? joy.currentX : joy.fixedAnchorX;
+    const cy = joy.active ? joy.currentY : joy.fixedAnchorY;
+    const thumbR = Math.round(joy.maxRadius * 0.36);
+
     ctx.save();
-    ctx.fillStyle = 'rgba(26, 22, 33, 0.44)';
-    ctx.strokeStyle = 'rgba(240, 230, 210, 0.5)';
-    ctx.lineWidth = 2.8;
+    ctx.globalAlpha = joy.active ? 1 : 0.48;
+    ctx.fillStyle = 'rgba(26, 22, 33, 0.48)';
+    ctx.strokeStyle = 'rgba(240, 230, 210, 0.56)';
+    ctx.lineWidth = 3.0;
     ctx.beginPath();
-    ctx.arc(joy.originX, joy.originY, joy.maxRadius, 0, Math.PI * 2);
+    ctx.arc(ox, oy, joy.maxRadius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(240, 230, 210, 0.84)';
+    ctx.fillStyle = 'rgba(240, 230, 210, 0.88)';
     ctx.strokeStyle = PALETTE.outline;
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = 3.0;
     ctx.beginPath();
-    ctx.arc(joy.currentX, joy.currentY, 19, 0, Math.PI * 2);
+    ctx.arc(cx, cy, thumbR, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
