@@ -4,7 +4,6 @@ import {
   EnemyBehaviorState,
   EnemyDefinition,
   clamp,
-  dist,
   normalize,
   randRange,
 } from '../core/types';
@@ -25,7 +24,7 @@ export type EnemyActionEvent =
       damage: number;
     }
   | { type: 'burrow_dive'; x: number; y: number }
-  | { type: 'burrow_trail'; x: number; y: number; dirX: number; dirY: number }
+  | { type: 'burrow_trail'; x1: number; y1: number; x2: number; y2: number }
   | {
       type: 'burrow_emerge';
       x: number;
@@ -97,6 +96,10 @@ export class Enemy {
   public stateTimer = 0;
   public actionCooldown: number;
 
+  // Stealth-confusion wander state
+  private wanderAngle = Math.random() * Math.PI * 2;
+  private wanderTimer = 0;
+
   // Charger telegraph state
   public telegraphDirX = 1;
   public telegraphDirY = 0;
@@ -117,6 +120,8 @@ export class Enemy {
   public burrowDiveProgress = 0;
   public burrowWarnProgress = 0;
   public burrowTrailTimer = 0;
+  public burrowLastX = 0;
+  public burrowLastY = 0;
   public burrowTargetX = 0;
   public burrowTargetY = 0;
 
@@ -264,7 +269,8 @@ export class Enemy {
     playerY: number,
     playerVx: number,
     playerVy: number,
-    bounds: ArenaBounds
+    bounds: ArenaBounds,
+    targetVisible = true
   ): EnemyActionEvent | null {
     if (!this.alive) return null;
 
@@ -294,7 +300,11 @@ export class Enemy {
 
     let event: EnemyActionEvent | null = null;
 
-    if (this.archetype === 'swarmer') {
+    // When all players are Stealthed, enemies lose tracking & wander aimlessly!
+    // (Primed drones still finish their countdown so they don't freeze mid-blast.)
+    if (!targetVisible && this.state !== 'prime' && this.state !== 'burrow_warn') {
+      this.updateStealthWander(dt, bounds);
+    } else if (this.archetype === 'swarmer') {
       this.updateSwarmer(dt, playerX, playerY);
     } else if (this.archetype === 'charger') {
       event = this.updateCharger(dt, playerX, playerY);
@@ -356,10 +366,12 @@ export class Enemy {
       this.vy = 0;
     }
 
-    // Moonwalk Fix: face horizontally toward the player while pursuing/aiming,
-    // or strictly along charge direction during Charger windup/charge.
     const dxToPlayer = playerX - this.x;
-    if (this.archetype === 'charger' && (this.state === 'windup' || this.state === 'charge')) {
+    if (!targetVisible) {
+      if (Math.abs(this.vx) > 8) {
+        this.facingSign = this.vx >= 0 ? 1 : -1;
+      }
+    } else if (this.archetype === 'charger' && (this.state === 'windup' || this.state === 'charge')) {
       if (Math.abs(this.telegraphDirX) > 0.04) {
         this.facingSign = this.telegraphDirX >= 0 ? 1 : -1;
       }
@@ -377,9 +389,10 @@ export class Enemy {
       }
     }
 
-    // Sync leg gait cleanly to voluntary walking movement (never spinning backwards during knockback!)
-    const stepped = Math.hypot(this.x - prevX, this.y - prevY);
-    const voluntaryStep = Math.hypot(this.vx, this.vy) * dt;
+    const dxStep = this.x - prevX;
+    const dyStep = this.y - prevY;
+    const stepped = Math.sqrt(dxStep * dxStep + dyStep * dyStep);
+    const voluntaryStep = Math.sqrt(this.vx * this.vx + this.vy * this.vy) * dt;
     const walkStep = Math.min(stepped, voluntaryStep);
     const walkSpeed = dt > 0.0001 ? walkStep / dt : 0;
     const targetSpeedRatio = clamp(walkSpeed / Math.max(1, this.speed), 0, 1.5);
@@ -404,8 +417,8 @@ export class Enemy {
           type: 'charge_dust',
           x: this.x,
           y: this.y + this.radius * 0.55,
-          dirX: -(this.x - prevX) * inv,
-          dirY: -(this.y - prevY) * inv,
+          dirX: -dxStep * inv,
+          dirY: -dyStep * inv,
           heavy: this.archetype === 'charger' && this.state === 'charge',
         };
       }
@@ -414,12 +427,39 @@ export class Enemy {
     return event;
   }
 
+  private updateStealthWander(dt: number, bounds: ArenaBounds): void {
+    if (this.state === 'windup' || this.state === 'aim') {
+      this.state = 'chase';
+      this.telegraphProgress = 0;
+      this.spitChargeRatio = 0;
+      this.emberChargeRatio = 0;
+    }
+    this.wanderTimer -= dt;
+    if (this.wanderTimer <= 0) {
+      this.wanderTimer = randRange(0.75, 1.6);
+      this.wanderAngle += randRange(-1.4, 1.4);
+    }
+    // Gently steer inward if wandering near walls
+    const pad = 64;
+    if (this.x < bounds.left + pad || this.x > bounds.right - pad || this.y < bounds.top + pad || this.y > bounds.bottom - pad) {
+      const cx = (bounds.left + bounds.right) * 0.5;
+      const cy = (bounds.top + bounds.bottom) * 0.5;
+      this.wanderAngle = Math.atan2(cy - this.y, cx - this.x) + randRange(-0.5, 0.5);
+    }
+    const wanderSpeed = this.speed * 0.62;
+    const smooth = 1 - Math.exp(-5.5 * dt);
+    this.vx += (Math.cos(this.wanderAngle) * wanderSpeed - this.vx) * smooth;
+    this.vy += (Math.sin(this.wanderAngle) * wanderSpeed - this.vy) * smooth;
+    this.facingAngle = this.wanderAngle;
+  }
+
   private updateSwarmer(dt: number, playerX: number, playerY: number): void {
-    // Subtle personal flanking angle offset per Swarmer so packs fan out into an encircling swarm
-    const d = dist(this.x, this.y, playerX, playerY);
-    const flankStrength = clamp((d - 65) / 180, 0, 1);
+    const dx = playerX - this.x;
+    const dy = playerY - this.y;
+    const dSq = dx * dx + dy * dy;
+    const flankStrength = dSq > 65 * 65 ? clamp((Math.sqrt(dSq) - 65) / 180, 0, 1) : 0;
     const flankOffset = Math.sin(this.weaveSeed * 2.3) * 0.42 * flankStrength;
-    const baseAngle = Math.atan2(playerY - this.y, playerX - this.x);
+    const baseAngle = Math.atan2(dy, dx);
     const weave = Math.sin(this.animPhase * 0.55 + this.weaveSeed) * 0.24;
     const moveAngle = baseAngle + flankOffset + weave;
 
@@ -433,7 +473,9 @@ export class Enemy {
   }
 
   private updateCharger(dt: number, playerX: number, playerY: number): EnemyActionEvent | null {
-    const distance = dist(this.x, this.y, playerX, playerY);
+    const dx = playerX - this.x;
+    const dy = playerY - this.y;
+    const dSq = dx * dx + dy * dy;
     const triggerRange = this.def.chargeTriggerRange ?? 330;
     const windupTime = this.def.chargeWindup ?? 0.72;
     const chargeDuration = this.def.chargeDuration ?? 0.52;
@@ -443,13 +485,13 @@ export class Enemy {
     if (this.state === 'chase') {
       this.telegraphProgress = 0;
       this.chargeBackstep += (0 - this.chargeBackstep) * (1 - Math.exp(-10 * dt));
-      const dir = normalize(playerX - this.x, playerY - this.y);
+      const dir = normalize(dx, dy);
       const smooth = 1 - Math.exp(-5.5 * dt);
       this.vx += (dir.x * this.speed - this.vx) * smooth;
       this.vy += (dir.y * this.speed - this.vy) * smooth;
       this.facingAngle = Math.atan2(dir.y, dir.x);
 
-      if (distance <= triggerRange && distance > 60 && this.actionCooldown <= 0) {
+      if (dSq <= triggerRange * triggerRange && dSq > 60 * 60 && this.actionCooldown <= 0) {
         this.state = 'windup';
         this.stateTimer = windupTime;
         this.telegraphDirX = dir.x;
@@ -481,7 +523,7 @@ export class Enemy {
       this.chargeBackstep = Math.sin(this.telegraphProgress * Math.PI * 0.85);
 
       if (this.telegraphProgress < 0.34) {
-        const dir = normalize(playerX - this.x, playerY - this.y);
+        const dir = normalize(dx, dy);
         this.telegraphDirX = dir.x;
         this.telegraphDirY = dir.y;
         this.facingAngle = Math.atan2(dir.y, dir.x);
@@ -560,11 +602,13 @@ export class Enemy {
     playerVx: number,
     playerVy: number
   ): EnemyActionEvent | null {
-    const distance = dist(this.x, this.y, playerX, playerY);
+    const dx = playerX - this.x;
+    const dy = playerY - this.y;
+    const dSq = dx * dx + dy * dy;
     const preferred = this.def.preferredRange ?? 280;
     const retreat = this.def.retreatRange ?? 148;
     const windup = this.def.spitWindup ?? 0.58;
-    const dir = normalize(playerX - this.x, playerY - this.y);
+    const dir = normalize(dx, dy);
 
     this.facingAngle = Math.atan2(dir.y, dir.x);
 
@@ -583,7 +627,7 @@ export class Enemy {
         this.actionCooldown = this.def.spitCooldown ?? 2.35;
 
         const projSpeed = this.def.spitProjectileSpeed ?? 315;
-        const leadTime = clamp(distance / projSpeed, 0, 0.4) * 0.4;
+        const leadTime = clamp(Math.sqrt(dSq) / projSpeed, 0, 0.4) * 0.4;
         const aimDir = normalize(
           playerX + playerVx * leadTime - this.x,
           playerY + playerVy * leadTime - this.y
@@ -610,7 +654,7 @@ export class Enemy {
     this.spitChargeRatio = 0;
     this.spitSacInflate += (0 - this.spitSacInflate) * (1 - Math.exp(-9 * dt));
 
-    if (distance < retreat) {
+    if (dSq < retreat * retreat) {
       this.state = 'retreat';
       const strafeSign = this.weaveSeed > Math.PI ? 1 : -1;
       const moveDir = normalize(
@@ -620,7 +664,7 @@ export class Enemy {
       const smooth = 1 - Math.exp(-7 * dt);
       this.vx += (moveDir.x * this.speed * 0.92 - this.vx) * smooth;
       this.vy += (moveDir.y * this.speed * 0.92 - this.vy) * smooth;
-    } else if (distance > preferred + 35) {
+    } else if (dSq > (preferred + 35) * (preferred + 35)) {
       this.state = 'chase';
       const smooth = 1 - Math.exp(-7 * dt);
       this.vx += (dir.x * this.speed - this.vx) * smooth;
@@ -634,7 +678,7 @@ export class Enemy {
       this.vy += (strafeY * this.speed * 0.55 - this.vy) * smooth;
     }
 
-    if (distance <= preferred + 95 && this.actionCooldown <= 0) {
+    if (dSq <= (preferred + 95) * (preferred + 95) && this.actionCooldown <= 0) {
       this.state = 'aim';
       this.stateTimer = windup;
       this.spitChargeRatio = 0;
@@ -643,14 +687,10 @@ export class Enemy {
     return null;
   }
 
-  /**
-   * Tunnel Burrower (نملة الأنفاق):
-   * Walks above ground -> dives underground (untargetable!) -> tunnels rapidly toward player
-   * leaving visible dirt cracks & mounds -> pauses 0.5s with trembling dirt warning ->
-   * erupts with surprise burst + 3 scattered pebbles, then remains vulnerable on surface!
-   */
   private updateBurrower(dt: number, playerX: number, playerY: number): EnemyActionEvent | null {
-    const distance = dist(this.x, this.y, playerX, playerY);
+    const dx = playerX - this.x;
+    const dy = playerY - this.y;
+    const dSq = dx * dx + dy * dy;
     const diveDur = this.def.burrowDiveDuration ?? 0.32;
     const warnDur = this.def.burrowWarnDuration ?? 0.5;
     const burrowSpeed = this.speed * (this.def.burrowSpeedMult ?? 2.08);
@@ -659,13 +699,13 @@ export class Enemy {
     if (this.state === 'chase') {
       this.burrowDiveProgress = 0;
       this.burrowWarnProgress = 0;
-      const dir = normalize(playerX - this.x, playerY - this.y);
+      const dir = normalize(dx, dy);
       const smooth = 1 - Math.exp(-8 * dt);
       this.vx += (dir.x * this.speed - this.vx) * smooth;
       this.vy += (dir.y * this.speed - this.vy) * smooth;
       this.facingAngle = Math.atan2(dir.y, dir.x);
 
-      if (this.actionCooldown <= 0 && distance > 88) {
+      if (this.actionCooldown <= 0 && dSq > 88 * 88) {
         this.state = 'burrow_dive';
         this.stateTimer = diveDur;
         this.burrowDiveProgress = 0;
@@ -685,7 +725,9 @@ export class Enemy {
       if (this.stateTimer <= 0) {
         this.state = 'burrowed';
         this.stateTimer = this.def.burrowMaxDuration ?? 2.45;
-        this.burrowTrailTimer = 0.02;
+        this.burrowTrailTimer = 0.04;
+        this.burrowLastX = this.x;
+        this.burrowLastY = this.y;
         this.kbX = 0;
         this.kbY = 0;
       }
@@ -694,7 +736,7 @@ export class Enemy {
 
     if (this.state === 'burrowed') {
       this.stateTimer -= dt;
-      const dir = normalize(playerX - this.x, playerY - this.y);
+      const dir = normalize(dx, dy);
       const smooth = 1 - Math.exp(-6.5 * dt);
       this.vx += (dir.x * burrowSpeed - this.vx) * smooth;
       this.vy += (dir.y * burrowSpeed - this.vy) * smooth;
@@ -703,28 +745,36 @@ export class Enemy {
       let trailEv: EnemyActionEvent | null = null;
       this.burrowTrailTimer -= dt;
       if (this.burrowTrailTimer <= 0) {
-        this.burrowTrailTimer = 0.075;
+        this.burrowTrailTimer = 0.07;
+        const x1 = this.burrowLastX;
+        const y1 = this.burrowLastY;
+        this.burrowLastX = this.x;
+        this.burrowLastY = this.y;
         trailEv = {
           type: 'burrow_trail',
-          x: this.x,
-          y: this.y,
-          dirX: dir.x,
-          dirY: dir.y,
+          x1,
+          y1,
+          x2: this.x,
+          y2: this.y,
         };
       }
 
-      if (distance <= emergeRange || this.stateTimer <= 0) {
+      if (dSq <= emergeRange * emergeRange || this.stateTimer <= 0) {
         this.state = 'burrow_warn';
         this.stateTimer = warnDur;
         this.burrowWarnProgress = 0;
         this.vx = 0;
         this.vy = 0;
+        const x1 = this.burrowLastX;
+        const y1 = this.burrowLastY;
+        this.burrowLastX = this.x;
+        this.burrowLastY = this.y;
         return {
           type: 'burrow_trail',
-          x: this.x,
-          y: this.y,
-          dirX: dir.x,
-          dirY: dir.y,
+          x1,
+          y1,
+          x2: this.x,
+          y2: this.y,
         };
       }
       return trailEv;
@@ -772,21 +822,22 @@ export class Enemy {
     playerVx: number,
     playerVy: number
   ): EnemyActionEvent | null {
-    const distance = dist(this.x, this.y, playerX, playerY);
+    const dx = playerX - this.x;
+    const dy = playerY - this.y;
+    const dSq = dx * dx + dy * dy;
     const preferred = this.def.preferredRange ?? 235;
     const retreat = this.def.retreatRange ?? 135;
     const windup = this.def.emberWindup ?? 0.35;
-    const dir = normalize(playerX - this.x, playerY - this.y);
+    const dir = normalize(dx, dy);
     this.facingAngle = Math.atan2(dir.y, dir.x);
 
-    // Handle 2nd rapid follow-up ember fireball on advanced waves (Wave 4+)
     if (this.emberBurstRemaining > 0) {
       this.emberBurstTimer -= dt;
       if (this.emberBurstTimer <= 0) {
         this.emberBurstRemaining -= 1;
         this.emberBurstTimer = 0.16;
         const projSpeed = this.def.emberProjectileSpeed ?? 385;
-        const leadTime = clamp(distance / projSpeed, 0, 0.3) * 0.35;
+        const leadTime = clamp(Math.sqrt(dSq) / projSpeed, 0, 0.3) * 0.35;
         const aimDir = normalize(
           playerX + playerVx * leadTime - this.x,
           playerY + playerVy * leadTime - this.y
@@ -817,13 +868,12 @@ export class Enemy {
         this.actionCooldown = (this.def.emberCooldown ?? 2.1) * randRange(0.88, 1.15);
 
         const projSpeed = this.def.emberProjectileSpeed ?? 385;
-        const leadTime = clamp(distance / projSpeed, 0, 0.32) * 0.32;
+        const leadTime = clamp(Math.sqrt(dSq) / projSpeed, 0, 0.32) * 0.32;
         const aimDir = normalize(
           playerX + playerVx * leadTime - this.x,
           playerY + playerVy * leadTime - this.y
         );
 
-        // Wave 4+ unlocks a swift 2-fireball burst!
         if (this.waveNumber >= 4) {
           this.emberBurstRemaining = 1;
           this.emberBurstTimer = 0.17;
@@ -852,10 +902,10 @@ export class Enemy {
 
     let moveX: number;
     let moveY: number;
-    if (distance < retreat) {
+    if (dSq < retreat * retreat) {
       moveX = -dir.x * 0.85 + perpX * 0.65;
       moveY = -dir.y * 0.85 + perpY * 0.65;
-    } else if (distance > preferred + 45) {
+    } else if (dSq > (preferred + 45) * (preferred + 45)) {
       moveX = dir.x * 0.92 + perpX * (0.45 + swoop);
       moveY = dir.y * 0.92 + perpY * (0.45 + swoop);
     } else {
@@ -868,7 +918,7 @@ export class Enemy {
     this.vx += (norm.x * this.speed - this.vx) * smooth;
     this.vy += (norm.y * this.speed - this.vy) * smooth;
 
-    if (distance <= preferred + 125 && this.actionCooldown <= 0) {
+    if (dSq <= (preferred + 125) * (preferred + 125) && this.actionCooldown <= 0) {
       this.state = 'aim';
       this.stateTimer = windup;
       this.emberChargeRatio = 0;
@@ -877,15 +927,10 @@ export class Enemy {
     return null;
   }
 
-  /**
-   * Kamikaze Drone Bug (الدرون المفخّخ):
-   * Accelerates relentlessly at top speed toward the player. Once within blast trigger range
-   * (OR when its HP reaches 0!), locks in place for 0.55s with a filling crimson blast warning
-   * ring + fast escalating warning beeps, then explodes for heavy AoE damage to BOTH the player
-   * AND nearby enemies!
-   */
   private updateDrone(dt: number, playerX: number, playerY: number): EnemyActionEvent | null {
-    const distance = dist(this.x, this.y, playerX, playerY);
+    const dx = playerX - this.x;
+    const dy = playerY - this.y;
+    const dSq = dx * dx + dy * dy;
     const triggerRange = this.def.droneTriggerRange ?? 66;
     const primeDuration = this.def.dronePrimeDuration ?? 0.55;
 
@@ -910,7 +955,6 @@ export class Enemy {
         };
       }
 
-      // Emit 4 crisp escalating warning beeps across the 0.55s countdown!
       const beepThresholds = [0.02, 0.28, 0.54, 0.78];
       if (
         this.droneBeepStep < beepThresholds.length &&
@@ -927,19 +971,18 @@ export class Enemy {
       return null;
     }
 
-    // Accelerating lock-on rush toward player
     const accelRate = this.def.droneAccelRate ?? 0.42;
     const maxMult = this.def.droneMaxSpeedMult ?? 1.48;
     this.droneAccel = Math.min(maxMult, this.droneAccel + accelRate * dt);
 
-    const dir = normalize(playerX - this.x, playerY - this.y);
+    const dir = normalize(dx, dy);
     const targetSpeed = this.speed * this.droneAccel;
     const smooth = 1 - Math.exp(-7.5 * dt);
     this.vx += (dir.x * targetSpeed - this.vx) * smooth;
     this.vy += (dir.y * targetSpeed - this.vy) * smooth;
     this.facingAngle = Math.atan2(dir.y, dir.x);
 
-    if (distance <= triggerRange) {
+    if (dSq <= triggerRange * triggerRange) {
       this.startDronePrime(false);
       this.droneBeepStep = 1;
       return {
@@ -951,7 +994,7 @@ export class Enemy {
     }
 
     this.droneBuzzCooldown -= dt;
-    if (this.droneBuzzCooldown <= 0 && distance < 260) {
+    if (this.droneBuzzCooldown <= 0 && dSq < 260 * 260) {
       this.droneBuzzCooldown = 1.15;
       return { type: 'drone_buzz', x: this.x, y: this.y };
     }

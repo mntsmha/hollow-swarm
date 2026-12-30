@@ -302,6 +302,36 @@ export interface TouchJoystickState {
   maxRadius: number;
 }
 
+export type PowerUpKind = 'stealth' | 'clone' | 'shield' | 'mega_bomb';
+
+export type PlayerVariant = 'host' | 'guest';
+
+export type CoopRole = 'solo' | 'host' | 'guest';
+
+export interface MapPowerUp {
+  id: number;
+  kind: PowerUpKind;
+  x: number;
+  y: number;
+  lifetime: number;
+  maxLifetime: number;
+  bobOffset: number;
+}
+
+export interface ActivePowerUpBadge {
+  kind: Exclude<PowerUpKind, 'mega_bomb'>;
+  ratio: number; // 0..1 remaining time
+  charges?: number; // shield hits left
+}
+
+export interface TeammateHudSnapshot {
+  hp: number;
+  maxHp: number;
+  downed: boolean;
+  reviveProgress: number;
+  variant: PlayerVariant;
+}
+
 export interface RunStats {
   wave: number;
   kills: number;
@@ -311,6 +341,7 @@ export interface RunStats {
   damageDealt: number;
   dashesUsed: number;
   weapons: { weaponId: WeaponId; tier: number }[];
+  isCoop?: boolean;
 }
 
 export interface HudSnapshot {
@@ -326,6 +357,9 @@ export interface HudSnapshot {
   shards: number;
   dashCooldownRatio: number;
   isDashing: boolean;
+  downed?: boolean;
+  activePowerUps: ActivePowerUpBadge[];
+  teammate: TeammateHudSnapshot | null;
 }
 
 export function clamp(value: number, min: number, max: number): number {

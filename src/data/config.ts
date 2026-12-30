@@ -66,6 +66,15 @@ export const PLAYER_CONFIG = {
   xpLevelGrowth: 1.38,
 } as const;
 
+export function getOptimalDpr(): number {
+  const raw = window.devicePixelRatio || 1;
+  const isMobile =
+    (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
+    Math.min(window.innerWidth, window.innerHeight) <= 540 ||
+    'ontouchstart' in window;
+  return Math.min(Math.max(raw, 1), isMobile ? 1.5 : 2);
+}
+
 export const GAME_FEEL_CONFIG = {
   hitFlashDuration: 0.075, // Exact 75ms 100% solid #FFFFFF white flash
   hitStopLight: 0.015,
@@ -73,9 +82,33 @@ export const GAME_FEEL_CONFIG = {
   hitStopPlayerHurt: 0.045,
   waveClearDelay: 0.85,
   burrowTelegraphDuration: 0.8, // Exact 0.8s pulsing red X spawn marker
-  maxParticles: 340,
-  maxDecals: 36,
-  maxDamageNumbers: 60,
+  maxParticles: 100, // Strict 100-particle pool ceiling for locked 60 FPS
+  maxDecals: 14,
+  maxDamageNumbers: 36,
+} as const;
+
+export const POWERUP_CONFIG = {
+  spawnIntervalMin: 14,
+  spawnIntervalMax: 20,
+  maxOnMap: 2,
+  itemLifetime: 12,
+  warnBlinkThreshold: 3,
+  pickupRadius: 30,
+  stealthDuration: 5,
+  cloneDuration: 8,
+  shieldDuration: 6,
+  shieldMaxHits: 3,
+  megaBombRadius: 330,
+} as const;
+
+export const COOP_CONFIG = {
+  densityMultiplier: 1.65, // +65% enemy density & spawn volume
+  enemyHpMultiplier: 1.4, // +40% enemy HP
+  hazardTempoMultiplier: 0.72, // Faster meteors & laser cadence
+  reviveRadius: 64,
+  reviveDuration: 2.5,
+  reviveHpFraction: 0.4,
+  snapshotRateHz: 28,
 } as const;
 
 /**
@@ -102,7 +135,7 @@ export const PALETTE = {
   edgeMossHi: '#627a5c',
   edgeFungus: '#7a3145',
 
-  // Player: Grumpy Cave Shroom (LOCKED style reference — untouched!)
+  // Player 1 (Host): Grumpy Cave Shroom (LOCKED style reference — untouched!)
   shroomCap: '#9e2b52',
   shroomCapHi: '#c43e6b',
   shroomCapShade: '#691936',
@@ -110,6 +143,26 @@ export const PALETTE = {
   shroomStalk: '#f2e8d4',
   shroomStalkShade: '#d9ccb2',
   shroomFoot: '#d6c5a9',
+
+  // Player 2 (Guest): Turquoise-Azure Shroom Cap w/ Golden Spots & Amber Adventurer Bandana
+  p2Cap: '#1c8ea6',
+  p2CapHi: '#3bc2db',
+  p2CapShade: '#105669',
+  p2Spot: '#f7cf59',
+  p2Bandana: '#e69b28',
+  p2BandanaShade: '#a66812',
+  p2Ring: '#3bc2db',
+  p1Ring: '#d44b5e',
+
+  // Power-ups & Clone Palette
+  stealthPurple: '#9b6bff',
+  stealthDeep: '#5b34a8',
+  cloneCyan: '#5eead4',
+  cloneDeep: '#1d8a8a',
+  shieldBlue: '#4dc4ff',
+  shieldDeep: '#1f70a8',
+  bombRed: '#e84338',
+  bombGold: '#ffd24d',
 
   // Fungal Depths Signature Identity Colors (Flat Matte)
   fungalCrimson: '#b53447',

@@ -1,5 +1,7 @@
 import {
+  ActivePowerUpBadge,
   ArenaBounds,
+  PlayerVariant,
   UpgradeId,
   WeaponId,
   WeaponInstance,
@@ -7,7 +9,7 @@ import {
   normalize,
   wrapAngleDiff,
 } from '../core/types';
-import { PLAYER_CONFIG } from '../data/config';
+import { COOP_CONFIG, PLAYER_CONFIG, POWERUP_CONFIG } from '../data/config';
 import { WEAPONS, getWeaponTierCooldown, getWeaponTierDamage } from '../data/weapons';
 
 export interface LevelUpResult {
@@ -18,6 +20,9 @@ export interface LevelUpResult {
 let nextWeaponUid = 1;
 
 export class Player {
+  public readonly playerId: 1 | 2;
+  public readonly variant: PlayerVariant;
+
   public x: number;
   public y: number;
   public vx = 0;
@@ -28,6 +33,16 @@ export class Player {
   public maxHp: number = PLAYER_CONFIG.maxHp;
   public invulnTimer = 0;
   public hitFlashTimer = 0;
+
+  // Power-up states (v0.8)
+  public stealthTimer = 0;
+  public shieldTimer = 0;
+  public shieldHits = 0;
+  public cloneTimer = 0;
+
+  // Co-op Downed / Revive state (v0.8)
+  public downed = false;
+  public reviveProgress = 0;
 
   public xp = 0;
   public xpToNext: number = PLAYER_CONFIG.baseXpToLevel;
@@ -57,7 +72,9 @@ export class Player {
   // Upgrades & Stat Multipliers
   public readonly upgrades = new Map<UpgradeId, number>();
 
-  constructor(startX: number, startY: number) {
+  constructor(startX: number, startY: number, variant: PlayerVariant = 'host', playerId: 1 | 2 = 1) {
+    this.playerId = playerId;
+    this.variant = variant;
     this.x = startX;
     this.y = startY;
 
@@ -132,7 +149,90 @@ export class Player {
   }
 
   public get isInvulnerable(): boolean {
-    return this.invulnTimer > 0;
+    return this.invulnTimer > 0 || this.downed;
+  }
+
+  public get isAlive(): boolean {
+    return !this.downed && this.hp > 0;
+  }
+
+  public get isStealthed(): boolean {
+    return this.stealthTimer > 0 && !this.downed;
+  }
+
+  public get hasShield(): boolean {
+    return this.shieldTimer > 0 && this.shieldHits > 0 && !this.downed;
+  }
+
+  public activateStealth(): void {
+    this.stealthTimer = POWERUP_CONFIG.stealthDuration;
+  }
+
+  public activateShield(): void {
+    this.shieldTimer = POWERUP_CONFIG.shieldDuration;
+    this.shieldHits = POWERUP_CONFIG.shieldMaxHits;
+  }
+
+  public tryBlockWithShield(): boolean {
+    if (!this.hasShield || this.invulnTimer > 0) return false;
+    this.shieldHits = Math.max(0, this.shieldHits - 1);
+    if (this.shieldHits <= 0) {
+      this.shieldTimer = 0;
+    }
+    // Brief i-frames so a single multi-hit contact never burns all 3 shield charges at once
+    this.invulnTimer = 0.36;
+    return true;
+  }
+
+  public enterDowned(): void {
+    this.hp = 0;
+    this.downed = true;
+    this.reviveProgress = 0;
+    this.vx = 0;
+    this.vy = 0;
+    this.isDashing = false;
+    this.stealthTimer = 0;
+    this.shieldTimer = 0;
+    this.shieldHits = 0;
+  }
+
+  public completeRevive(): void {
+    this.downed = false;
+    this.reviveProgress = 0;
+    this.hp = Math.max(1, Math.round(this.maxHp * COOP_CONFIG.reviveHpFraction));
+    this.invulnTimer = 1.6;
+    this.hitFlashTimer = 0.14;
+  }
+
+  public clearPowerUps(): void {
+    this.stealthTimer = 0;
+    this.shieldTimer = 0;
+    this.shieldHits = 0;
+    this.cloneTimer = 0;
+  }
+
+  public getActivePowerUpBadges(): ActivePowerUpBadge[] {
+    const badges: ActivePowerUpBadge[] = [];
+    if (this.shieldTimer > 0 && this.shieldHits > 0) {
+      badges.push({
+        kind: 'shield',
+        ratio: clamp(this.shieldTimer / POWERUP_CONFIG.shieldDuration, 0, 1),
+        charges: this.shieldHits,
+      });
+    }
+    if (this.stealthTimer > 0) {
+      badges.push({
+        kind: 'stealth',
+        ratio: clamp(this.stealthTimer / POWERUP_CONFIG.stealthDuration, 0, 1),
+      });
+    }
+    if (this.cloneTimer > 0) {
+      badges.push({
+        kind: 'clone',
+        ratio: clamp(this.cloneTimer / POWERUP_CONFIG.cloneDuration, 0, 1),
+      });
+    }
+    return badges;
   }
 
   public getWeaponDamage(inst: WeaponInstance): number {
@@ -268,7 +368,7 @@ export class Player {
   }
 
   public tryDash(moveX: number, moveY: number): boolean {
-    if (this.isDashing || this.dashCooldownTimer > 0) {
+    if (this.downed || this.isDashing || this.dashCooldownTimer > 0) {
       return false;
     }
 
@@ -311,6 +411,28 @@ export class Player {
     }
     if (this.dashCooldownTimer > 0) {
       this.dashCooldownTimer = Math.max(0, this.dashCooldownTimer - dt);
+    }
+    if (this.stealthTimer > 0) {
+      this.stealthTimer = Math.max(0, this.stealthTimer - dt);
+    }
+    if (this.shieldTimer > 0) {
+      this.shieldTimer = Math.max(0, this.shieldTimer - dt);
+      if (this.shieldTimer <= 0) {
+        this.shieldHits = 0;
+      }
+    }
+    if (this.cloneTimer > 0) {
+      this.cloneTimer = Math.max(0, this.cloneTimer - dt);
+    }
+
+    if (this.downed) {
+      this.vx *= Math.exp(-12 * dt);
+      this.vy *= Math.exp(-12 * dt);
+      this.strideAmount *= Math.exp(-10 * dt);
+      this.isMoving = false;
+      this.clampToBounds(bounds);
+      this.updateWeaponSlots();
+      return false;
     }
 
     if (this.isDashing) {
@@ -367,7 +489,7 @@ export class Player {
   }
 
   public takeDamage(amount: number): boolean {
-    if (this.invulnTimer > 0 || this.hp <= 0) {
+    if (this.invulnTimer > 0 || this.downed || this.hp <= 0) {
       return false;
     }
     this.hp = Math.max(0, this.hp - amount);
@@ -394,7 +516,9 @@ export class Player {
       );
       // Tangible free mushroom stat reward on every Level Up (+8 Max HP, +18 Heal, +8% DMG, +4% ATK SPD, +2.5% Move SPD)
       this.maxHp += 8;
-      this.hp = Math.min(this.maxHp, this.hp + 18);
+      if (!this.downed) {
+        this.hp = Math.min(this.maxHp, this.hp + 18);
+      }
     }
 
     return {

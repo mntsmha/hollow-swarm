@@ -1374,3 +1374,370 @@ body {
     font-size: 22px;
   }
 }
+
+/* ==================== v0.8 POWER-UP MINI RINGS & CO-OP UI ==================== */
+.hud-powerups {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pu-badge {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #1a1621;
+  border: 2.5px solid var(--outline);
+  box-shadow: 0 2.5px 0 var(--outline);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pu-ring-svg {
+  position: absolute;
+  inset: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.pu-ring-track {
+  fill: none;
+  stroke: rgba(11, 10, 12, 0.65);
+  stroke-width: 3.4;
+}
+
+.pu-ring-fill {
+  fill: none;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+}
+
+.pu-icon-svg {
+  width: 15px;
+  height: 15px;
+  position: relative;
+  z-index: 2;
+}
+
+.pu-charge-pip {
+  position: absolute;
+  bottom: -4px;
+  left: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 99px;
+  background: var(--outline);
+  color: #e6faff;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 14px;
+  text-align: center;
+  z-index: 3;
+}
+
+/* 2-Player Co-op Teammate Mini-HP Bar */
+.hud-teammate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 18px;
+  margin-top: 2px;
+}
+
+.teammate-cap-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #1c8ea6;
+  border: 2.5px solid var(--outline);
+  box-shadow: 0 2px 0 var(--outline);
+  flex-shrink: 0;
+}
+
+.teammate-cap-dot.host-cap {
+  background: #9e2b52;
+}
+
+.teammate-cap-dot.downed {
+  background: #db3842;
+  animation: downedPulse 0.7s infinite alternate;
+}
+
+@keyframes downedPulse {
+  from {
+    transform: scale(0.92);
+  }
+  to {
+    transform: scale(1.16);
+  }
+}
+
+.teammate-hp-track {
+  position: relative;
+  width: min(132px, 24vw);
+  height: 17px;
+  background: #1a1621;
+  border: 2.5px solid var(--outline);
+  border-radius: 99px;
+  overflow: hidden;
+  box-shadow: 0 2.5px 0 var(--outline);
+}
+
+.teammate-hp-fill {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  background: #289eb8;
+  border-left: 2px solid var(--outline);
+  transition: width 0.14s ease-out;
+}
+
+.teammate-hp-fill.host-fill {
+  background: var(--crimson);
+}
+
+.teammate-hp-fill.downed {
+  background: #db3842;
+}
+
+.teammate-hp-text {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: var(--bone-bright);
+  text-shadow:
+    -1px -1px 0 var(--outline),
+    1px -1px 0 var(--outline),
+    -1px 1px 0 var(--outline),
+    1px 1px 0 var(--outline);
+}
+
+/* Start Menu Co-op Button */
+.start-primary-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+
+.start-btn-stack {
+  width: 248px;
+}
+
+.start-primary-row .fungal-btn-primary,
+.start-primary-row .fungal-btn-coop {
+  min-width: 0;
+  padding: 0 10px;
+  font-size: 16.5px;
+}
+
+.fungal-btn-coop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 180px;
+  height: 48px;
+  padding: 0 20px;
+  background: #1c8ea6;
+  color: var(--bone-bright);
+  border: 3px solid var(--outline);
+  border-radius: 11px;
+  box-shadow: 0 4px 0 var(--outline);
+  font-family: var(--font-ui);
+  font-size: 17px;
+  font-weight: 900;
+  text-shadow:
+    -1.5px -1.5px 0 var(--outline),
+    1.5px -1.5px 0 var(--outline),
+    -1.5px 1.5px 0 var(--outline),
+    1.5px 1.5px 0 var(--outline),
+    0 2px 0 var(--outline);
+  cursor: pointer;
+  transition: transform 0.08s ease, background-color 0.1s ease, box-shadow 0.08s ease;
+}
+
+.fungal-btn-coop:hover:not(:disabled) {
+  background: #27a4bf;
+  transform: translateY(-1px);
+  box-shadow: 0 5px 0 var(--outline);
+}
+
+.fungal-btn-coop:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--outline);
+}
+
+.fungal-btn-primary:disabled,
+.fungal-btn-coop:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Co-op Lobby Plaque */
+.coop-plaque {
+  width: min(390px, 90vw);
+  gap: 12px;
+}
+
+.coop-view {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.coop-view > button {
+  width: 100%;
+}
+
+.coop-label {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--bone-muted);
+}
+
+.coop-code-row,
+.coop-join-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.coop-code-box {
+  flex: 1;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--stone-deep);
+  border: 3px solid var(--amber);
+  border-radius: 11px;
+  box-shadow: 0 3px 0 var(--outline);
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  color: var(--amber-bright);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.coop-copy-btn {
+  min-width: 82px;
+  height: 50px;
+  padding: 0 14px;
+}
+
+.coop-code-input {
+  flex: 1;
+  height: 48px;
+  padding: 0 12px;
+  background: var(--stone-deep);
+  border: 3px solid var(--outline);
+  border-radius: 11px;
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.45);
+  color: var(--bone-bright);
+  font-family: var(--font-ui);
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  text-align: center;
+  text-transform: uppercase;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.coop-code-input:focus {
+  border-color: var(--amber);
+}
+
+.coop-join-btn {
+  min-width: 104px;
+  height: 48px;
+  padding: 0 14px;
+  font-size: 16px;
+}
+
+.coop-status-pill {
+  width: 100%;
+  padding: 7px 12px;
+  background: var(--stone);
+  border: 2.5px solid var(--outline);
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--amber-bright);
+}
+
+.coop-status-pill.connected {
+  background: #223b24;
+  color: #8ee892;
+  border-color: #5b8c47;
+}
+
+.coop-status-pill.error {
+  background: #3d1d24;
+  color: #ff99a2;
+  border-color: var(--crimson);
+}
+
+.coop-back-btn {
+  width: 100%;
+  margin-top: 2px;
+}
+
+.shop-coop-pill {
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: #223b24;
+  border: 2px solid var(--outline);
+  color: #8ee892;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.gameover-btn-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.gameover-btn-row button {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-height: 460px) {
+  .start-btn-stack {
+    width: 224px;
+  }
+  .fungal-btn-coop {
+    height: 42px;
+    font-size: 15px;
+  }
+  .pu-badge {
+    width: 24px;
+    height: 24px;
+  }
+  .hud-teammate {
+    padding-right: 15px;
+  }
+}

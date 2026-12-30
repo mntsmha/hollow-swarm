@@ -8,58 +8,36 @@ import { spriteAtlas } from './SpriteLoader';
 
 const OUTLINE = PALETTE.outline;
 
-/**
- * Helper that draws a vector character into an offscreen buffer and fills its entire alpha
- * silhouette with 100% solid #FFFFFF when `flash === true` (zero internal seams or gray wash).
- */
-export function drawWithSolidWhiteFlash(
-  ctx: CanvasRenderingContext2D,
-  tintCanvas: HTMLCanvasElement,
-  tintCtx: CanvasRenderingContext2D,
-  flash: boolean,
-  drawLocal: (targetCtx: CanvasRenderingContext2D) => void
-): void {
-  if (!flash) {
-    drawLocal(ctx);
-    return;
-  }
-
-  const size = tintCanvas.width;
-  const half = size * 0.5;
-  tintCtx.setTransform(1, 0, 0, 1, 0, 0);
-  tintCtx.globalCompositeOperation = 'source-over';
-  tintCtx.clearRect(0, 0, size, size);
-  tintCtx.save();
-  tintCtx.translate(half, half);
-  drawLocal(tintCtx);
-  tintCtx.restore();
-
-  // Turn entire drawn shape into 100% solid pure #FFFFFF silhouette
-  tintCtx.globalCompositeOperation = 'source-in';
-  tintCtx.fillStyle = '#ffffff';
-  tintCtx.fillRect(0, 0, size, size);
-  tintCtx.globalCompositeOperation = 'source-over';
-
-  ctx.drawImage(tintCanvas, -half, -half);
+export interface ShroomRenderOptions {
+  isFlash?: boolean;
+  isClone?: boolean;
+  isStealthed?: boolean;
 }
 
 /**
  * Draws our original player character: "Grumpy Cave Shroom" (فُطر الأعماق الغاضب).
- * - Wide crimson-purple mushroom cap with simple bone-ivory spots.
- * - Short chubby pale stalk with two fierce, angry sharp eyes & thick furrowed brows.
- * - Two stubby little feet that wobble lightly while walking.
- * - Bold 3.6px–4px crisp black outline everywhere.
+ * - Player 1 (host): LOCKED original crimson cap & bone spots — completely untouched!
+ * - Player 2 (guest): Turquoise/azure cap with golden spots + amber adventurer headband/bandana
+ *   with fluttering tails & scarf collar for instant Co-op readability!
+ * - Clone mode: Spectral translucent cyan-teal glowing silhouette.
+ * - Zero offscreen canvas compositing on Hit Flash (`isFlash` draws solid #FFFFFF directly!).
  */
 export function drawGrumpyShroomLocal(
   ctx: CanvasRenderingContext2D,
   player: Player,
-  time: number
+  time: number,
+  options: ShroomRenderOptions = {}
 ): void {
+  const isFlash = Boolean(options.isFlash);
+  const isClone = Boolean(options.isClone);
+  const isGuest = !isClone && player.variant === 'guest';
+  const isStealthed = Boolean(options.isStealthed);
+
   const stride = player.strideAmount;
   const walkSin = Math.sin(player.walkPhase);
   const walkCos = Math.cos(player.walkPhase);
-  const wobbleTilt = walkSin * 0.14 * stride;
-  const hopY = -Math.abs(walkSin) * 4.2 * stride;
+  const wobbleTilt = player.downed ? -0.35 * player.facingSign : walkSin * 0.14 * stride;
+  const hopY = player.downed ? 7 : -Math.abs(walkSin) * 4.2 * stride;
   const breath = Math.sin(time * 3.4) * 0.032;
 
   let sx = 1 + breath - stride * 0.03;
@@ -67,7 +45,50 @@ export function drawGrumpyShroomLocal(
   if (player.isDashing) {
     sx = 1.2;
     sy = 0.84;
+  } else if (player.downed) {
+    sx = 1.08;
+    sy = 0.82;
   }
+
+  // Palette selection (P1 LOCKED original, P2 Turquoise + Gold + Bandana, Clone spectral cyan)
+  const strokeCol = isFlash ? '#ffffff' : isClone ? '#0b3838' : OUTLINE;
+  const footCol = isFlash ? '#ffffff' : isClone ? '#7aece0' : PALETTE.shroomFoot;
+  const stalkCol = isFlash
+    ? '#ffffff'
+    : isClone
+      ? '#c8fff7'
+      : isStealthed
+        ? '#e2d4f5'
+        : PALETTE.shroomStalk;
+  const stalkShade = isFlash ? '#ffffff' : isClone ? '#8ee8dc' : PALETTE.shroomStalkShade;
+  const capCol = isFlash
+    ? '#ffffff'
+    : isClone
+      ? PALETTE.cloneCyan
+      : isGuest
+        ? PALETTE.p2Cap
+        : PALETTE.shroomCap;
+  const capHi = isFlash
+    ? '#ffffff'
+    : isClone
+      ? '#b3fff3'
+      : isGuest
+        ? PALETTE.p2CapHi
+        : PALETTE.shroomCapHi;
+  const capShade = isFlash
+    ? '#ffffff'
+    : isClone
+      ? PALETTE.cloneDeep
+      : isGuest
+        ? PALETTE.p2CapShade
+        : PALETTE.shroomCapShade;
+  const spotCol = isFlash
+    ? '#ffffff'
+    : isClone
+      ? '#e8fffb'
+      : isGuest
+        ? PALETTE.p2Spot
+        : PALETTE.shroomSpot;
 
   ctx.save();
   ctx.lineJoin = 'round';
@@ -80,8 +101,8 @@ export function drawGrumpyShroomLocal(
   const rightFootY = 17 - (player.isMoving ? Math.max(0, -walkCos) * 3.8 * stride : 0);
 
   const drawFoot = (fx: number, fy: number) => {
-    ctx.fillStyle = PALETTE.shroomFoot;
-    ctx.strokeStyle = OUTLINE;
+    ctx.fillStyle = footCol;
+    ctx.strokeStyle = strokeCol;
     ctx.lineWidth = 3.6;
     ctx.beginPath();
     ctx.ellipse(fx, fy, 6.8, 4.6, 0, 0, Math.PI * 2);
@@ -96,9 +117,35 @@ export function drawGrumpyShroomLocal(
   ctx.rotate(wobbleTilt);
   ctx.scale(sx * player.facingSign, sy);
 
+  // Player 2 fluttering bandana tails behind the stalk!
+  if (isGuest && !isFlash) {
+    const flutter = Math.sin(time * 13 + player.walkPhase) * 3.2;
+    ctx.fillStyle = PALETTE.p2Bandana;
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.moveTo(-12, -1.5);
+    ctx.quadraticCurveTo(-22, -3.5 + flutter * 0.5, -28, 1.5 + flutter);
+    ctx.lineTo(-24, 6.0 + flutter);
+    ctx.quadraticCurveTo(-18, 2.5, -12, 3.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = PALETTE.p2BandanaShade;
+    ctx.beginPath();
+    ctx.moveTo(-12, 2.0);
+    ctx.quadraticCurveTo(-20, 4.5 - flutter * 0.4, -24, 9.5 - flutter * 0.6);
+    ctx.lineTo(-19.5, 11.5 - flutter * 0.5);
+    ctx.quadraticCurveTo(-15, 7.0, -11, 5.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
   // 2. Short chubby pale stalk body (ample room for fierce grumpy eyes!)
-  ctx.fillStyle = PALETTE.shroomStalk;
-  ctx.strokeStyle = OUTLINE;
+  ctx.fillStyle = stalkCol;
+  ctx.strokeStyle = strokeCol;
   ctx.lineWidth = 3.8;
   ctx.beginPath();
   ctx.moveTo(-14, -4);
@@ -108,15 +155,17 @@ export function drawGrumpyShroomLocal(
   ctx.closePath();
   ctx.fill();
 
-  // Subtle flat cel shade at bottom of stalk
-  ctx.save();
-  ctx.clip();
-  ctx.fillStyle = PALETTE.shroomStalkShade;
-  ctx.fillRect(-18, 11.5, 36, 8);
-  ctx.restore();
+  if (!isFlash) {
+    // Subtle flat cel shade at bottom of stalk
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = stalkShade;
+    ctx.fillRect(-18, 11.5, 36, 8);
+    ctx.restore();
+  }
 
   // Crisp stalk black outline
-  ctx.strokeStyle = OUTLINE;
+  ctx.strokeStyle = strokeCol;
   ctx.lineWidth = 3.8;
   ctx.beginPath();
   ctx.moveTo(-14, -4);
@@ -126,84 +175,121 @@ export function drawGrumpyShroomLocal(
   ctx.closePath();
   ctx.stroke();
 
-  // 3. Fierce Grumpy Eyes (track look direction slightly, completely unobstructed below cap!)
-  const localLookX = Math.cos(player.lookAngle) * player.facingSign;
-  const localLookY = Math.sin(player.lookAngle);
-  const eyeShiftX = clamp(localLookX * 2.2, -1.6, 2.4);
-  const eyeShiftY = clamp(localLookY * 1.1, -1.0, 1.2);
-  const hurtWince = player.invulnTimer > 0.45 && !player.isDashing;
-
-  if (hurtWince) {
-    // Tight grumpy "> <" wince on damage
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 3.2;
+  // Player 2 scarf collar around base of stalk
+  if (isGuest && !isFlash) {
+    ctx.fillStyle = PALETTE.p2Bandana;
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
-    ctx.moveTo(-8.5, 2.5);
-    ctx.lineTo(-4.0, 6.0);
-    ctx.lineTo(-8.5, 9.5);
-    ctx.moveTo(9.5, 2.5);
-    ctx.lineTo(5.0, 6.0);
-    ctx.lineTo(9.5, 9.5);
-    ctx.stroke();
-  } else {
-    // Crisp white eyes with dark pupils
-    const leftEyeX = -5.0 + eyeShiftX * 0.55;
-    const rightEyeX = 6.8 + eyeShiftX * 0.55;
-    const eyeY = 6.2 + eyeShiftY * 0.5;
-
-    ctx.fillStyle = PALETTE.white;
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.ellipse(leftEyeX, eyeY, 4.0, 4.3, 0, 0, Math.PI * 2);
+    ctx.roundRect(-14.5, 11.5, 29, 5.8, 3);
     ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.ellipse(rightEyeX, eyeY, 4.0, 4.3, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Sharp dark pupils
-    ctx.fillStyle = OUTLINE;
-    ctx.beginPath();
-    ctx.arc(leftEyeX + eyeShiftX * 0.55, eyeY + eyeShiftY * 0.45, 2.2, 0, Math.PI * 2);
-    ctx.arc(rightEyeX + eyeShiftX * 0.55, eyeY + eyeShiftY * 0.45, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Tiny white glint dots
-    ctx.fillStyle = PALETTE.white;
-    ctx.beginPath();
-    ctx.arc(leftEyeX - 0.8, eyeY - 1.2, 0.9, 0, Math.PI * 2);
-    ctx.arc(rightEyeX - 0.8, eyeY - 1.2, 0.9, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Thick sharp angry V-eyebrows slanted fiercely inward!
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 3.8;
-    ctx.beginPath();
-    ctx.moveTo(leftEyeX - 5.0, eyeY - 5.0);
-    ctx.lineTo(leftEyeX + 3.8, eyeY - 1.6);
-    ctx.moveTo(rightEyeX + 5.0, eyeY - 5.0);
-    ctx.lineTo(rightEyeX - 3.8, eyeY - 1.6);
     ctx.stroke();
   }
 
-  // Tiny grumpy frown mouth
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  ctx.moveTo(-2.4 + eyeShiftX * 0.35, 13.0);
-  ctx.quadraticCurveTo(1.0 + eyeShiftX * 0.35, 11.4, 4.2 + eyeShiftX * 0.35, 13.2);
-  ctx.stroke();
+  // 3. Fierce Grumpy Eyes (skipped when pure white hit-flash)
+  if (!isFlash) {
+    const localLookX = Math.cos(player.lookAngle) * player.facingSign;
+    const localLookY = Math.sin(player.lookAngle);
+    const eyeShiftX = clamp(localLookX * 2.2, -1.6, 2.4);
+    const eyeShiftY = clamp(localLookY * 1.1, -1.0, 1.2);
+    const hurtWince = player.invulnTimer > 0.45 && !player.isDashing;
 
-  // 4. Wide Plump Crimson-Purple Mushroom Cap with Bone Spots
-  const capBounceY = Math.sin(player.walkPhase - 0.7) * 1.1 * stride;
+    if (player.downed) {
+      // Dizzy "X X" eyes when downed in Co-op
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 2.8;
+      const drawX = (ex: number, ey: number) => {
+        ctx.beginPath();
+        ctx.moveTo(ex - 3.5, ey - 3.2);
+        ctx.lineTo(ex + 3.5, ey + 3.2);
+        ctx.moveTo(ex + 3.5, ey - 3.2);
+        ctx.lineTo(ex - 3.5, ey + 3.2);
+        ctx.stroke();
+      };
+      drawX(-5.2, 6.2);
+      drawX(6.4, 6.2);
+    } else if (hurtWince) {
+      // Tight grumpy "> <" wince on damage
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-8.5, 2.5);
+      ctx.lineTo(-4.0, 6.0);
+      ctx.lineTo(-8.5, 9.5);
+      ctx.moveTo(9.5, 2.5);
+      ctx.lineTo(5.0, 6.0);
+      ctx.lineTo(9.5, 9.5);
+      ctx.stroke();
+    } else {
+      const leftEyeX = -5.0 + eyeShiftX * 0.55;
+      const rightEyeX = 6.8 + eyeShiftX * 0.55;
+      const eyeY = 6.2 + eyeShiftY * 0.5;
+
+      ctx.fillStyle = PALETTE.white;
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(leftEyeX, eyeY, 4.0, 4.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.ellipse(rightEyeX, eyeY, 4.0, 4.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Sharp dark pupils
+      ctx.fillStyle = strokeCol;
+      ctx.beginPath();
+      ctx.arc(leftEyeX + eyeShiftX * 0.55, eyeY + eyeShiftY * 0.45, 2.2, 0, Math.PI * 2);
+      ctx.arc(rightEyeX + eyeShiftX * 0.55, eyeY + eyeShiftY * 0.45, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tiny white glint dots
+      ctx.fillStyle = PALETTE.white;
+      ctx.beginPath();
+      ctx.arc(leftEyeX - 0.8, eyeY - 1.2, 0.9, 0, Math.PI * 2);
+      ctx.arc(rightEyeX - 0.8, eyeY - 1.2, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Thick sharp angry V-eyebrows slanted fiercely inward!
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 3.8;
+      ctx.beginPath();
+      ctx.moveTo(leftEyeX - 5.0, eyeY - 5.0);
+      ctx.lineTo(leftEyeX + 3.8, eyeY - 1.6);
+      ctx.moveTo(rightEyeX + 5.0, eyeY - 5.0);
+      ctx.lineTo(rightEyeX - 3.8, eyeY - 1.6);
+      ctx.stroke();
+    }
+
+    // Tiny grumpy frown mouth
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-2.4 + eyeShiftX * 0.35, 13.0);
+    ctx.quadraticCurveTo(1.0 + eyeShiftX * 0.35, 11.4, 4.2 + eyeShiftX * 0.35, 13.2);
+    ctx.stroke();
+  }
+
+  // Player 2 bold amber headband right across the brow under the mushroom cap!
+  if (isGuest && !isFlash) {
+    ctx.fillStyle = PALETTE.p2Bandana;
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.roundRect(-15, -3.5, 30, 5.4, 2.5);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // 4. Wide Plump Mushroom Cap with Spots
+  const capBounceY = player.downed ? 1 : Math.sin(player.walkPhase - 0.7) * 1.1 * stride;
   ctx.translate(0, -3.5 + capBounceY);
 
   // Dark underside gill lip peeking under cap rim
-  ctx.fillStyle = PALETTE.shroomCapShade;
-  ctx.strokeStyle = OUTLINE;
+  ctx.fillStyle = capShade;
+  ctx.strokeStyle = strokeCol;
   ctx.lineWidth = 3.5;
   ctx.beginPath();
   ctx.ellipse(0, -1.0, 24.5, 6.2, 0, 0, Math.PI * 2);
@@ -222,45 +308,47 @@ export function drawGrumpyShroomLocal(
   };
 
   traceCap();
-  ctx.fillStyle = PALETTE.shroomCap;
+  ctx.fillStyle = capCol;
   ctx.fill();
 
-  // Flat cartoon cel highlight & underside shadow clipped cleanly inside cap
-  ctx.save();
-  traceCap();
-  ctx.clip();
-  ctx.fillStyle = PALETTE.shroomCapHi;
-  ctx.beginPath();
-  ctx.ellipse(-6.5, -22, 16, 9.5, -0.22, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = PALETTE.shroomCapShade;
-  ctx.beginPath();
-  ctx.ellipse(0, 4.0, 28, 6.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  // Simple bone-ivory spots on cap
-  const spots = [
-    { x: -13.5, y: -11.5, rx: 4.5, ry: 3.5, rot: -0.25 },
-    { x: 1.5, y: -21.0, rx: 4.8, ry: 3.4, rot: 0.08 },
-    { x: 14.5, y: -11.0, rx: 4.2, ry: 3.2, rot: 0.3 },
-    { x: -2.0, y: -9.0, rx: 3.0, ry: 2.4, rot: -0.1 },
-  ];
-  ctx.fillStyle = PALETTE.shroomSpot;
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.2;
-  for (let i = 0; i < spots.length; i++) {
-    const s = spots[i];
+  if (!isFlash) {
+    // Flat cartoon cel highlight & underside shadow clipped cleanly inside cap
+    ctx.save();
+    traceCap();
+    ctx.clip();
+    ctx.fillStyle = capHi;
     ctx.beginPath();
-    ctx.ellipse(s.x, s.y, s.rx, s.ry, s.rot, 0, Math.PI * 2);
+    ctx.ellipse(-6.5, -22, 16, 9.5, -0.22, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
+
+    ctx.fillStyle = capShade;
+    ctx.beginPath();
+    ctx.ellipse(0, 4.0, 28, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Cap spots (original bone-ivory for P1, warm gold for P2)
+    const spots = [
+      { x: -13.5, y: -11.5, rx: 4.5, ry: 3.5, rot: -0.25 },
+      { x: 1.5, y: -21.0, rx: 4.8, ry: 3.4, rot: 0.08 },
+      { x: 14.5, y: -11.0, rx: 4.2, ry: 3.2, rot: 0.3 },
+      { x: -2.0, y: -9.0, rx: 3.0, ry: 2.4, rot: -0.1 },
+    ];
+    ctx.fillStyle = spotCol;
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 2.2;
+    for (let i = 0; i < spots.length; i++) {
+      const s = spots[i];
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y, s.rx, s.ry, s.rot, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   // Thick 4px crisp black outline around the entire cap
   traceCap();
-  ctx.strokeStyle = OUTLINE;
+  ctx.strokeStyle = strokeCol;
   ctx.lineWidth = 4.2;
   ctx.stroke();
 
@@ -318,7 +406,8 @@ function drawAnimatedInsectLegs(
   e: Enemy,
   time: number,
   bodyHopY: number,
-  shiftX: number
+  shiftX: number,
+  isFlash: boolean
 ): void {
   const legs =
     e.archetype === 'charger'
@@ -379,7 +468,6 @@ function drawAnimatedInsectLegs(
       swingX = paw * 6.5;
       liftY = Math.max(0, -Math.cos(time * 22)) * 4.5;
     } else if (e.archetype === 'burrower' && e.state === 'burrow_dive') {
-      // Frantically scratching dirt while diving underground!
       const dig = Math.sin(time * 34 + i * 1.6);
       swingX = dig * 6.0;
       liftY = Math.max(0, -Math.cos(time * 34 + i * 1.6)) * 4.0;
@@ -397,34 +485,41 @@ function drawAnimatedInsectLegs(
     const kneeX = (hipX + footX) * 0.5 + leg.kneeBiasX;
     const kneeY = (hipY + footY) * 0.5 - leg.kneeLift - liftY * 0.3;
 
-    // 1. Thick solid black ink outline pass
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = outlineWidth;
-    ctx.beginPath();
-    ctx.moveTo(hipX, hipY);
-    ctx.quadraticCurveTo(kneeX, kneeY, footX, footY);
-    ctx.stroke();
+    if (isFlash) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = outlineWidth;
+      ctx.beginPath();
+      ctx.moveTo(hipX, hipY);
+      ctx.quadraticCurveTo(kneeX, kneeY, footX, footY);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = outlineWidth;
+      ctx.beginPath();
+      ctx.moveTo(hipX, hipY);
+      ctx.quadraticCurveTo(kneeX, kneeY, footX, footY);
+      ctx.stroke();
 
-    // 2. Crisp flat matte insect chitin fill pass
-    ctx.strokeStyle = leg.far ? farColor : nearColor;
-    ctx.lineWidth = innerWidth;
-    ctx.beginPath();
-    ctx.moveTo(hipX, hipY);
-    ctx.quadraticCurveTo(kneeX, kneeY, footX, footY);
-    ctx.stroke();
+      ctx.strokeStyle = leg.far ? farColor : nearColor;
+      ctx.lineWidth = innerWidth;
+      ctx.beginPath();
+      ctx.moveTo(hipX, hipY);
+      ctx.quadraticCurveTo(kneeX, kneeY, footX, footY);
+      ctx.stroke();
+    }
   }
 
   ctx.restore();
 }
 
 /**
- * Draws fast flapping cartoon insect wings for flying enemies (Ember Flyer & Kamikaze Drone).
- * Pass `layer: 'back' | 'front'` so the far wing sits cleanly behind the body and the near wing in front.
+ * Draws fast flapping cartoon insect wings for flying enemies (Ember Flyer & Crimson Kamikaze Drone).
  */
 function drawFlappingInsectWing(
   ctx: CanvasRenderingContext2D,
   e: Enemy,
-  layer: 'back' | 'front'
+  layer: 'back' | 'front',
+  isFlash: boolean
 ): void {
   const isDrone = e.archetype === 'drone';
   const flap = Math.sin(e.wingPhase + (layer === 'back' ? 0.55 : 0));
@@ -440,11 +535,23 @@ function drawFlappingInsectWing(
   ctx.rotate(flapAngle);
   ctx.lineJoin = 'round';
 
-  // Translucent tinted wing membrane + crisp black cartoon outline
+  if (isFlash) {
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.ellipse(wingLen * 0.52, 0, wingLen * 0.55, wingThick * (0.78 + Math.abs(flap) * 0.22), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  // Distinct wing tint: Ember Flyer keeps warm amber-gold wings; Kamikaze Drone gets dark crimson-pink wings!
   ctx.fillStyle = isDrone
     ? layer === 'back'
-      ? 'rgba(255, 194, 150, 0.76)'
-      : 'rgba(255, 224, 196, 0.88)'
+      ? 'rgba(220, 74, 96, 0.76)'
+      : 'rgba(255, 118, 134, 0.88)'
     : layer === 'back'
       ? 'rgba(255, 212, 145, 0.76)'
       : 'rgba(255, 238, 186, 0.9)';
@@ -456,8 +563,7 @@ function drawFlappingInsectWing(
   ctx.fill();
   ctx.stroke();
 
-  // Crisp inner cartoon wing vein
-  ctx.strokeStyle = isDrone ? 'rgba(180, 48, 36, 0.55)' : 'rgba(204, 102, 24, 0.55)';
+  ctx.strokeStyle = isDrone ? 'rgba(130, 14, 30, 0.7)' : 'rgba(204, 102, 24, 0.55)';
   ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.moveTo(3, 0);
@@ -468,16 +574,16 @@ function drawFlappingInsectWing(
 }
 
 /**
- * Draws all 6 cartoon insect enemies:
- * - Ground bugs (Swarmer, Charger, Spitter, Burrower): animated procedural legs + legless 2D PNG sprite
- * - Flying bugs (Ember Flyer, Kamikaze Drone): hovering elevation + rapidly flapping wings + clean 2D PNG sprite
+ * Draws all 6 cartoon insect enemies with ZERO runtime offscreen allocation:
+ * - Uses load-time pre-baked solid #FFFFFF silhouettes for instant Hit-Flash.
+ * - Uses load-time pre-baked deep crimson Kamikaze Drone + pulsing glowing volatile back core.
  */
 export function drawCartoonEnemyLocal(
   ctx: CanvasRenderingContext2D,
   e: Enemy,
-  time: number
+  time: number,
+  isFlash = false
 ): void {
-  // Underground burrower renders as dirt mound / tremble warning in RenderSystem, not above-ground body!
   if (e.archetype === 'burrower' && (e.state === 'burrowed' || e.state === 'burrow_warn')) {
     return;
   }
@@ -492,7 +598,6 @@ export function drawCartoonEnemyLocal(
     : Math.sin(e.animPhase * phaseRate) * 0.065 * strideAmp;
   const hopAmp = e.archetype === 'charger' ? 2.4 : 2.9;
 
-  // Flying insects hover ~21px above their ground shadow with gentle bobbing!
   const hoverLift = e.isFlying ? -21 - Math.sin(time * 9.5 + e.weaveSeed) * 4.2 : 0;
   const bobY = e.isFlying
     ? hoverLift
@@ -551,22 +656,24 @@ export function drawCartoonEnemyLocal(
     ctx.save();
     ctx.translate(0, diveSinkY * 0.55);
     ctx.scale(popScale, popScale);
-    drawAnimatedInsectLegs(ctx, e, time, bobY, shiftX);
+    drawAnimatedInsectLegs(ctx, e, time, bobY, shiftX, isFlash);
     ctx.restore();
   }
 
-  // 2. Clean 2D insect PNG sprite + animated wings (for flyers/drones) + combat telegraphs
+  // 2. Clean 2D insect sprite (or pre-baked solid white flash silhouette!) + animated wings
   ctx.save();
   ctx.translate(shiftX * e.facingSign, bobY + diveSinkY);
   ctx.rotate(wobble * e.facingSign);
   ctx.scale(sx * e.facingSign, sy);
 
-  // Far flapping wing behind flying insect body
   if (e.isFlying) {
-    drawFlappingInsectWing(ctx, e, 'back');
+    drawFlappingInsectWing(ctx, e, 'back', isFlash);
   }
 
-  const sprite = spriteAtlas.getEnemy(e.archetype);
+  const sprite = isFlash
+    ? spriteAtlas.getEnemyFlash(e.archetype) ?? spriteAtlas.getEnemy(e.archetype)
+    : spriteAtlas.getEnemy(e.archetype);
+
   if (sprite) {
     let drawSize = 52;
     let ox = 0;
@@ -595,57 +702,71 @@ export function drawCartoonEnemyLocal(
 
     ctx.drawImage(sprite, -drawSize * 0.5 + ox, -drawSize * 0.5 + oy, drawSize, drawSize);
 
-    // Animated gameplay telegraph overlays synced cleanly to each enemy's anatomy
-    if (e.archetype === 'charger' && e.state === 'windup') {
-      const ragePulse = 0.5 + 0.5 * Math.sin(time * 36);
-      ctx.fillStyle = ragePulse > 0.5 ? '#fff2a6' : '#e84338';
-      ctx.globalAlpha = 0.6 + e.telegraphProgress * 0.35;
-      ctx.beginPath();
-      ctx.arc(13, -5, 3.4 + e.telegraphProgress * 3.0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-    } else if (e.archetype === 'spitter' && e.spitChargeRatio > 0.08) {
-      const glowR = 2.6 + e.spitChargeRatio * 5.2;
-      ctx.fillStyle = PALETTE.venomBright;
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(22, 3.0, glowR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    } else if (e.archetype === 'flyer' && e.emberChargeRatio > 0.06) {
-      // Glowing fireball charging right inside the Ember Flyer's open mouth!
-      const glowR = 3.0 + e.emberChargeRatio * 6.2;
-      ctx.fillStyle = PALETTE.ember;
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(22, 5.5, glowR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = PALETTE.emberBright;
-      ctx.beginPath();
-      ctx.arc(22.5, 5.5, glowR * 0.55, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (e.archetype === 'drone') {
-      // Volatile pulsing core indicator on the Kamikaze Drone's bomb sac
-      const isPriming = e.state === 'prime';
-      const blink = isPriming
-        ? Math.floor(time * (14 + e.primeProgress * 22)) % 2 === 0
-        : Math.sin(time * 12 + e.weaveSeed) > 0.25;
-      if (blink) {
-        ctx.fillStyle = isPriming ? '#fff6cc' : '#ffbd42';
-        ctx.globalAlpha = isPriming ? 0.92 : 0.65;
+    if (!isFlash) {
+      if (e.archetype === 'charger' && e.state === 'windup') {
+        const ragePulse = 0.5 + 0.5 * Math.sin(time * 36);
+        ctx.fillStyle = ragePulse > 0.5 ? '#fff2a6' : '#e84338';
+        ctx.globalAlpha = 0.6 + e.telegraphProgress * 0.35;
         ctx.beginPath();
-        ctx.arc(-7, -2, isPriming ? 7.5 + e.primeProgress * 4.5 : 5.2, 0, Math.PI * 2);
+        ctx.arc(13, -5, 3.4 + e.telegraphProgress * 3.0, 0, Math.PI * 2);
         ctx.fill();
         ctx.globalAlpha = 1;
+      } else if (e.archetype === 'spitter' && e.spitChargeRatio > 0.08) {
+        const glowR = 2.6 + e.spitChargeRatio * 5.2;
+        ctx.fillStyle = PALETTE.venomBright;
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(22, 3.0, glowR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (e.archetype === 'flyer' && e.emberChargeRatio > 0.06) {
+        const glowR = 3.0 + e.emberChargeRatio * 6.2;
+        ctx.fillStyle = PALETTE.ember;
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(22, 5.5, glowR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = PALETTE.emberBright;
+        ctx.beginPath();
+        ctx.arc(22.5, 5.5, glowR * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (e.archetype === 'drone') {
+        // Unmistakable pulsing glowing bomb core on the Crimson Kamikaze Drone's back!
+        const isPriming = e.state === 'prime';
+        const pulse = isPriming
+          ? 0.5 + 0.5 * Math.sin(time * (32 + e.primeProgress * 30))
+          : 0.5 + 0.5 * Math.sin(time * 11 + e.weaveSeed);
+        const coreR = isPriming ? 7.8 + e.primeProgress * 3.8 : 5.6 + pulse * 1.8;
+
+        // Outer translucent crimson-orange halo (zero shadowBlur!)
+        ctx.fillStyle = isPriming ? 'rgba(255, 92, 56, 0.52)' : 'rgba(255, 48, 64, 0.38)';
+        ctx.beginPath();
+        ctx.arc(-6.5, -2.5, coreR * 1.65, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp black-inked volatile core socket
+        ctx.fillStyle = isPriming ? '#ff5526' : '#ff2e44';
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(-6.5, -2.5, coreR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Hot incandescent center dot
+        ctx.fillStyle = pulse > 0.45 || isPriming ? '#fff5b8' : '#ff9a3c';
+        ctx.beginPath();
+        ctx.arc(-6.5, -2.5, coreR * 0.52, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
   } else {
-    ctx.fillStyle = e.def.bodyColor;
-    ctx.strokeStyle = OUTLINE;
+    ctx.fillStyle = isFlash ? '#ffffff' : e.def.bodyColor;
+    ctx.strokeStyle = isFlash ? '#ffffff' : OUTLINE;
     ctx.lineWidth = 3.5;
     ctx.beginPath();
     ctx.arc(0, 0, e.radius, 0, Math.PI * 2);
@@ -653,9 +774,8 @@ export function drawCartoonEnemyLocal(
     ctx.stroke();
   }
 
-  // Near flapping wing drawn cleanly over the shoulder of flying enemies
   if (e.isFlying) {
-    drawFlappingInsectWing(ctx, e, 'front');
+    drawFlappingInsectWing(ctx, e, 'front', isFlash);
   }
 
   ctx.restore();

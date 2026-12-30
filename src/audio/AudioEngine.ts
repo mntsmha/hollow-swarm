@@ -16,29 +16,37 @@ type SoundCategory =
   | 'drone_beep'
   | 'meteor'
   | 'laser'
+  | 'powerup'
+  | 'shield'
+  | 'revive'
   | 'ui';
 
 const THROTTLE_SECONDS: Record<SoundCategory, number> = {
-  melee: 0.08,
-  ranged: 0.08,
-  hit: 0.055,
-  death: 0.07,
+  melee: 0.085,
+  ranged: 0.085,
+  hit: 0.065,
+  death: 0.075,
   xp: 0.13,
-  dash: 0.15,
+  dash: 0.16,
   spit: 0.14,
   telegraph: 0.35,
-  explosion: 0.1,
+  explosion: 0.11,
   hurt: 0.22,
   burrow: 0.18,
   drone_buzz: 0.45,
-  drone_beep: 0.07,
+  drone_beep: 0.075,
   meteor: 0.14,
-  laser: 0.14,
-  ui: 0.05,
+  laser: 0.15,
+  powerup: 0.12,
+  shield: 0.12,
+  revive: 0.2,
+  ui: 0.06,
 };
 
+const MAX_CONCURRENT_SFX = 5;
 const MASTER_VOLUME = 0.74;
-const BGM_COMBAT_GAIN = 0.23;
+const BGM_COMBAT_GAIN = 0.22;
+const BGM_SHOP_GAIN = 0.135;
 const BGM_MENU_GAIN = 0.105;
 const BPM = 128;
 const STEP_SECONDS = 60 / BPM / 4; // 0.1171875s per 16th-note step
@@ -171,12 +179,13 @@ export class AudioEngine {
 
   private muted = false;
   private sfxSilenced = false;
-  private bgmDucked = true;
+  private bgmMode: 'combat' | 'shop' | 'menu' = 'menu';
   private bgmTimerId: number | null = null;
   private nextStepTime = 0;
   private currentStep = 0;
 
   private readonly lastPlayedAt = new Map<SoundCategory, number>();
+  private readonly activeSfxEndTimes: number[] = [];
   private xpStep = 0;
   private lastXpTime = 0;
 
@@ -210,13 +219,22 @@ export class AudioEngine {
       this.sfxBus = this.ctx.createGain();
       this.sfxBus.gain.value = 1.0;
 
+      const initGain =
+        this.bgmMode === 'combat'
+          ? BGM_COMBAT_GAIN
+          : this.bgmMode === 'shop'
+            ? BGM_SHOP_GAIN
+            : BGM_MENU_GAIN;
+      const initFreq =
+        this.bgmMode === 'combat' ? 1650 : this.bgmMode === 'shop' ? 920 : 680;
+
       this.bgmFilter = this.ctx.createBiquadFilter();
       this.bgmFilter.type = 'lowpass';
-      this.bgmFilter.frequency.value = this.bgmDucked ? 680 : 1650;
+      this.bgmFilter.frequency.value = initFreq;
       this.bgmFilter.Q.value = 0.55;
 
       this.bgmBus = this.ctx.createGain();
-      this.bgmBus.gain.value = this.bgmDucked ? BGM_MENU_GAIN : BGM_COMBAT_GAIN;
+      this.bgmBus.gain.value = initGain;
 
       this.sfxBus.connect(compressor);
       this.bgmBus.connect(this.bgmFilter);
@@ -249,12 +267,23 @@ export class AudioEngine {
     return buffer;
   }
 
-  public setBgmDucked(ducked: boolean): void {
-    this.bgmDucked = ducked;
+  /**
+   * Smoothly transitions BGM intensity between combat, shop, and menu without ever
+   * cutting or restarting the 60-second cavern track!
+   */
+  public setBgmMode(mode: 'combat' | 'shop' | 'menu'): void {
+    this.bgmMode = mode;
     if (!this.ctx || !this.bgmBus || !this.bgmFilter) return;
     const now = this.ctx.currentTime;
-    this.bgmBus.gain.setTargetAtTime(ducked ? BGM_MENU_GAIN : BGM_COMBAT_GAIN, now, 0.18);
-    this.bgmFilter.frequency.setTargetAtTime(ducked ? 680 : 1650, now, 0.22);
+    const targetGain =
+      mode === 'combat' ? BGM_COMBAT_GAIN : mode === 'shop' ? BGM_SHOP_GAIN : BGM_MENU_GAIN;
+    const targetFreq = mode === 'combat' ? 1650 : mode === 'shop' ? 920 : 680;
+    this.bgmBus.gain.setTargetAtTime(targetGain, now, 0.22);
+    this.bgmFilter.frequency.setTargetAtTime(targetFreq, now, 0.26);
+  }
+
+  public setBgmDucked(ducked: boolean): void {
+    this.setBgmMode(ducked ? 'shop' : 'combat');
   }
 
   public setPageHidden(hidden: boolean): void {
@@ -278,7 +307,7 @@ export class AudioEngine {
     return this.muted;
   }
 
-  private canPlay(category: SoundCategory): boolean {
+  private canPlay(category: SoundCategory, estDuration = 0.09): boolean {
     if (this.muted || !this.ctx || !this.sfxBus || this.ctx.state !== 'running') {
       return false;
     }
@@ -287,10 +316,31 @@ export class AudioEngine {
     }
     const now = this.ctx.currentTime;
     const last = this.lastPlayedAt.get(category) ?? -10;
-    if (now - last < THROTTLE_SECONDS[category]) {
+    if (now - last < Math.max(0.06, THROTTLE_SECONDS[category])) {
       return false;
     }
+
+    // Prune finished SFX voices and enforce strict max 5 concurrent SFX cap!
+    for (let i = this.activeSfxEndTimes.length - 1; i >= 0; i--) {
+      if (this.activeSfxEndTimes[i] <= now) {
+        this.activeSfxEndTimes.splice(i, 1);
+      }
+    }
+    const isPriority =
+      category === 'ui' ||
+      category === 'hurt' ||
+      category === 'powerup' ||
+      category === 'shield' ||
+      category === 'revive';
+    if (!isPriority && this.activeSfxEndTimes.length >= MAX_CONCURRENT_SFX) {
+      return false;
+    }
+
     this.lastPlayedAt.set(category, now);
+    this.activeSfxEndTimes.push(now + estDuration);
+    if (this.activeSfxEndTimes.length > MAX_CONCURRENT_SFX + 2) {
+      this.activeSfxEndTimes.shift();
+    }
     return true;
   }
 
@@ -1035,11 +1085,78 @@ export class AudioEngine {
   }
 
   public playGameOver(): void {
-    if (!this.canPlay('ui') || !this.ctx) return;
+    if (!this.canPlay('ui', 0.35) || !this.ctx) return;
     const now = this.ctx.currentTime;
     this.playTone(329.63, 0.12, 0.17, 'triangle', now);
     this.playTone(293.66, 0.12, 0.17, 'triangle', now + 0.11);
     this.playTone(220.0, 0.24, 0.19, 'triangle', now + 0.22);
+  }
+
+  public playPowerUp(): void {
+    if (!this.canPlay('powerup', 0.24) || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.playTone(523.25, 0.08, 0.15, 'triangle', now);
+    this.playTone(659.25, 0.08, 0.16, 'triangle', now + 0.055);
+    this.playTone(987.77, 0.14, 0.17, 'triangle', now + 0.11);
+  }
+
+  public playShieldBlock(): void {
+    if (!this.canPlay('shield', 0.14) || !this.ctx || !this.sfxBus) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(320, now + 0.09);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.24, now + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+    osc.connect(g);
+    g.connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  public playMegaBomb(): void {
+    if (!this.canPlay('powerup', 0.32) || !this.ctx || !this.sfxBus) return;
+    const now = this.ctx.currentTime;
+    const sub = this.ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(160, now);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.3);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.42, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+    sub.connect(g);
+    g.connect(this.sfxBus);
+    sub.start(now);
+    sub.stop(now + 0.34);
+
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1500, now);
+      lp.frequency.exponentialRampToValueAtTime(220, now + 0.28);
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, now);
+      ng.gain.linearRampToValueAtTime(0.32, now + 0.006);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+      n.connect(lp);
+      lp.connect(ng);
+      ng.connect(this.sfxBus);
+      n.start(now, 0, 0.32);
+    }
+  }
+
+  public playRevive(): void {
+    if (!this.canPlay('revive', 0.28) || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.playTone(440.0, 0.09, 0.16, 'triangle', now);
+    this.playTone(587.33, 0.09, 0.17, 'triangle', now + 0.065);
+    this.playTone(880.0, 0.16, 0.19, 'triangle', now + 0.13);
   }
 
   private playTone(

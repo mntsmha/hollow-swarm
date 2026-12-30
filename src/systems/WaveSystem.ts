@@ -10,7 +10,7 @@ import {
   distSq,
   randRange,
 } from '../core/types';
-import { GAME_FEEL_CONFIG } from '../data/config';
+import { COOP_CONFIG, GAME_FEEL_CONFIG } from '../data/config';
 import { ENEMIES } from '../data/enemies';
 import { getWaveDefinition } from '../data/waves';
 import { Enemy } from '../entities/Enemy';
@@ -27,6 +27,7 @@ let nextBurrowId = 1;
 /**
  * Wave Director with crisp 0.8s pulsing red X spawn telegraphs,
  * strictly clamped inside the shrinking ArenaBounds so NO enemy ever spawns in walls!
+ * In 2-Player Co-op mode: scales enemy density +65% and enemy HP +40% for true chaotic fun!
  */
 export class WaveSystem {
   public currentWave = 1;
@@ -34,16 +35,18 @@ export class WaveSystem {
   public timeRemaining = this.definition.duration;
   public readonly pendingBurrows: PendingBurrow[] = [];
 
+  private isCoop = false;
   private beatIndex = 0;
   private breatherTimer = 0.55;
 
-  public startWave(waveNumber: number): WaveDefinition {
+  public startWave(waveNumber: number, isCoop = false): WaveDefinition {
     this.currentWave = waveNumber;
+    this.isCoop = isCoop;
     this.definition = getWaveDefinition(waveNumber);
     this.timeRemaining = this.definition.duration;
     this.pendingBurrows.length = 0;
     this.beatIndex = 0;
-    this.breatherTimer = 0.5;
+    this.breatherTimer = isCoop ? 0.35 : 0.5;
     return this.definition;
   }
 
@@ -75,10 +78,8 @@ export class WaveSystem {
       return { waveCompleted: true, spawnsMarked: 0, enemiesEmerged: 0 };
     }
 
-    // Keep all active X spawn telegraphs strictly inside closing cave walls
     this.clampPendingBurrows(bounds);
 
-    // 1. Update active 0.8s red-X spawn telegraphs
     let enemiesEmerged = 0;
     for (let i = this.pendingBurrows.length - 1; i >= 0; i--) {
       const burrow = this.pendingBurrows[i];
@@ -104,13 +105,12 @@ export class WaveSystem {
       }
     }
 
-    // Don't mark new spawns in the final 1.4s of the wave
     if (this.timeRemaining <= 1.4) {
       return { waveCompleted: false, spawnsMarked: 0, enemiesEmerged };
     }
 
-    if (enemies.length === 0 && this.pendingBurrows.length === 0 && this.breatherTimer > 0.85) {
-      this.breatherTimer = 0.85;
+    if (enemies.length === 0 && this.pendingBurrows.length === 0 && this.breatherTimer > 0.75) {
+      this.breatherTimer = 0.75;
     }
 
     this.breatherTimer -= dt;
@@ -121,11 +121,14 @@ export class WaveSystem {
       spawnsMarked = this.dispatchFormationBeat(beat, playerX, playerY, enemies, bounds);
       this.beatIndex += 1;
 
-      const breather = clamp(beat.breatherAfter, 1.7, 3.0);
+      const rawBreather = clamp(beat.breatherAfter, 1.7, 3.0);
+      const breather = this.isCoop ? Math.max(1.05, rawBreather / 1.38) : rawBreather;
       this.breatherTimer =
         spawnsMarked > 0
           ? GAME_FEEL_CONFIG.burrowTelegraphDuration + breather
-          : 1.25;
+          : this.isCoop
+            ? 0.9
+            : 1.25;
     }
 
     return { waveCompleted: false, spawnsMarked, enemiesEmerged };
@@ -139,11 +142,21 @@ export class WaveSystem {
     bounds: ArenaBounds
   ): number {
     const counts = this.countActiveAndPending(enemies);
-    const caps = this.definition.caps;
+    const baseCaps = this.definition.caps;
+    const dMult = this.isCoop ? COOP_CONFIG.densityMultiplier : 1.0;
+    const caps = {
+      maxTotal: Math.round(baseCaps.maxTotal * dMult),
+      maxChargers: Math.round(baseCaps.maxChargers * dMult),
+      maxSpitters: Math.round(baseCaps.maxSpitters * dMult),
+      maxBurrowers: Math.round(baseCaps.maxBurrowers * dMult),
+      maxFlyers: Math.round(baseCaps.maxFlyers * dMult),
+      maxDrones: Math.round(baseCaps.maxDrones * dMult),
+    };
     const requested: EnemyArchetypeId[] = [];
 
     for (const unit of beat.units) {
-      for (let i = 0; i < unit.count; i++) {
+      const unitCount = this.isCoop ? Math.max(1, Math.round(unit.count * dMult)) : unit.count;
+      for (let i = 0; i < unitCount; i++) {
         if (counts.total >= caps.maxTotal) break;
         if (unit.archetype === 'charger' && counts.chargers >= caps.maxChargers) continue;
         if (unit.archetype === 'spitter' && counts.spitters >= caps.maxSpitters) continue;
@@ -163,6 +176,7 @@ export class WaveSystem {
 
     if (requested.length === 0) return 0;
 
+    const hpMult = this.definition.hpMultiplier * (this.isCoop ? COOP_CONFIG.enemyHpMultiplier : 1.0);
     const spots = this.computeFormationPositions(beat.pattern, requested, playerX, playerY, bounds);
     for (let i = 0; i < spots.length; i++) {
       const { archetype, pos } = spots[i];
@@ -173,7 +187,7 @@ export class WaveSystem {
         y: pos.y,
         elapsed: 0,
         duration: GAME_FEEL_CONFIG.burrowTelegraphDuration,
-        hpMultiplier: this.definition.hpMultiplier,
+        hpMultiplier: hpMult,
         speedMultiplier: this.definition.speedMultiplier,
         seed: Math.random() * Math.PI * 2,
       });

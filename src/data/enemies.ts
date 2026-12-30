@@ -69,7 +69,7 @@ export const ENEMIES: Record<EnemyArchetypeId, EnemyDefinition> = {
     spitProjectileSpeed: 315,
     spitProjectileDamage: 15,
     acidPuddleRadius: 34,
-    acidPuddleDuration: 2.5,
+    acidPuddleDuration: 1.55,
     acidPuddleDps: 9,
   },
   burrower: {

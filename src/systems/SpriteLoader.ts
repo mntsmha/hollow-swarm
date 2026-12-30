@@ -1,6 +1,6 @@
 import { EnemyArchetypeId, UpgradeId, WeaponId } from '../core/types';
 
-const SPRITE_VERSION = 'v07';
+const SPRITE_VERSION = 'v08';
 
 const ENEMY_SPRITE_URLS: Record<EnemyArchetypeId, string> = {
   swarmer: `./assets/sprites/enemy_swarmer.png?${SPRITE_VERSION}`,
@@ -41,18 +41,28 @@ export function getUpgradeSpriteUrl(id: UpgradeId): string {
   return UPGRADE_SPRITE_URLS[id];
 }
 
+export type SpriteSource = HTMLImageElement | HTMLCanvasElement;
+
 /**
  * Preloads and caches all real 2D PNG sprites (enemies, weapons, shop upgrade icons)
- * from public/assets/sprites/ for zero-pop rendering in Canvas & DOM UI.
+ * and PRE-BAKES offscreen canvases once at load time:
+ * 1. Solid #FFFFFF Hit-Flash silhouettes for every enemy (zero runtime offscreen allocation!).
+ * 2. Crimson/dark-red pre-baked tint for Kamikaze Drone so it is unmistakably distinct from
+ *    the yellow-orange Ember Flyer at a glance!
  */
 export class SpriteAtlas {
   private readonly enemyImages = new Map<EnemyArchetypeId, HTMLImageElement>();
+  private readonly enemyDisplay = new Map<EnemyArchetypeId, SpriteSource>();
+  private readonly enemyWhiteFlash = new Map<EnemyArchetypeId, HTMLCanvasElement>();
   private readonly weaponImages = new Map<WeaponId, HTMLImageElement>();
   private readonly upgradeImages = new Map<UpgradeId, HTMLImageElement>();
 
   constructor() {
     (Object.keys(ENEMY_SPRITE_URLS) as EnemyArchetypeId[]).forEach((id) => {
-      this.enemyImages.set(id, this.loadImage(ENEMY_SPRITE_URLS[id]));
+      const img = this.loadImage(ENEMY_SPRITE_URLS[id], () => {
+        this.prebakeEnemyVariants(id, img);
+      });
+      this.enemyImages.set(id, img);
     });
     (Object.keys(WEAPON_SPRITE_URLS) as WeaponId[]).forEach((id) => {
       this.weaponImages.set(id, this.loadImage(WEAPON_SPRITE_URLS[id]));
@@ -62,17 +72,129 @@ export class SpriteAtlas {
     });
   }
 
-  private loadImage(url: string): HTMLImageElement {
+  private loadImage(url: string, onLoad?: () => void): HTMLImageElement {
     const img = new Image();
     img.decoding = 'async';
+    if (onLoad) {
+      img.onload = onLoad;
+    }
     img.src = url;
+    if (onLoad && img.complete && img.naturalWidth > 0) {
+      onLoad();
+    }
     return img;
   }
 
-  public getEnemy(id: EnemyArchetypeId): HTMLImageElement | null {
+  private prebakeEnemyVariants(id: EnemyArchetypeId, img: HTMLImageElement): void {
+    const w = Math.min(160, Math.max(64, img.naturalWidth));
+    const h = Math.min(160, Math.max(64, img.naturalHeight));
+
+    // 1. Pre-bake pure #FFFFFF Hit Flash silhouette once at load time (zero runtime compositing!)
+    const flashCanvas = document.createElement('canvas');
+    flashCanvas.width = w;
+    flashCanvas.height = h;
+    const fCtx = flashCanvas.getContext('2d');
+    if (fCtx) {
+      fCtx.drawImage(img, 0, 0, w, h);
+      fCtx.globalCompositeOperation = 'source-in';
+      fCtx.fillStyle = '#ffffff';
+      fCtx.fillRect(0, 0, w, h);
+      fCtx.globalCompositeOperation = 'source-over';
+      this.enemyWhiteFlash.set(id, flashCanvas);
+    }
+
+    // 2. Pre-bake Deep Crimson / Dark-Red Kamikaze Drone tint so it never looks like the Ember Flyer!
+    if (id === 'drone') {
+      const tinted = this.bakeCrimsonDroneCanvas(img, w, h);
+      this.enemyDisplay.set(id, tinted);
+    } else {
+      this.enemyDisplay.set(id, img);
+    }
+  }
+
+  /**
+   * One-time load-time pixel remap turning the Kamikaze Drone's yellow/orange carapace
+   * into an unmistakable deep crimson / dark scarlet silhouette while keeping crisp black
+   * cartoon outlines and white highlights 100% intact.
+   */
+  private bakeCrimsonDroneCanvas(
+    img: HTMLImageElement,
+    w: number,
+    h: number
+  ): HTMLCanvasElement {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return canvas;
+
+    ctx.drawImage(img, 0, 0, w, h);
+    try {
+      const imgData = ctx.getImageData(0, 0, w, h);
+      const data = imgData.data;
+      for (let i = 0; i < data.length; i += 4) {
+        const a = data[i + 3];
+        if (a < 20) continue;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+
+        // Preserve pure black outlines (#0b0a0c) and near-white highlights
+        const maxC = Math.max(r, g, b);
+        const minC = Math.min(r, g, b);
+        if (maxC < 44) {
+          // Slight charcoal-crimson depth on dark shadow tones
+          data[i] = Math.min(255, Math.round(r * 1.05));
+          data[i + 1] = Math.round(g * 0.85);
+          data[i + 2] = Math.round(b * 0.88);
+          continue;
+        }
+        if (minC > 215) continue; // keep crisp white eye shine / speculars
+
+        // Detect warm yellow/amber/orange/gold pixels and remap to deep crimson / scarlet
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const isWarm = r > b + 20 || g > b + 20;
+        if (isWarm) {
+          // Deep crimson armor: vivid dark red, very low green/blue
+          data[i] = Math.min(235, Math.round(lum * 1.08 + 26));
+          data[i + 1] = Math.max(14, Math.round(lum * 0.16));
+          data[i + 2] = Math.max(22, Math.round(lum * 0.22));
+        } else {
+          // Shift mid-grays/browns toward dark volcanic maroon
+          data[i] = Math.min(200, Math.round(r * 1.06 + 10));
+          data[i + 1] = Math.round(g * 0.42);
+          data[i + 2] = Math.round(b * 0.48);
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+    } catch {
+      // Fallback multiply tint if canvas is ever tainted
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = 'rgba(175, 18, 36, 0.72)';
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    return canvas;
+  }
+
+  public getEnemy(id: EnemyArchetypeId): SpriteSource | null {
+    const prebaked = this.enemyDisplay.get(id);
+    if (prebaked) return prebaked;
     const img = this.enemyImages.get(id);
     if (!img || !img.complete || img.naturalWidth === 0) return null;
-    return img;
+    this.prebakeEnemyVariants(id, img);
+    return this.enemyDisplay.get(id) ?? img;
+  }
+
+  public getEnemyFlash(id: EnemyArchetypeId): HTMLCanvasElement | null {
+    const cached = this.enemyWhiteFlash.get(id);
+    if (cached) return cached;
+    const img = this.enemyImages.get(id);
+    if (img && img.complete && img.naturalWidth > 0) {
+      this.prebakeEnemyVariants(id, img);
+      return this.enemyWhiteFlash.get(id) ?? null;
+    }
+    return null;
   }
 
   public getWeapon(id: WeaponId): HTMLImageElement | null {

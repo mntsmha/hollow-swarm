@@ -1,4 +1,4 @@
-import { ArenaBounds, clamp, dist, normalize } from '../core/types';
+import { ArenaBounds, clamp, distSq, normalize } from '../core/types';
 import { PALETTE } from '../data/config';
 
 export type XpGemTier = 'small' | 'medium' | 'large';
@@ -43,8 +43,8 @@ export class XpGem {
     if (!this.alive) return;
     this.age += dt;
 
-    const d = dist(this.x, this.y, playerX, playerY);
-    if (!this.magnetized && d <= magnetRadius && this.age > 0.12) {
+    const dSq = distSq(this.x, this.y, playerX, playerY);
+    if (!this.magnetized && dSq <= magnetRadius * magnetRadius && this.age > 0.12) {
       this.magnetized = true;
     }
 

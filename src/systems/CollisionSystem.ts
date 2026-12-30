@@ -1,23 +1,21 @@
 import { clamp, distSq, normalize, pointToSegmentDistSq } from '../core/types';
-import { GAME_FEEL_CONFIG, PALETTE, PLAYER_CONFIG } from '../data/config';
+import { COOP_CONFIG, GAME_FEEL_CONFIG, PALETTE, PLAYER_CONFIG } from '../data/config';
 import { ENEMIES } from '../data/enemies';
-import { STRINGS } from '../data/strings';
+import { Player } from '../entities/Player';
 import { AcidPuddle } from '../entities/Projectile';
 import { CombatContext, CombatSystem } from './CombatSystem';
 
 export interface CollisionCallbacks {
-  onPlayerDamaged: (amount: number) => void;
-  onPlayerLevelUp: (newLevel: number) => void;
+  onPlayerDamaged: (player: Player, amount: number) => void;
+  onPlayerLevelUp: (player: Player, newLevel: number) => void;
+  onPlayerRevived?: (player: Player) => void;
 }
 
 /**
- * Rock-Solid Collision System (v0.7):
- * 1. Strong Ground-vs-Ground Separation Force (plus separate Flying-vs-Flying separation)
- *    so insects never stack inside the exact same pixel and get deleted in one scythe swing.
- * 2. Respects shrinking ArenaBounds on all entity pushes and acid splashes.
- * 3. Swept Segment-to-Circle projectile detection respecting untargetable burrowed/primed enemies,
- *    with distinct expiry effects for enemy_acid (puddle), enemy_ember (ember pop), and enemy_pebble (stone dust).
- * 4. Celebratory tangible Level-Up callout feedback on XP pickups.
+ * Rock-Solid Collision System (v0.8):
+ * - Multi-player Co-op aware (contact, projectiles, acid puddles, XP/shard pickup, Revive circles).
+ * - Stealth contact immunity & Shield damage blocking with knockback deflect!
+ * - Squared distance checks throughout; zero center-screen level-up floating text!
  */
 export class CollisionSystem {
   public update(
@@ -30,31 +28,80 @@ export class CollisionSystem {
     this.resolvePlayerEnemySoftSeparation(ctx);
     this.resolveProjectiles(ctx, combat, callbacks);
     this.resolveAcidPuddles(dt, ctx, callbacks);
-    this.resolveEnemyContactWithPlayer(ctx, callbacks);
+    this.resolveEnemyContactWithPlayers(ctx, callbacks);
     this.resolveXpGems(ctx, callbacks);
+    this.resolveCoopRevive(dt, ctx, callbacks);
+  }
+
+  /**
+   * Unified player damage gateway respecting Shield (6s or 3 hits + knockback) and Dash/post-hit i-frames!
+   */
+  public applyDamageToPlayer(
+    target: Player,
+    damage: number,
+    sourceX: number,
+    sourceY: number,
+    ctx: CombatContext,
+    callbacks: CollisionCallbacks
+  ): boolean {
+    if (!target.isAlive || target.isInvulnerable) return false;
+
+    // 1. Shield Power-up absorbs ANY hit (enemies, projectiles, laser, meteors, acid) & knocks attackers back!
+    if (target.tryBlockWithShield()) {
+      ctx.audio.playShieldBlock();
+      ctx.particles.spawnShieldDeflect(target.x, target.y);
+      ctx.onNetVfx?.('shd', target.x, target.y);
+      if (target.playerId === ctx.player.playerId) {
+        ctx.camera.addTrauma(0.16);
+      }
+
+      // Knock back nearby enemies around the shielded player
+      const pushR = 128;
+      const pushRSq = pushR * pushR;
+      for (let i = 0; i < ctx.enemies.length; i++) {
+        const e = ctx.enemies[i];
+        if (!e.alive) continue;
+        if (distSq(target.x, target.y, e.x, e.y) <= pushRSq) {
+          const away = normalize(e.x - target.x, e.y - target.y);
+          const kx = away.x === 0 && away.y === 0 ? 1 : away.x;
+          e.kbX += kx * 290;
+          e.kbY += away.y * 290;
+        }
+      }
+      return false;
+    }
+
+    // 2. Normal HP damage
+    if (!target.takeDamage(damage)) return false;
+
+    this.triggerPlayerHurtFeedback(target, damage, sourceX, sourceY, ctx, callbacks);
+    return true;
   }
 
   public triggerPlayerHurtFeedback(
+    target: Player,
     damage: number,
     sourceX: number,
     sourceY: number,
     ctx: CombatContext,
     callbacks: CollisionCallbacks
   ): void {
-    const { player } = ctx;
-    const away = normalize(player.x - sourceX, player.y - sourceY);
-    ctx.camera.addTrauma(0.45, away.x, away.y);
-    ctx.loop.triggerHitStop(GAME_FEEL_CONFIG.hitStopPlayerHurt);
+    const away = normalize(target.x - sourceX, target.y - sourceY);
+    if (target.playerId === ctx.player.playerId) {
+      ctx.camera.addTrauma(0.42, away.x, away.y);
+      ctx.loop.triggerHitStop(GAME_FEEL_CONFIG.hitStopPlayerHurt);
+    }
     ctx.audio.playPlayerHurt();
-    ctx.particles.spawnShockwave(player.x, player.y, 54, PALETTE.hpRed, 3.6, 0.24);
+    ctx.particles.spawnShockwave(target.x, target.y, 50, PALETTE.hpRed, 3.4, 0.22);
     ctx.particles.spawnFloatingText(
-      player.x,
-      player.y - 26,
+      target.x,
+      target.y - 26,
       `-${damage}`,
       PALETTE.crimsonBright,
-      1.2
+      1.15
     );
-    callbacks.onPlayerDamaged(damage);
+    ctx.onNetVfx?.('hurt', target.x, target.y, damage, target.playerId);
+    callbacks.onPlayerDamaged(target, damage);
   }
 
   private resolveSwarmSeparation(dt: number, ctx: CombatContext): void {
@@ -62,7 +109,6 @@ export class CollisionSystem {
     const len = enemies.length;
     const maxSepSpeed = 248;
 
-    // Pass 1: Strong soft steering separation + first overlap resolution
     for (let i = 0; i < len; i++) {
       const a = enemies[i];
       if (!a.isTargetable) continue;
@@ -70,8 +116,6 @@ export class CollisionSystem {
       for (let j = i + 1; j < len; j++) {
         const b = enemies[j];
         if (!b.isTargetable) continue;
-
-        // Flying enemies (Ember Flyer, Kamikaze Drone) hover cleanly above ground swarms!
         if (a.isFlying !== b.isFlying) continue;
 
         const minShell = a.radius + b.radius + (a.isFlying ? 8 : 11);
@@ -91,7 +135,7 @@ export class CollisionSystem {
           ny = dy / d;
         } else {
           d = 0.01;
-          const fallbackA = ((a.id * 1.7 + b.id * 2.9) % (Math.PI * 2));
+          const fallbackA = (a.id * 1.7 + b.id * 2.9) % (Math.PI * 2);
           nx = Math.cos(fallbackA);
           ny = Math.sin(fallbackA);
         }
@@ -127,7 +171,7 @@ export class CollisionSystem {
       }
     }
 
-    // Pass 2: Quick hard-overlap relaxation on ground packs so bugs stay visibly distinct
+    // Pass 2: Hard-overlap relaxation on ground packs
     for (let i = 0; i < len; i++) {
       const a = enemies[i];
       if (!a.isTargetable || a.isFlying) continue;
@@ -153,53 +197,49 @@ export class CollisionSystem {
     }
   }
 
-  /**
-   * Soft Separation (`minSeparation`):
-   * Prevents enemies from permanently parking on the exact same pixel as the player's center,
-   * while still allowing the player to Dash cleanly through crowds.
-   */
   private resolvePlayerEnemySoftSeparation(ctx: CombatContext): void {
-    const { enemies, player, bounds } = ctx;
-    if (player.isDashing) return;
+    const { enemies, players, bounds } = ctx;
 
-    for (let i = 0; i < enemies.length; i++) {
-      const e = enemies[i];
-      if (!e.canDealContactDamage) continue;
+    for (let p = 0; p < players.length; p++) {
+      const player = players[p];
+      if (!player.isAlive || player.isDashing || player.isStealthed) continue;
 
-      const minSeparation = (player.radius + e.radius) * 0.82;
-      const dx = e.x - player.x;
-      const dy = e.y - player.y;
-      const dSq = dx * dx + dy * dy;
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (!e.canDealContactDamage) continue;
 
-      if (dSq < minSeparation * minSeparation) {
-        const d = Math.sqrt(dSq);
-        let nx: number;
-        let ny: number;
-        if (d > 0.001) {
-          nx = dx / d;
-          ny = dy / d;
-        } else {
-          const fallbackA = (e.id * 2.39996) % (Math.PI * 2);
-          nx = Math.cos(fallbackA);
-          ny = Math.sin(fallbackA);
+        const minSeparation = (player.radius + e.radius) * 0.82;
+        const dx = e.x - player.x;
+        const dy = e.y - player.y;
+        const dSq = dx * dx + dy * dy;
+
+        if (dSq < minSeparation * minSeparation) {
+          const d = Math.sqrt(dSq);
+          let nx: number;
+          let ny: number;
+          if (d > 0.001) {
+            nx = dx / d;
+            ny = dy / d;
+          } else {
+            const fallbackA = (e.id * 2.39996) % (Math.PI * 2);
+            nx = Math.cos(fallbackA);
+            ny = Math.sin(fallbackA);
+          }
+
+          const push = (minSeparation - d) * 0.68;
+          e.x = clamp(e.x + nx * push, bounds.left + e.radius, bounds.right - e.radius);
+          e.y = clamp(e.y + ny * push, bounds.top + e.radius, bounds.bottom - e.radius);
         }
-
-        const push = (minSeparation - d) * 0.68;
-        e.x = clamp(e.x + nx * push, bounds.left + e.radius, bounds.right - e.radius);
-        e.y = clamp(e.y + ny * push, bounds.top + e.radius, bounds.bottom - e.radius);
       }
     }
   }
 
-  /**
-   * Swept Segment-to-Circle Projectile Resolution.
-   */
   private resolveProjectiles(
     ctx: CombatContext,
     combat: CombatSystem,
     callbacks: CollisionCallbacks
   ): void {
-    const { projectiles, enemies, player } = ctx;
+    const { projectiles, enemies, players } = ctx;
     const spitterDef = ENEMIES.spitter;
 
     for (let i = projectiles.length - 1; i >= 0; i--) {
@@ -306,24 +346,24 @@ export class CollisionSystem {
           }
         }
       } else {
-        // Enemy projectile (acid, ember fireball, or burrower pebble) vs player
-        const reach = proj.radius + player.radius * 0.8;
-        const seg = pointToSegmentDistSq(
-          player.x,
-          player.y,
-          proj.prevX,
-          proj.prevY,
-          proj.x,
-          proj.y
-        );
-        if (seg.distSq <= reach * reach) {
-          if (!player.isInvulnerable) {
-            const hurt = player.takeDamage(proj.damage);
-            if (hurt) {
-              this.triggerPlayerHurtFeedback(proj.damage, proj.x, proj.y, ctx, callbacks);
-            }
+        // Enemy projectile vs all living players
+        for (let p = 0; p < players.length; p++) {
+          const pl = players[p];
+          if (!pl.isAlive || pl.isInvulnerable) continue;
+          const reach = proj.radius + pl.radius * 0.8;
+          const seg = pointToSegmentDistSq(
+            pl.x,
+            pl.y,
+            proj.prevX,
+            proj.prevY,
+            proj.x,
+            proj.y
+          );
+          if (seg.distSq <= reach * reach) {
+            this.applyDamageToPlayer(pl, proj.damage, proj.x, proj.y, ctx, callbacks);
             this.handleEnemyProjectileExpiry(proj.style, proj.x, proj.y, ctx, spitterDef);
             proj.alive = false;
+            break;
           }
         }
       }
@@ -365,7 +405,7 @@ export class CollisionSystem {
         x,
         y,
         spitterDef.acidPuddleRadius ?? 34,
-        spitterDef.acidPuddleDuration ?? 2.5,
+        spitterDef.acidPuddleDuration ?? 1.55,
         spitterDef.acidPuddleDps ?? 9
       )
     );
@@ -377,7 +417,7 @@ export class CollisionSystem {
     ctx: CombatContext,
     callbacks: CollisionCallbacks
   ): void {
-    const { acidPuddles, player } = ctx;
+    const { acidPuddles, players } = ctx;
     for (let i = acidPuddles.length - 1; i >= 0; i--) {
       const puddle = acidPuddles[i];
       const shouldTick = puddle.update(dt);
@@ -388,39 +428,44 @@ export class CollisionSystem {
 
       if (shouldTick) {
         puddle.tickTimer = 0.48;
-        if (!player.isInvulnerable) {
-          const lifeRatio = clamp(puddle.lifetime / puddle.maxLifetime, 0, 1);
-          const effectiveRadius = puddle.radius * (0.5 + 0.5 * lifeRatio);
-          const reach = effectiveRadius + player.radius * 0.45;
-          if (distSq(puddle.x, puddle.y, player.x, player.y) <= reach * reach) {
+        const lifeRatio = clamp(puddle.lifetime / puddle.maxLifetime, 0, 1);
+        const effectiveRadius = puddle.radius * (0.5 + 0.5 * lifeRatio);
+
+        for (let p = 0; p < players.length; p++) {
+          const pl = players[p];
+          if (!pl.isAlive || pl.isInvulnerable) continue;
+          const reach = effectiveRadius + pl.radius * 0.45;
+          if (distSq(puddle.x, puddle.y, pl.x, pl.y) <= reach * reach) {
             const dmg = Math.max(4, Math.round(puddle.dps * 0.65));
-            if (player.takeDamage(dmg)) {
-              this.triggerPlayerHurtFeedback(dmg, puddle.x, puddle.y, ctx, callbacks);
-            }
+            this.applyDamageToPlayer(pl, dmg, puddle.x, puddle.y, ctx, callbacks);
           }
         }
       }
     }
   }
 
-  private resolveEnemyContactWithPlayer(ctx: CombatContext, callbacks: CollisionCallbacks): void {
-    const { enemies, player } = ctx;
-    if (player.isInvulnerable) return;
+  private resolveEnemyContactWithPlayers(
+    ctx: CombatContext,
+    callbacks: CollisionCallbacks
+  ): void {
+    const { enemies, players } = ctx;
 
-    for (let i = 0; i < enemies.length; i++) {
-      const enemy = enemies[i];
-      if (!enemy.canDealContactDamage) continue;
+    for (let p = 0; p < players.length; p++) {
+      const pl = players[p];
+      // Stealth grants ZERO contact damage while weapons keep firing freely!
+      if (!pl.isAlive || pl.isInvulnerable || pl.isStealthed) continue;
 
-      const reach = enemy.radius * 0.86 + player.radius * 0.84;
-      if (distSq(enemy.x, enemy.y, player.x, player.y) <= reach * reach) {
-        const hurt = player.takeDamage(enemy.def.contactDamage);
-        if (hurt) {
-          this.triggerPlayerHurtFeedback(enemy.def.contactDamage, enemy.x, enemy.y, ctx, callbacks);
-          const away = normalize(enemy.x - player.x, enemy.y - player.y);
+      for (let i = 0; i < enemies.length; i++) {
+        const enemy = enemies[i];
+        if (!enemy.canDealContactDamage) continue;
+
+        const reach = enemy.radius * 0.86 + pl.radius * 0.84;
+        if (distSq(enemy.x, enemy.y, pl.x, pl.y) <= reach * reach) {
+          this.applyDamageToPlayer(pl, enemy.def.contactDamage, enemy.x, enemy.y, ctx, callbacks);
+          const away = normalize(enemy.x - pl.x, enemy.y - pl.y);
           const kx = away.x === 0 && away.y === 0 ? 1 : away.x;
-          const ky = away.y;
           enemy.kbX += kx * 180;
-          enemy.kbY += ky * 180;
+          enemy.kbY += away.y * 180;
           break;
         }
       }
@@ -428,7 +473,7 @@ export class CollisionSystem {
   }
 
   private resolveXpGems(ctx: CombatContext, callbacks: CollisionCallbacks): void {
-    const { xpGems, player } = ctx;
+    const { xpGems, players } = ctx;
     const pickupSq = (PLAYER_CONFIG.pickupRadius + 6) * (PLAYER_CONFIG.pickupRadius + 6);
 
     for (let i = xpGems.length - 1; i >= 0; i--) {
@@ -438,22 +483,81 @@ export class CollisionSystem {
         continue;
       }
 
-      if (distSq(gem.x, gem.y, player.x, player.y) <= pickupSq) {
+      let collector: Player | null = null;
+      for (let p = 0; p < players.length; p++) {
+        const pl = players[p];
+        if (!pl.isAlive) continue;
+        if (distSq(gem.x, gem.y, pl.x, pl.y) <= pickupSq) {
+          collector = pl;
+          break;
+        }
+      }
+
+      if (collector) {
         gem.alive = false;
         xpGems.splice(i, 1);
 
-        const levelResult = player.addXpAndShards(gem.xpValue, gem.shardValue);
-        ctx.audio.playXpPickup();
-
-        if (levelResult.leveledUp) {
-          ctx.audio.playLevelUp();
-          ctx.particles.spawnLevelUpCallout(
-            player.x,
-            player.y,
-            STRINGS.hud.levelUpBoost(player.level)
-          );
-          callbacks.onPlayerLevelUp(player.level);
+        // In Co-op, each player receives their own shard income + shared XP progress so both scale cleanly!
+        const targets = players.length > 1 ? players : [collector];
+        for (let t = 0; t < targets.length; t++) {
+          const pl = targets[t];
+          const shardAmt = pl === collector ? gem.shardValue : Math.ceil(gem.shardValue * 0.7);
+          const levelResult = pl.addXpAndShards(gem.xpValue, shardAmt);
+          if (levelResult.leveledUp) {
+            ctx.audio.playLevelUp();
+            // NO floating center-screen text! Only clean golden ring & spark pulse around the Shroom!
+            ctx.particles.spawnLevelUpFlash(pl.x, pl.y);
+            ctx.onNetVfx?.('lvl', pl.x, pl.y, pl.playerId);
+            callbacks.onPlayerLevelUp(pl, pl.level);
+          }
         }
+        ctx.audio.playXpPickup();
+      }
+    }
+  }
+
+  /**
+   * 2-Player Co-op Revive Circle: standing inside a downed teammate's circle for 2.5s revives them at 40% HP!
+   */
+  private resolveCoopRevive(
+    dt: number,
+    ctx: CombatContext,
+    callbacks: CollisionCallbacks
+  ): void {
+    const { players } = ctx;
+    if (players.length < 2) return;
+
+    const reviveRSq = COOP_CONFIG.reviveRadius * COOP_CONFIG.reviveRadius;
+
+    for (let i = 0; i < players.length; i++) {
+      const downedPl = players[i];
+      if (!downedPl.downed) {
+        downedPl.reviveProgress = 0;
+        continue;
+      }
+
+      let rescuerInside = false;
+      for (let j = 0; j < players.length; j++) {
+        if (i === j) continue;
+        const rescuer = players[j];
+        if (!rescuer.isAlive) continue;
+        if (distSq(downedPl.x, downedPl.y, rescuer.x, rescuer.y) <= reviveRSq) {
+          rescuerInside = true;
+          break;
+        }
+      }
+
+      if (rescuerInside) {
+        downedPl.reviveProgress = Math.min(1, downedPl.reviveProgress + dt / COOP_CONFIG.reviveDuration);
+        if (downedPl.reviveProgress >= 1) {
+          downedPl.completeRevive();
+          ctx.audio.playRevive();
+          ctx.particles.spawnPowerUpPickupBurst(downedPl.x, downedPl.y, PALETTE.amberBright);
+          ctx.onNetVfx?.('rev', downedPl.x, downedPl.y);
+          callbacks.onPlayerRevived?.(downedPl);
+        }
+      } else if (downedPl.reviveProgress > 0) {
+        downedPl.reviveProgress = Math.max(0, downedPl.reviveProgress - dt * 0.45);
       }
     }
   }
