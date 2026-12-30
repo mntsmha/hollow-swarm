@@ -79,6 +79,8 @@ export interface ArenaHazardPit {
   kind: 'lava' | 'venom';
 }
 
+export type EliteKind = 'shielded' | 'splitter' | 'sniper';
+
 export type EnemyArchetypeId =
   | 'swarmer'
   | 'charger'

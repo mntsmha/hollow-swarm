@@ -209,6 +209,24 @@ export class WaveSystem {
           playerX,
           this.currentWave
         );
+        // v1.1 Tactical Elites (1-2 active starting Wave 3+ on non-boss waves)
+        if (this.currentWave >= 3 && !isBossWave && burrow.archetype !== 'drone' && burrow.archetype !== 'burrower') {
+          let activeElites = 0;
+          for (let k = 0; k < enemies.length; k++) {
+            if (enemies[k].alive && enemies[k].eliteKind) activeElites += 1;
+          }
+          const maxElites = this.currentWave >= 6 ? 2 : 1;
+          if (activeElites < maxElites && Math.random() < 0.35) {
+            const roll = Math.random();
+            if (burrow.archetype === 'charger' || roll < 0.38) {
+              enemy.promoteToElite('shielded');
+            } else if (roll < 0.7) {
+              enemy.promoteToElite('splitter');
+            } else {
+              enemy.promoteToElite('sniper');
+            }
+          }
+        }
         enemies.push(enemy);
         particles.spawnSpawnPop(sx, sy, enemy.def.accentColor, enemy.radius);
         this.pendingBurrows.splice(i, 1);

@@ -832,6 +832,48 @@ export function drawCartoonEnemyLocal(
         ctx.stroke();
         ctx.setLineDash([]);
       }
+      if (e.eliteKind && !isBoss) {
+        if (e.eliteKind === 'shielded') {
+          // Clear frontal bone shield blocking 80% frontal damage (thick 3px black outline!)
+          ctx.save();
+          ctx.rotate(e.facingAngle * e.facingSign);
+          ctx.fillStyle = PALETTE.bone;
+          ctx.strokeStyle = OUTLINE;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.arc(e.radius * 0.72, 0, e.radius * 0.78, -0.95, 0.95);
+          ctx.stroke();
+          ctx.strokeStyle = PALETTE.bone;
+          ctx.lineWidth = 4.2;
+          ctx.beginPath();
+          ctx.arc(e.radius * 0.72, 0, e.radius * 0.78, -0.82, 0.82);
+          ctx.stroke();
+          ctx.restore();
+        } else if (e.eliteKind === 'splitter') {
+          // Distinct dark purple matte shell aura
+          ctx.fillStyle = 'rgba(110, 48, 168, 0.34)';
+          ctx.strokeStyle = OUTLINE;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(0, -2, e.radius * 1.08, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (e.eliteKind === 'sniper' && e.state === 'aim') {
+          // Thin laser aiming line (0.9s telegraph)
+          ctx.save();
+          ctx.scale(1 / (sx * e.facingSign), 1 / sy);
+          ctx.rotate(e.sniperAngle);
+          ctx.strokeStyle = e.sniperAimProgress > 0.75 ? PALETTE.amberBright : PALETTE.spawnRed;
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([10, 6]);
+          ctx.beginPath();
+          ctx.moveTo(e.radius, 0);
+          ctx.lineTo(540, 0);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+      }
       if (isBoss && e.state === 'boss_volley_windup') {
         // Matte charging venom-ember orb in front of Brood Queen's mandibles (zero shadowBlur!)
         const orbR = 8 + e.bossVolleyProgress * 12;

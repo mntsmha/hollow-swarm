@@ -2,12 +2,12 @@ import { StatLine, WeaponDefinition, WeaponId } from '../core/types';
 import { PALETTE } from './config';
 import { t } from './i18n';
 
-export const TIER_DAMAGE_MULT = [1, 1.45, 2.0, 2.7] as const;
-export const TIER_COOLDOWN_MULT = [1, 0.92, 0.84, 0.76] as const;
-export const TIER_COST_MULT = [1, 1.85, 3.1, 4.7] as const;
+export const TIER_DAMAGE_MULT = [1, 1.32, 1.72, 2.25] as const;
+export const TIER_COOLDOWN_MULT = [1, 0.94, 0.87, 0.8] as const;
+export const TIER_COST_MULT = [1, 1.9, 3.25, 4.9] as const;
 
 export function getWaveShopPriceScale(waveCleared: number): number {
-  return 1 + Math.max(0, waveCleared - 1) * 0.18;
+  return 1 + Math.max(0, waveCleared - 1) * 0.22;
 }
 
 /**

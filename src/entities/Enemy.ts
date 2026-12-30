@@ -1,5 +1,6 @@
 import {
   ArenaBounds,
+  EliteKind,
   EnemyArchetypeId,
   EnemyBehaviorState,
   EnemyDefinition,
@@ -36,6 +37,16 @@ export type EnemyActionEvent =
     }
   | {
       type: 'ember_fire';
+      x: number;
+      y: number;
+      dirX: number;
+      dirY: number;
+      speed: number;
+      damage: number;
+      isSpread?: boolean;
+    }
+  | {
+      type: 'sniper_fire';
       x: number;
       y: number;
       dirX: number;
@@ -194,6 +205,14 @@ export class Enemy {
   public emberBurstRemaining = 0;
   public emberBurstTimer = 0;
 
+  // v1.1 Tactical AI & Elite state
+  public eliteKind: EliteKind | null = null;
+  public isInterceptor = false;
+  public isMiniSplitter = false;
+  public sniperAimProgress = 0;
+  public sniperAimTimer = 0;
+  public sniperAngle = 0;
+
   // Kamikaze Drone acceleration & detonation prime state
   public droneAccel = 0.85;
   public droneSparkTimer = 0.1;
@@ -221,6 +240,10 @@ export class Enemy {
     this.isBoss = Boolean(this.def.isBoss);
     this.bossTier = Math.max(1, Math.floor(waveNumber / 5));
     this.isCoopBoss = this.isBoss && isCoop;
+    // 40% of fast bugs (swarmer & drone) intercept player velocity (+0.55s lead)!
+    if (archetype === 'swarmer' || archetype === 'drone') {
+      this.isInterceptor = Math.random() < 0.4;
+    }
 
     this.x = x;
     this.y = y;
@@ -337,6 +360,31 @@ export class Enemy {
     this.squashTimer = 0.18;
   }
 
+  /**
+   * Promotes a regular bug into a Tactical Elite (v1.1):
+   * - shielded: 1.25x larger with frontal bone shield blocking 80% frontal damage!
+   * - splitter: dark purple; splits into 3 fast mini-swarmers on death!
+   * - sniper: keeps range, draws 0.9s laser aim line, fires high-speed high-dmg shot!
+   */
+  public promoteToElite(kind: EliteKind): void {
+    if (this.isBoss) return;
+    this.eliteKind = kind;
+    if (kind === 'shielded') {
+      this.radius = Math.round(this.radius * 1.25);
+      this.maxHp = Math.round(this.maxHp * 2.1);
+      this.hp = this.maxHp;
+    } else if (kind === 'splitter') {
+      this.radius = Math.round(this.radius * 1.15);
+      this.maxHp = Math.round(this.maxHp * 1.75);
+      this.hp = this.maxHp;
+    } else if (kind === 'sniper') {
+      this.radius = Math.round(this.radius * 1.12);
+      this.maxHp = Math.round(this.maxHp * 1.55);
+      this.hp = this.maxHp;
+      this.actionCooldown = 1.6;
+    }
+  }
+
   public takeDamage(amount: number, knockDirX = 0, knockDirY = 0, knockForce = 140): boolean {
     if (!this.alive) return false;
     if (
@@ -352,6 +400,16 @@ export class Enemy {
     }
 
     let finalDmg = amount;
+    // Shielded Elite: blocks 80% of incoming damage from the front!
+    if (this.eliteKind === 'shielded' && (knockDirX !== 0 || knockDirY !== 0)) {
+      const fx = Math.cos(this.facingAngle);
+      const fy = Math.sin(this.facingAngle);
+      // Incoming hit moves in direction (knockDirX, knockDirY). If opposing facing dir => frontal hit!
+      const dot = knockDirX * fx + knockDirY * fy;
+      if (dot < -0.25) {
+        finalDmg = Math.max(1, Math.round(finalDmg * 0.2));
+      }
+    }
     if (this.isBoss) {
       // Armor Break bonus (+25% damage when tricked Drone hits the Boss)
       if (this.bossArmorBrokenTimer > 0) {
@@ -477,10 +535,14 @@ export class Enemy {
     // (Primed drones still finish their countdown so they don't freeze mid-blast.)
     if (!targetVisible && this.state !== 'prime' && this.state !== 'burrow_warn') {
       this.updateStealthWander(dt, bounds);
+    } else if (this.eliteKind === 'sniper' && !this.isBoss) {
+      event = this.updateSniperElite(dt, playerX, playerY);
     } else if (this.archetype === 'boss_brood_queen') {
       event = this.updateBroodQueen(dt, playerX, playerY);
     } else if (this.archetype === 'swarmer') {
-      this.updateSwarmer(dt, playerX, playerY);
+      const tx = this.isInterceptor ? playerX + playerVx * 0.55 : playerX;
+      const ty = this.isInterceptor ? playerY + playerVy * 0.55 : playerY;
+      this.updateSwarmer(dt, tx, ty);
     } else if (this.archetype === 'charger') {
       event = this.updateCharger(dt, playerX, playerY);
     } else if (this.archetype === 'spitter') {
@@ -490,7 +552,9 @@ export class Enemy {
     } else if (this.archetype === 'flyer') {
       event = this.updateFlyer(dt, playerX, playerY, playerVx, playerVy);
     } else if (this.archetype === 'drone') {
-      event = this.updateDrone(dt, playerX, playerY);
+      const tx = this.isInterceptor ? playerX + playerVx * 0.55 : playerX;
+      const ty = this.isInterceptor ? playerY + playerVy * 0.55 : playerY;
+      event = this.updateDrone(dt, tx, ty);
     }
 
     if (!this.alive) {
@@ -711,6 +775,63 @@ export class Enemy {
     this.vx += (steerX * this.speed - this.vx) * smooth;
     this.vy += (steerY * this.speed - this.vy) * smooth;
     this.facingAngle = baseAngle;
+  }
+
+  private updateSniperElite(dt: number, playerX: number, playerY: number): EnemyActionEvent | null {
+    const dx = playerX - this.x;
+    const dy = playerY - this.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const dirX = dx / d;
+    const dirY = dy / d;
+    this.facingAngle = Math.atan2(dy, dx);
+
+    if (this.state === 'aim') {
+      this.stateTimer -= dt;
+      this.vx *= Math.exp(-12 * dt);
+      this.vy *= Math.exp(-12 * dt);
+      this.sniperAimProgress = clamp(1 - this.stateTimer / 0.9, 0, 1);
+      if (this.sniperAimProgress < 0.72) {
+        this.sniperAngle = Math.atan2(dy, dx);
+      }
+      if (this.stateTimer <= 0) {
+        this.state = 'chase';
+        this.sniperAimProgress = 0;
+        this.actionCooldown = 2.65;
+        return {
+          type: 'sniper_fire',
+          x: this.x + Math.cos(this.sniperAngle) * (this.radius + 8),
+          y: this.y + Math.sin(this.sniperAngle) * (this.radius + 8),
+          dirX: Math.cos(this.sniperAngle),
+          dirY: Math.sin(this.sniperAngle),
+          speed: 780,
+          damage: 26,
+        };
+      }
+      return null;
+    }
+
+    this.sniperAimProgress = 0;
+    // Keep long distance (~340-440px)
+    const smooth = 1 - Math.exp(-6.5 * dt);
+    if (d < 300) {
+      this.vx += (-dirX * this.speed * 0.95 - this.vx) * smooth;
+      this.vy += (-dirY * this.speed * 0.95 - this.vy) * smooth;
+    } else if (d > 460) {
+      this.vx += (dirX * this.speed * 0.85 - this.vx) * smooth;
+      this.vy += (dirY * this.speed * 0.85 - this.vy) * smooth;
+    } else {
+      const sign = this.weaveSeed > Math.PI ? 1 : -1;
+      this.vx += (-dirY * sign * this.speed * 0.55 - this.vx) * smooth;
+      this.vy += (dirX * sign * this.speed * 0.55 - this.vy) * smooth;
+    }
+
+    if (this.actionCooldown <= 0 && d < 620) {
+      this.state = 'aim';
+      this.stateTimer = 0.9;
+      this.sniperAngle = Math.atan2(dy, dx);
+      this.sniperAimProgress = 0;
+    }
+    return null;
   }
 
   private updateCharger(dt: number, playerX: number, playerY: number): EnemyActionEvent | null {
@@ -1132,6 +1253,7 @@ export class Enemy {
           dirY: aimDir.y,
           speed: projSpeed,
           damage: this.def.emberProjectileDamage ?? 14,
+          isSpread: this.waveNumber >= 2 && Math.random() < 0.42,
         };
       }
       return null;

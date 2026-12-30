@@ -311,6 +311,22 @@ export class CombatSystem {
       return;
     }
 
+    // Splitter Elite bursts into 3 very fast mini swarmers on death!
+    if (enemy.eliteKind === 'splitter' && !enemy.isMiniSplitter) {
+      for (let s = 0; s < 3; s++) {
+        const a = (s * Math.PI * 2) / 3 + Math.random() * 0.4;
+        const mx = enemy.x + Math.cos(a) * 20;
+        const my = enemy.y + Math.sin(a) * 20;
+        const mini = new Enemy('swarmer', mx, my, 0.72, 1.48, ctx.player.x, enemy.waveNumber);
+        mini.isMiniSplitter = true;
+        mini.radius = Math.max(10, Math.round(mini.radius * 0.76));
+        mini.kbX = Math.cos(a) * 180;
+        mini.kbY = Math.sin(a) * 180;
+        ctx.enemies.push(mini);
+      }
+      ctx.particles.spawnShockwave(enemy.x, enemy.y, 58, '#8a4bc4', 3.5, 0.28, 'ground');
+    }
+
     ctx.xpGems.push(
       new XpGem(
         enemy.x,

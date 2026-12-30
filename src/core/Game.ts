@@ -3380,21 +3380,45 @@ export class Game {
       }
     } else if (event.type === 'ember_fire') {
       this.audio.playEmberSpit();
+      const offsets = event.isSpread ? [-0.26, 0, 0.26] : [0];
+      const baseAng = Math.atan2(event.dirY, event.dirX);
+      for (let i = 0; i < offsets.length; i++) {
+        const a = baseAng + offsets[i];
+        this.projectiles.push(
+          new Projectile({
+            owner: 'enemy',
+            style: 'enemy_ember',
+            x: event.x,
+            y: event.y,
+            vx: Math.cos(a) * event.speed,
+            vy: Math.sin(a) * event.speed,
+            radius: 7.5,
+            damage: event.damage,
+            knockback: 0,
+            lifetime: 1.45,
+            pierce: 0,
+            colorCore: '#ffe566',
+            colorGlow: '#ff4b1f',
+          })
+        );
+      }
+    } else if (event.type === 'sniper_fire') {
+      this.audio.playBossVolley();
       this.projectiles.push(
         new Projectile({
           owner: 'enemy',
-          style: 'enemy_ember',
+          style: 'enemy_acid',
           x: event.x,
           y: event.y,
           vx: event.dirX * event.speed,
           vy: event.dirY * event.speed,
-          radius: 7.5,
+          radius: 7.2,
           damage: event.damage,
           knockback: 0,
-          lifetime: 1.45,
+          lifetime: 1.25,
           pierce: 0,
-          colorCore: '#ffe566',
-          colorGlow: '#ff4b1f',
+          colorCore: PALETTE.white,
+          colorGlow: PALETTE.spawnRed,
         })
       );
     } else if (event.type === 'drone_buzz') {

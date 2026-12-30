@@ -39,7 +39,7 @@ const HANDCRAFTED_WAVES: readonly WaveDefinition[] = [
     hpMultiplier: 1.0,
     speedMultiplier: 1.0,
     caps: {
-      maxTotal: 16,
+      maxTotal: 11,
       maxChargers: 0,
       maxSpitters: 0,
       maxBurrowers: 0,
@@ -77,7 +77,7 @@ const HANDCRAFTED_WAVES: readonly WaveDefinition[] = [
     hpMultiplier: 1.18,
     speedMultiplier: 1.04,
     caps: {
-      maxTotal: 21,
+      maxTotal: 15,
       maxChargers: 2,
       maxSpitters: 0,
       maxBurrowers: 2,
@@ -129,7 +129,7 @@ const HANDCRAFTED_WAVES: readonly WaveDefinition[] = [
     hpMultiplier: 1.36,
     speedMultiplier: 1.08,
     caps: {
-      maxTotal: 25,
+      maxTotal: 18,
       maxChargers: 2,
       maxSpitters: 2,
       maxBurrowers: 3,
@@ -185,7 +185,7 @@ const HANDCRAFTED_WAVES: readonly WaveDefinition[] = [
     hpMultiplier: 1.56,
     speedMultiplier: 1.12,
     caps: {
-      maxTotal: 29,
+      maxTotal: 20,
       maxChargers: 3,
       maxSpitters: 3,
       maxBurrowers: 3,
@@ -279,7 +279,7 @@ export function getWaveDefinition(waveNumber: number): WaveDefinition {
   const maxBurrowers = isBossWave ? 2 : Math.min(5, 4 + Math.floor(extra / 2));
   const maxFlyers = isBossWave ? 2 : Math.min(6, 4 + Math.floor((extra + 1) / 2));
   const maxDrones = isBossWave ? 2 : Math.min(7, 5 + Math.floor((extra + 1) / 2));
-  const maxTotal = isBossWave ? 16 : Math.min(44, 34 + extra * 2);
+  const maxTotal = isBossWave ? 12 : Math.min(30, 24 + extra * 2);
   const breatherBase = isBossWave ? 4.4 : Math.max(1.75, 2.2 - extra * 0.07);
 
   // Alternate / combine Sky Meteors and Tracking Laser Beam cleanly in Wave 6+ (kept subtle on Boss Waves)
