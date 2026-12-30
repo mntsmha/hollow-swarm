@@ -1,0 +1,2 @@
+-keep public class com.hollowswarm.game.MainActivity { *; }
+-dontwarn android.webkit.**

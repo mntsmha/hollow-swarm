@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">سرب الأعماق</string>
+    <string name="loading_text">جاري تحميل الأعماق الفطرية...</string>
+    <string name="offline_title">لا يوجد اتصال بالإنترنت</string>
+    <string name="offline_message">تأكد من اتصالك بالشبكة لتحميل أحدث نسخة من سرب الأعماق وحاول مرة أخرى.</string>
+    <string name="btn_retry">إعادة المحاولة</string>
+    <string name="press_back_again_to_exit">اضغط مرة تانية للخروج</string>
+</resources>

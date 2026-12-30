@@ -1,0 +1,157 @@
+name: Build and Release Android APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-android-apk
+  cancel-in-progress: false
+
+jobs:
+  build-and-release-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Ensure Android SDK 35 & Build Tools
+        run: |
+          set -euo pipefail
+          ANDROID_SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=${ANDROID_SDK_DIR}" >> "$GITHUB_ENV"
+          SDKMANAGER="${ANDROID_SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "${ANDROID_SDK_DIR}" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Resolve App Version Metadata
+        run: |
+          set -euo pipefail
+          APP_VERSION_NAME="$(node -p "require('./package.json').version")"
+          APP_VERSION_CODE="${GITHUB_RUN_NUMBER:-1}"
+          echo "APP_VERSION_NAME=${APP_VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "APP_VERSION_CODE=${APP_VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "Building Sarab Al-Aamaq v${APP_VERSION_NAME} (versionCode=${APP_VERSION_CODE})"
+
+      - name: Prepare Release Signing Keystore
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="${{ runner.temp }}/sarab-release.keystore"
+
+          if [ -n "${SECRET_KEYSTORE_B64}" ] && [ -n "${SECRET_STORE_PASS}" ] && [ -n "${SECRET_KEY_ALIAS}" ] && [ -n "${SECRET_KEY_PASS}" ]; then
+            echo "Using repository signing keystore secret."
+            printf '%s' "${SECRET_KEYSTORE_B64}" | base64 --decode > "${KEYSTORE_PATH}"
+            STORE_PASS="${SECRET_STORE_PASS}"
+            KEY_ALIAS="${SECRET_KEY_ALIAS}"
+            KEY_PASS="${SECRET_KEY_PASS}"
+          else
+            echo "Generating release signing keystore via keytool."
+            STORE_PASS="SarabAlAamaqRelease2026"
+            KEY_ALIAS="sarab_release"
+            KEY_PASS="SarabAlAamaqRelease2026"
+            keytool -genkeypair -v \
+              -keystore "${KEYSTORE_PATH}" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias "${KEY_ALIAS}" \
+              -storepass "${STORE_PASS}" \
+              -keypass "${KEY_PASS}" \
+              -dname "CN=Sarab Al-Aamaq, OU=Hollow Swarm, O=mntsmha, L=Cairo, C=EG"
+          fi
+
+          echo "::add-mask::${STORE_PASS}"
+          echo "::add-mask::${KEY_PASS}"
+          echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=${STORE_PASS}" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=${KEY_ALIAS}" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=${KEY_PASS}" >> "$GITHUB_ENV"
+
+      - name: Build Signed Release APK
+        run: |
+          set -euo pipefail
+          gradle --project-dir android-app assembleRelease --no-daemon --stacktrace
+
+      - name: Verify APK Signature and Package Output
+        run: |
+          set -euo pipefail
+          RAW_APK="android-app/app/build/outputs/apk/release/app-release.apk"
+          OUT_APK="${{ runner.temp }}/sarab-al-aamaq.apk"
+          test -f "${RAW_APK}"
+          cp "${RAW_APK}" "${OUT_APK}"
+
+          APKSIGNER="${ANDROID_HOME}/build-tools/35.0.0/apksigner"
+          "${APKSIGNER}" verify --verbose --print-certs "${OUT_APK}"
+          ls -lh "${OUT_APK}"
+
+      - name: Upload APK Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sarab-al-aamaq-apk
+          path: ${{ runner.temp }}/sarab-al-aamaq.apk
+          retention-days: 30
+
+      - name: Publish APK to Fixed GitHub Release (app-latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git tag -fa app-latest -m "سرب الأعماق — Android APK (v${APP_VERSION_NAME} #${APP_VERSION_CODE})"
+          git push origin refs/tags/app-latest --force
+
+          NOTES_FILE="${{ runner.temp }}/release-notes.md"
+          cat <<EOF > "${NOTES_FILE}"
+          ## 🍄 سرب الأعماق (Hollow Swarm) — تطبيق أندرويد الرسمي
+
+          - **الإصدار:** \`v${APP_VERSION_NAME}\` (بناء رقم \`#${APP_VERSION_CODE}\`)
+          - **رابط اللعبة:** https://mntsmha.github.io/hollow-swarm/
+          - **تحديث تلقائي فوري:** يحمّل التطبيق أحدث نسخة من اللعبة مباشرةً من GitHub Pages فور فتحه بدون الحاجة لإعادة التثبيت.
+          - **المميزات:** قفل الوضع العرضي (\`sensorLandscape\`)، ملء الشاشة الكامل (\`Immersive Sticky\`)، تسريع الهاردوير، دعم اللعب الثنائي WebRTC (PeerJS)، إبقاء الشاشة مضاءة أثناء اللعب، حماية زر الرجوع بضغطتين، وشاشة عربية لإعادة المحاولة عند انقطاع الإنترنت.
+
+          ### رابط التنزيل المباشر الدائم:
+          https://github.com/${{ github.repository }}/releases/download/app-latest/sarab-al-aamaq.apk
+          EOF
+
+          APK_FILE="${{ runner.temp }}/sarab-al-aamaq.apk"
+          if gh release view app-latest >/dev/null 2>&1; then
+            gh release edit app-latest \
+              --title "سرب الأعماق — Android APK (أحدث نسخة)" \
+              --notes-file "${NOTES_FILE}" \
+              --latest
+            gh release upload app-latest "${APK_FILE}" --clobber
+          else
+            gh release create app-latest "${APK_FILE}" \
+              --title "سرب الأعماق — Android APK (أحدث نسخة)" \
+              --notes-file "${NOTES_FILE}" \
+              --latest
+          fi

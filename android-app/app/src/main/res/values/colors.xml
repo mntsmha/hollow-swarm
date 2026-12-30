@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_charcoal_purple">#1A1621</color>
+    <color name="bg_plaque">#262030</color>
+    <color name="ink_outline">#0B0A0C</color>
+    <color name="shroom_crimson">#9E2B52</color>
+    <color name="shroom_crimson_hi">#C43E6B</color>
+    <color name="warm_bone">#F0E6D2</color>
+    <color name="muted_bone">#BFB39E</color>
+    <color name="amber_gold">#D4922A</color>
+</resources>

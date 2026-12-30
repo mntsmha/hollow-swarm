@@ -1,0 +1,75 @@
+plugins {
+    id 'com.android.application'
+}
+
+def envOrProp = { String propName, String envName, String fallback ->
+    if (project.hasProperty(propName) && project.property(propName)) {
+        return project.property(propName).toString()
+    }
+    def envVal = System.getenv(envName)
+    return (envVal != null && !envVal.isEmpty()) ? envVal : fallback
+}
+
+def resolvedVersionCode = envOrProp('appVersionCode', 'APP_VERSION_CODE', '1').toInteger()
+def resolvedVersionName = envOrProp('appVersionName', 'APP_VERSION_NAME', '0.8.1')
+def keystorePath = envOrProp('androidKeystorePath', 'ANDROID_KEYSTORE_PATH', '')
+def keystorePassword = envOrProp('androidKeystorePassword', 'ANDROID_KEYSTORE_PASSWORD', '')
+def keyAliasName = envOrProp('androidKeyAlias', 'ANDROID_KEY_ALIAS', '')
+def keyPasswordVal = envOrProp('androidKeyPassword', 'ANDROID_KEY_PASSWORD', '')
+
+android {
+    namespace 'com.hollowswarm.game'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.hollowswarm.game"
+        minSdk 24
+        targetSdk 35
+        versionCode resolvedVersionCode
+        versionName resolvedVersionName
+        buildConfigField "String", "GAME_URL", "\"https://mntsmha.github.io/hollow-swarm/\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            if (!keystorePath.isEmpty()) {
+                storeFile file(keystorePath)
+                storePassword keystorePassword
+                keyAlias keyAliasName
+                keyPassword keyPasswordVal
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            debuggable false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (!keystorePath.isEmpty()) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            minifyEnabled false
+            debuggable true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Intentionally zero external dependencies for an ultra-lightweight, fast-booting native WebView APK.
+}
