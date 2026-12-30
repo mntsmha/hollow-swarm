@@ -9,8 +9,8 @@ export interface InputCallbacks {
 
 /**
  * Unified input controller:
- * - Mobile / Touch: floating dynamic virtual joystick on left half of screen + dedicated Dash button on right.
- * - Desktop / Testing: WASD / Arrow Keys + Space / Shift Dash + Esc / P Pause + 1/2/3 Upgrade selection.
+ * - Mobile / Touch: floating minimal virtual joystick on left half + dedicated icon-only Dash button on right.
+ * - Desktop / Testing: WASD / Arrow Keys + Space / Shift Dash + Esc / P Pause + 1/2/3/4 Shop buy + Enter confirm.
  */
 export class InputManager {
   private readonly keysDown = new Set<string>();
@@ -26,7 +26,7 @@ export class InputManager {
     currentY: 0,
     vectorX: 0,
     vectorY: 0,
-    maxRadius: 56,
+    maxRadius: 54,
   };
 
   private pendingMouseOrigin: { pointerId: number; x: number; y: number } | null = null;
@@ -50,7 +50,6 @@ export class InputManager {
   public triggerDash(): void {
     this.callbacks.onUserGesture();
     if (!this.enabledForGameplay) return;
-    // 110ms input buffer so pressing dash right before cooldown feels crisp
     this.dashBufferTimer = 0.11;
   }
 
@@ -73,7 +72,6 @@ export class InputManager {
       return { x: 0, y: 0 };
     }
 
-    // Keyboard input
     let kx = 0;
     let ky = 0;
     if (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft')) kx -= 1;
@@ -86,7 +84,6 @@ export class InputManager {
       return { x: kx / len, y: ky / len };
     }
 
-    // Touch / virtual joystick analog vector
     if (this.joystick.active) {
       return {
         x: this.joystick.vectorX,
@@ -135,9 +132,6 @@ export class InputManager {
 
   private readonly handleKeyDown = (e: KeyboardEvent): void => {
     this.callbacks.onUserGesture();
-    if (!window.matchMedia('(pointer: coarse)').matches) {
-      document.body.classList.add('input-keyboard');
-    }
 
     if (
       e.code === 'ArrowUp' ||
@@ -170,6 +164,10 @@ export class InputManager {
       this.callbacks.onUpgradeHotkey(2);
       return;
     }
+    if (e.code === 'Digit4' || e.code === 'Numpad4') {
+      this.callbacks.onUpgradeHotkey(3);
+      return;
+    }
 
     if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       if (this.enabledForGameplay) {
@@ -195,24 +193,20 @@ export class InputManager {
 
   private readonly handlePointerDown = (e: PointerEvent): void => {
     this.callbacks.onUserGesture();
-    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
-      document.body.classList.remove('input-keyboard');
-    }
     if (!this.enabledForGameplay) return;
 
     const rect = this.canvas.getBoundingClientRect();
     const localX = e.clientX - rect.left;
     const localY = e.clientY - rect.top;
 
-    // Floating virtual joystick claims touches on the left 58% of the screen
-    if (localX > rect.width * 0.58) return;
+    // Virtual joystick claims touches on the left half of screen
+    if (localX > rect.width * 0.56) return;
     if (this.joystick.active) return;
 
     if (e.pointerType === 'touch' || e.pointerType === 'pen') {
       e.preventDefault();
       this.activateJoystick(e.pointerId, localX, localY);
     } else if (e.button === 0) {
-      // Allow mouse drag on left side for desktop touch testing without flashing on simple click
       this.pendingMouseOrigin = { pointerId: e.pointerId, x: localX, y: localY };
     }
   };
@@ -229,7 +223,7 @@ export class InputManager {
         localX - this.pendingMouseOrigin.x,
         localY - this.pendingMouseOrigin.y
       );
-      if (moved > 10) {
+      if (moved > 8) {
         this.activateJoystick(e.pointerId, this.pendingMouseOrigin.x, this.pendingMouseOrigin.y);
         this.pendingMouseOrigin = null;
       } else {
@@ -248,12 +242,11 @@ export class InputManager {
     const distance = Math.hypot(dx, dy);
     const maxR = this.joystick.maxRadius;
 
-    // Dynamic floating follow: gently pull origin if thumb drags far beyond rim for crisp reversals
     if (distance > maxR * 1.18) {
       const pull = distance - maxR * 1.18;
       const nx = dx / distance;
       const ny = dy / distance;
-      this.joystick.originX = clamp(this.joystick.originX + nx * pull, 44, rect.width * 0.54);
+      this.joystick.originX = clamp(this.joystick.originX + nx * pull, 44, rect.width * 0.52);
       this.joystick.originY = clamp(this.joystick.originY + ny * pull, 44, rect.height - 44);
     }
 

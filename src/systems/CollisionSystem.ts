@@ -1,4 +1,4 @@
-import { clamp, distSq, normalize } from '../core/types';
+import { clamp, distSq, normalize, pointToSegmentDistSq } from '../core/types';
 import { ARENA_CONFIG, GAME_FEEL_CONFIG, PALETTE, PLAYER_CONFIG } from '../data/config';
 import { ENEMIES } from '../data/enemies';
 import { AcidPuddle } from '../entities/Projectile';
@@ -9,6 +9,14 @@ export interface CollisionCallbacks {
   onPlayerLevelUp: (newLevel: number) => void;
 }
 
+/**
+ * Rock-Solid Collision System (v0.5):
+ * 1. Swept Segment-to-Circle projectile detection starting from player center (offset = 0)
+ *    with closest-t hit ordering — eliminates point-blank misses & fast-bullet tunneling.
+ * 2. Continuous soft separation between enemies and player center (minSeparation) even during
+ *    post-hit i-frames (paused only during active Dash so player can dash cleanly through crowds).
+ * 3. Crisp respect for player i-frames on contact & acid hazards.
+ */
 export class CollisionSystem {
   public update(
     dt: number,
@@ -17,16 +25,13 @@ export class CollisionSystem {
     callbacks: CollisionCallbacks
   ): void {
     this.resolveSwarmSeparation(dt, ctx);
+    this.resolvePlayerEnemySoftSeparation(ctx);
     this.resolveProjectiles(ctx, combat, callbacks);
     this.resolveAcidPuddles(dt, ctx, callbacks);
     this.resolveEnemyContactWithPlayer(ctx, callbacks);
     this.resolveXpGems(ctx, callbacks);
   }
 
-  /**
-   * Soft Boids separation steering + non-overlapping shell constraint.
-   * Keeps insects flowing like a living flanking swarm instead of collapsing into one blob.
-   */
   private resolveSwarmSeparation(dt: number, ctx: CombatContext): void {
     const { enemies } = ctx;
     const len = enemies.length;
@@ -41,7 +46,7 @@ export class CollisionSystem {
         if (!b.alive) continue;
 
         const minShell = a.radius + b.radius + 4;
-        const softRange = minShell * 1.95;
+        const softRange = minShell * 1.9;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const dSq = dx * dx + dy * dy;
@@ -52,12 +57,11 @@ export class CollisionSystem {
         const nx = dx / d;
         const ny = dy / d;
 
-        // 1. Soft boids repulsion force with smooth falloff + slight organic flank tangent
         const falloff = 1 - d / softRange;
-        const pushAccel = falloff * falloff * 540 * dt;
+        const pushAccel = falloff * falloff * 520 * dt;
         const tangentSign = ((a.id + b.id) & 1) === 0 ? 1 : -1;
-        const tx = -ny * tangentSign * 0.22;
-        const ty = nx * tangentSign * 0.22;
+        const tx = -ny * tangentSign * 0.2;
+        const ty = nx * tangentSign * 0.2;
 
         const aMobility = a.archetype === 'charger' ? 0.35 : 1;
         const bMobility = b.archetype === 'charger' ? 0.35 : 1;
@@ -67,7 +71,6 @@ export class CollisionSystem {
         b.sepVx = clamp(b.sepVx + (nx + tx) * pushAccel * bMobility, -maxSepSpeed, maxSepSpeed);
         b.sepVy = clamp(b.sepVy + (ny + ty) * pushAccel * bMobility, -maxSepSpeed, maxSepSpeed);
 
-        // 2. Firm anti-overlap correction so carapaces never stack into one ugly lump
         if (d < minShell) {
           const overlap = (minShell - d) * 0.55;
           const aWeight = a.state === 'charge' ? 0.12 : aMobility;
@@ -83,6 +86,53 @@ export class CollisionSystem {
     }
   }
 
+  /**
+   * Soft Separation (`minSeparation`):
+   * Prevents enemies from permanently parking on the exact same pixel as the player's center,
+   * while still allowing the player to Dash cleanly through crowds.
+   */
+  private resolvePlayerEnemySoftSeparation(ctx: CombatContext): void {
+    const { enemies, player } = ctx;
+    if (player.isDashing) return;
+
+    const pad = ARENA_CONFIG.wallPadding;
+
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e.alive) continue;
+
+      const minSeparation = (player.radius + e.radius) * 0.78;
+      const dx = e.x - player.x;
+      const dy = e.y - player.y;
+      const dSq = dx * dx + dy * dy;
+
+      if (dSq < minSeparation * minSeparation) {
+        const d = Math.sqrt(dSq);
+        let nx: number;
+        let ny: number;
+        if (d > 0.001) {
+          nx = dx / d;
+          ny = dy / d;
+        } else {
+          // Deterministic radial push if enemy somehow spawned/reached exact pixel (player.x, player.y)
+          const fallbackA = (e.id * 2.39996) % (Math.PI * 2);
+          nx = Math.cos(fallbackA);
+          ny = Math.sin(fallbackA);
+        }
+
+        const push = (minSeparation - d) * 0.65;
+        e.x = clamp(e.x + nx * push, pad + e.radius, ARENA_CONFIG.width - pad - e.radius);
+        e.y = clamp(e.y + ny * push, pad + e.radius, ARENA_CONFIG.height - pad - e.radius);
+      }
+    }
+  }
+
+  /**
+   * Swept Segment-to-Circle Projectile Resolution:
+   * Checks the entire swept path from (prevX, prevY) -> (x, y) (starting at player center offset = 0
+   * on the first frame!) and sorts multiple candidates by parametric t ascending so point-blank
+   * enemies at t = 0 are ALWAYS hit first!
+   */
   private resolveProjectiles(
     ctx: CombatContext,
     combat: CombatSystem,
@@ -95,7 +145,6 @@ export class CollisionSystem {
       const proj = projectiles[i];
 
       if (!proj.alive) {
-        // Enemy acid globs splash into an evaporating bile puddle when they expire or hit wall
         if (proj.owner === 'enemy' && proj.expiredInArena) {
           this.spawnAcidSplash(proj.x, proj.y, ctx, spitterDef);
         }
@@ -104,27 +153,79 @@ export class CollisionSystem {
       }
 
       if (proj.owner === 'player') {
+        // Collect all swept-segment hits on this tick and sort by earliest parametric t along path
+        const hits: { enemy: (typeof enemies)[number]; t: number }[] = [];
+        const firstFramePad = proj.age <= 0.03 ? 4 : 0;
+
         for (let j = 0; j < enemies.length; j++) {
           const enemy = enemies[j];
           if (!enemy.alive || proj.hitEnemyIds.has(enemy.id)) continue;
 
-          const reach = proj.radius + enemy.radius;
-          if (distSq(proj.x, proj.y, enemy.x, enemy.y) <= reach * reach) {
-            proj.hitEnemyIds.add(enemy.id);
-            const dir = normalize(proj.vx, proj.vy);
-            combat.damageEnemy(enemy, proj.damage, dir.x, dir.y, 130, ctx);
+          const reach = proj.radius + enemy.radius + firstFramePad;
+          const seg = pointToSegmentDistSq(
+            enemy.x,
+            enemy.y,
+            proj.prevX,
+            proj.prevY,
+            proj.x,
+            proj.y
+          );
 
-            if (proj.pierceRemaining > 0) {
-              proj.pierceRemaining -= 1;
-            } else {
-              proj.alive = false;
-              break;
-            }
+          if (seg.distSq <= reach * reach) {
+            hits.push({ enemy, t: seg.t });
+          }
+        }
+
+        if (hits.length > 1) {
+          hits.sort((a, b) => a.t - b.t);
+        }
+
+        const dir = normalize(proj.vx, proj.vy);
+        for (let h = 0; h < hits.length; h++) {
+          const { enemy } = hits[h];
+          if (!enemy.alive) continue;
+
+          proj.hitEnemyIds.add(enemy.id);
+          const dmgColor =
+            proj.style === 'ember'
+              ? PALETTE.emberBright
+              : proj.style === 'venom'
+                ? PALETTE.venomBright
+                : PALETTE.white;
+          combat.damageEnemy(enemy, proj.damage, dir.x, dir.y, proj.knockback, ctx, dmgColor, 1.0);
+
+          if (proj.splashRadius > 0 && (proj.style === 'ember' || proj.style === 'venom')) {
+            combat.triggerProjectileSplash(
+              enemy.x,
+              enemy.y,
+              proj.splashRadius,
+              proj.damage,
+              proj.knockback,
+              proj.style,
+              enemy.id,
+              ctx
+            );
+          }
+
+          if (proj.pierceRemaining > 0) {
+            proj.pierceRemaining -= 1;
+          } else {
+            proj.alive = false;
+            break;
           }
         }
       } else {
-        const reach = proj.radius + player.radius * 0.82;
-        if (distSq(proj.x, proj.y, player.x, player.y) <= reach * reach) {
+        // Enemy acid projectile vs player (swept segment check)
+        const reach = proj.radius + player.radius * 0.8;
+        const seg = pointToSegmentDistSq(
+          player.x,
+          player.y,
+          proj.prevX,
+          proj.prevY,
+          proj.x,
+          proj.y
+        );
+        if (seg.distSq <= reach * reach) {
           if (!player.isInvulnerable) {
             const hurt = player.takeDamage(proj.damage);
             if (hurt) {
@@ -156,8 +257,8 @@ export class CollisionSystem {
         x,
         y,
         spitterDef.acidPuddleRadius ?? 34,
-        spitterDef.acidPuddleDuration ?? 2.6,
-        spitterDef.acidPuddleDps ?? 9
+        spitterDef.acidPuddleDuration ?? 2.5,
+        spitterDef.acidPuddleDps ?? 8
       )
     );
     ctx.particles.spawnAcidSplash(x, y);
@@ -177,16 +278,12 @@ export class CollisionSystem {
         continue;
       }
 
-      if (Math.random() < dt * 4.5) {
-        ctx.particles.spawnAcidVapor(puddle.x, puddle.y, puddle.radius * 0.7);
-      }
-
       if (shouldTick) {
-        puddle.tickTimer = 0.45;
+        puddle.tickTimer = 0.48;
         if (!player.isInvulnerable) {
           const lifeRatio = clamp(puddle.lifetime / puddle.maxLifetime, 0, 1);
-          const effectiveRadius = puddle.radius * (0.45 + 0.55 * lifeRatio);
-          const reach = effectiveRadius + player.radius * 0.5;
+          const effectiveRadius = puddle.radius * (0.5 + 0.5 * lifeRatio);
+          const reach = effectiveRadius + player.radius * 0.45;
           if (distSq(puddle.x, puddle.y, player.x, player.y) <= reach * reach) {
             const dmg = Math.max(4, Math.round(puddle.dps * 0.65));
             if (player.takeDamage(dmg)) {
@@ -206,14 +303,16 @@ export class CollisionSystem {
       const enemy = enemies[i];
       if (!enemy.alive) continue;
 
-      const reach = enemy.radius * 0.86 + player.radius * 0.82;
+      const reach = enemy.radius * 0.86 + player.radius * 0.84;
       if (distSq(enemy.x, enemy.y, player.x, player.y) <= reach * reach) {
         const hurt = player.takeDamage(enemy.def.contactDamage);
         if (hurt) {
           this.triggerPlayerHurtFeedback(enemy.def.contactDamage, enemy.x, enemy.y, ctx, callbacks);
           const away = normalize(enemy.x - player.x, enemy.y - player.y);
-          enemy.kbX += away.x * 165;
-          enemy.kbY += away.y * 165;
+          const kx = away.x === 0 && away.y === 0 ? 1 : away.x;
+          const ky = away.y;
+          enemy.kbX += kx * 180;
+          enemy.kbY += ky * 180;
           break;
         }
       }
@@ -229,17 +328,16 @@ export class CollisionSystem {
   ): void {
     const { player } = ctx;
     const away = normalize(player.x - sourceX, player.y - sourceY);
-    ctx.camera.addTrauma(0.52, away.x, away.y);
+    ctx.camera.addTrauma(0.45, away.x, away.y);
     ctx.loop.triggerHitStop(GAME_FEEL_CONFIG.hitStopPlayerHurt);
     ctx.audio.playPlayerHurt();
-    ctx.particles.spawnShockwave(player.x, player.y, 60, PALETTE.crimson, 3.6, 0.28);
-    ctx.particles.spawnHitSparks(player.x, player.y, away.x, away.y, PALETTE.crimsonBright);
+    ctx.particles.spawnShockwave(player.x, player.y, 54, PALETTE.hpRed, 3.6, 0.24);
     ctx.particles.spawnFloatingText(
       player.x,
-      player.y - 24,
+      player.y - 26,
       `-${damage}`,
       PALETTE.crimsonBright,
-      1.22
+      1.2
     );
     callbacks.onPlayerDamaged(damage);
   }
@@ -259,12 +357,12 @@ export class CollisionSystem {
         gem.alive = false;
         xpGems.splice(i, 1);
 
-        const levelResult = player.addXp(gem.value);
+        const levelResult = player.addXpAndShards(gem.xpValue, gem.shardValue);
         ctx.audio.playXpPickup();
 
         if (levelResult.leveledUp) {
           ctx.audio.playLevelUp();
-          ctx.particles.spawnShockwave(player.x, player.y, 76, PALETTE.emberBright, 2.4, 0.34);
+          ctx.particles.spawnShockwave(player.x, player.y, 72, PALETTE.xpGreen, 3.2, 0.3);
           callbacks.onPlayerLevelUp(player.level);
         }
       }

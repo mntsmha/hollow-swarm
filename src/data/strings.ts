@@ -1,153 +1,76 @@
-import { EnemyArchetypeId, UpgradeId } from '../core/types';
+import { EnemyArchetypeId, WeaponId } from '../core/types';
 
 /**
- * Centralized Arabic localization for Hollow Swarm (سِرب الأعماق).
- * Concise, atmospheric Classical/Modern Standard Arabic tailored to a dark subterranean world.
+ * Direct, clean, zero-fluff Arabic localization (Brotato style).
  */
 export const STRINGS = {
   meta: {
-    title: 'سِرب الأعماق — صيد الكهوف المظلمة',
-    description: 'سِرب الأعماق — لعبة بقاءٍ وموجاتٍ سوداوية في كهوف الحشرات المدرّعة.',
+    title: 'سرب الأعماق',
+    description: 'لعبة بقاء وموجات بأسلوب سريع وتعدد أسلحة.',
   },
   start: {
-    kicker: 'ساحة الكهوف السفلية',
-    title: 'سِرب الأعماق',
-    tagline: 'اصمُد أمام موجات الحشرات المدرّعة، وانتزع آثار العظم بين كل غارة.',
-    cta: 'ابدأ الصيد',
-    controlMove: 'التحرك: WASD أو الإبهام الأيسر',
-    controlDash: 'الاندفاع: SPACE أو اليمين',
-    controlAim: 'تصويبٌ تلقائي نحو الأقرب',
+    title: 'سرب الأعماق',
+    play: 'ابدأ',
+    soundOn: 'الصوت: شغال',
+    soundOff: 'الصوت: مكتوم',
+    fullscreen: 'ملء الشاشة',
   },
   hud: {
-    arenaAria: 'ساحة معركة سرب الأعماق',
-    statusAria: 'حالة القتال',
-    masksAria: 'أقنعة الصحة العظمية',
-    relicsAria: 'الآثار النشطة',
-    xpAria: 'تقدّم الخبرة',
-    killsTitle: 'الحشرات المصطادة',
-    muteAria: 'كتم أو تشغيل الصوت',
-    fullscreenAria: 'ملء الشاشة',
+    arenaAria: 'ساحة اللعب',
+    statusAria: 'الحالة',
+    level: (lvl: number) => `مستوى ${lvl}`,
+    wave: (w: number) => `الموجة ${w}`,
+    waveCleared: (w: number) => `انتهت الموجة ${w}`,
     pauseAria: 'إيقاف مؤقت',
-    dashLabel: 'اندفاع',
-    dashAria: 'اندفاع سريع',
-    rankLabel: (level: number) => `رتبة ${level}`,
-    waveShort: (wave: number) => `الموجة ${wave}`,
-    waveBanner: (wave: number, subtitle: string) => `الموجة ${wave} — ${subtitle}`,
-    waveCleared: (wave: number) => `انقشعت الموجة ${wave}`,
+    muteAria: 'الصوت',
+    fullscreenAria: 'ملء الشاشة',
+    dashAria: 'اندفاع',
   },
-  upgrade: {
-    aria: 'اختيار أثر عظمي',
-    subtitle: (clearedWave: number) =>
-      `انقشعت الموجة ${clearedWave} — استعدّ للموجة ${clearedWave + 1}`,
-    title: 'اختر أثراً عظميّاً',
-    newRelic: 'أثرٌ جديد',
-    nextRank: (rank: number) => `المستوى ${rank}`,
-    pipTitle: (name: string, rank: number) => `${name} (المستوى ${rank})`,
+  shop: {
+    aria: 'اختيار سلاح أو ترقية',
+    title: 'اختر سلاح أو ترقية',
+    waveCleared: (w: number) => `انتهت الموجة ${w}`,
+    weaponsCount: (cur: number, max: number) => `الأسلحة ${cur}/${max}`,
+    meleeTag: 'سلاح قريب',
+    rangedTag: 'سلاح بعيد',
+    upgradeTag: 'ترقية',
+    tierLabel: (tier: number) => `مستوى ${tier}`,
+    buy: (cost: number) => `اختيار (${cost})`,
+    mergeBuy: (nextTier: number, cost: number) => `دمج ← مستوى ${nextTier} (${cost})`,
+    bought: 'تم الاختيار',
+    slotsFull: 'الأسلحة مكتملة',
+    notEnough: (cost: number) => `تحتاج ${cost}`,
+    reroll: (cost: number) => `تبديل (${cost})`,
+    nextWave: (nextW: number) => `الموجة ${nextW}`,
+    sellHint: (refund: number) => `بيع (+${refund})`,
   },
   pause: {
-    aria: 'توقف اللعب مؤقتاً',
-    kicker: 'توقّفَ الصيد',
-    title: 'استراحةٌ في الكهف',
-    resume: 'مواصلة الصيد',
-    restart: 'إعادة الهبوط',
+    aria: 'إيقاف مؤقت',
+    title: 'إيقاف مؤقت',
+    resume: 'متابعة',
+    restart: 'إعادة',
   },
   gameOver: {
-    aria: 'نهاية الجولة',
-    kicker: 'تَهشّمت القِشرة',
-    title: 'ابتلعكَ السِّرب',
+    aria: 'انتهت الجولة',
+    title: 'انتهت الجولة',
     statWave: 'الموجة',
-    statSurvived: 'البقاء',
-    statKills: 'الصيد',
-    statRank: 'الرتبة',
-    retry: 'عُد إلى الصيد',
+    statTime: 'الوقت',
+    statKills: 'القتل',
+    statLevel: 'المستوى',
+    retry: 'إعادة',
   },
-  portraitHint: 'أدِرْ الشاشة للوضع العرضي لتجربة الكهف الكاملة',
+  portraitHint: 'اقلب الشاشة بالعرض للعب',
   enemies: {
-    swarmer: 'قُراد الجُحور',
-    charger: 'الجالوت المُقرَّن',
-    spitter: 'نافثة السُّموم',
+    swarmer: 'خنفساء',
+    charger: 'جعل مدرّع',
+    spitter: 'حشرة سم',
   } as Record<EnemyArchetypeId, string>,
-  weapon: {
-    chitinNeedle: 'مِنجل العَظْم',
-  },
-  waves: {
-    subtitles: [
-      'زحفُ الجُحور',
-      'طليعةُ الجالوت',
-      'طوقُ السُّموم',
-      'كمينُ الكمّاشة',
-      'حصارُ القُشور',
-    ] as readonly string[],
-    endlessSubtitle: (wave: number) => `هاويةُ الأعماق ${wave}`,
-  },
-  upgrades: {
-    split_volley: {
-      name: 'وابلُ الإِبَر',
-      epithet: 'نِصالُ العَظْم',
-      shortEffect: '+1 إبرة عظمية',
-      description: (nextStack: number) =>
-        `تُطلق إبرةً إضافيةً في قوسٍ مروحيّ (${nextStack + 1} إبر).`,
-    },
-    ember_wake: {
-      name: 'أثَرُ الجَمْر',
-      epithet: 'خُطى اللَّهَب',
-      shortEffect: 'شقوقُ جمرٍ بالاندفاع',
-      description: (nextStack: number) =>
-        nextStack === 1
-          ? 'يشقّ الاندفاعُ الأرضَ بشقوق جمرٍ تُحرق الأعداء.'
-          : 'يوسّع شقوقَ الجمر ويرفع ضررَ الاحتراق +45%.',
-    },
-    rapid_stinger: {
-      name: 'لَسْعَةٌ خاطفة',
-      epithet: 'وَتَرٌ مشدود',
-      shortEffect: '+24% سرعة الضرب',
-      description: (nextStack: number) =>
-        `سرعةُ ضربٍ +24% وسرعةُ إبرٍ +12% (الإجمالي +${nextStack * 24}%).`,
-    },
-    volatile_ichor: {
-      name: 'عُصارةٌ مُنفجِرة',
-      epithet: 'قشرةٌ متصدّعة',
-      shortEffect: 'انفجارٌ عند القتل',
-      description: (nextStack: number) =>
-        nextStack === 1
-          ? 'تتفجّر الحشراتُ المقتولة لتُمزّق السرب المجاور.'
-          : 'يوسّع نطاقَ الانفجار ويُضاعف ضرر السلسلة.',
-    },
-    abyssal_pull: {
-      name: 'جَذْبُ الهاوية',
-      epithet: 'حَجَرُ الجَذْب',
-      shortEffect: '+55% مدى الجَذْب',
-      description: () => 'مدى جذبٍ أوسع +55% وخبرةٌ إضافية +15%.',
-    },
-    carapace_surge: {
-      name: 'دِرْعُ القَشْرة',
-      epithet: 'قشرةٌ مُصلّبة',
-      shortEffect: '+1 قناع و+14% سرعة',
-      description: () => 'يُضيف قناعَ صحةٍ جديداً مع +14% سرعة واندفاع أسرع.',
-    },
-    piercing_fang: {
-      name: 'النّابُ الثّاقب',
-      epithet: 'نصلٌ مُسنّن',
-      shortEffect: '+1 اختراق و+12% ضرر',
-      description: (nextStack: number) =>
-        `تخترق الإبرُ ${nextStack} حشرات مع +12% ضررٍ أساسي.`,
-    },
-    orbital_wisps: {
-      name: 'مناجلُ المَدار',
-      epithet: 'نصالٌ دائرة',
-      shortEffect: '+1 منجلٌ دوّار',
-      description: (nextStack: number) =>
-        nextStack === 1
-          ? 'يدور منجلٌ عظميٌّ حولك لحصد السرب القريب.'
-          : `يُضيف منجلاً جديداً (${nextStack} مناجل) بدورانٍ أسرع.`,
-    },
-  } as Record<
-    UpgradeId,
-    {
-      name: string;
-      epithet: string;
-      shortEffect: string;
-      description: (nextStack: number) => string;
-    }
-  >,
+  weapons: {
+    mushroom_spear: 'عصا فطرية',
+    bone_scythe: 'منجل عظمي',
+    fast_claw: 'مخلب سريع',
+    ember_launcher: 'قاذف جمر',
+    spine_shooter: 'رامي شوك',
+    venom_wand: 'عصا سم',
+  } as Record<WeaponId, string>,
 } as const;

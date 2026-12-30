@@ -1,8 +1,8 @@
 {
   "name": "hollow-swarm",
   "private": true,
-  "version": "0.4.0",
-  "description": "Dark Chitin & Bioluminescent Action Wave Roguelike for Mobile Landscape and Web",
+  "version": "0.5.0",
+  "description": "Brotato-Style Grumpy Shroom Multi-Weapon Wave Survival Game",
   "type": "module",
   "scripts": {
     "dev": "vite",

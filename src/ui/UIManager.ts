@@ -1,6 +1,15 @@
-import { GameState, HudSnapshot, RunStats, UpgradeDefinition, UpgradeId } from '../core/types';
+import {
+  GameState,
+  HudSnapshot,
+  RunStats,
+  ShopOffer,
+  WeaponInstance,
+} from '../core/types';
+import { PLAYER_CONFIG, TIER_COLORS } from '../data/config';
 import { STRINGS } from '../data/strings';
 import { UPGRADE_BY_ID } from '../data/upgrades';
+import { WEAPONS, getWeaponStatLines } from '../data/weapons';
+import { getUpgradeIconSvg, getWeaponIconSvg } from './WeaponIcons';
 
 export interface UICallbacks {
   onStartGame: () => void;
@@ -9,18 +18,13 @@ export interface UICallbacks {
   onResumeGame: () => void;
   onMuteToggle: () => boolean;
   onDashPress: () => void;
-  onSelectUpgrade: (id: UpgradeId) => void;
+  onBuyOffer: (offerId: string) => void;
+  onRerollShop: () => void;
+  onSellWeapon: (uid: number) => void;
+  onStartNextWave: () => void;
 }
 
-type MaskState = 'full' | 'cracked' | 'broken';
-
-const MASK_SRC: Record<MaskState, string> = {
-  full: './assets/ui/mask_full.png',
-  cracked: './assets/ui/mask_cracked.png',
-  broken: './assets/ui/mask_broken.png',
-};
-
-const DASH_RING_CIRCUMFERENCE = 2 * Math.PI * 41;
+const DASH_RING_CIRCUMFERENCE = 2 * Math.PI * 39;
 
 export class UIManager {
   private readonly hudEl: HTMLElement;
@@ -29,45 +33,54 @@ export class UIManager {
   private readonly pauseScreenEl: HTMLElement;
   private readonly gameOverScreenEl: HTMLElement;
 
-  private readonly masksContainerEl: HTMLElement;
-  private readonly levelBadgeEl: HTMLElement;
-  private readonly upgradeStripEl: HTMLElement;
+  private readonly hpFillEl: HTMLElement;
+  private readonly hpTextEl: HTMLElement;
+  private readonly xpFillEl: HTMLElement;
+  private readonly levelTextEl: HTMLElement;
+  private readonly shardsEl: HTMLElement;
+  private readonly killsEl: HTMLElement;
   private readonly waveLabelEl: HTMLElement;
   private readonly waveTimerEl: HTMLElement;
-  private readonly killsEl: HTMLElement;
-  private readonly xpFillEl: HTMLElement;
+
   private readonly dashBtnEl: HTMLButtonElement;
   private readonly dashRingEl: SVGCircleElement;
   private readonly soundOnIconEl: HTMLElement;
   private readonly soundOffIconEl: HTMLElement;
+  private readonly startMuteBtnEl: HTMLButtonElement;
   private readonly fsEnterIconEl: HTMLElement;
   private readonly fsExitIconEl: HTMLElement;
 
   private readonly waveBannerEl: HTMLElement;
   private readonly waveBannerTextEl: HTMLElement;
 
-  private readonly upgradeSubtitleEl: HTMLElement;
-  private readonly upgradeCardsEl: HTMLElement;
+  // Shop elements
+  private readonly shopTitleEl: HTMLElement;
+  private readonly shopSubtitleEl: HTMLElement;
+  private readonly shopShardsEl: HTMLElement;
+  private readonly shopWeaponsLabelEl: HTMLElement;
+  private readonly shopWeaponSlotsEl: HTMLElement;
+  private readonly shopCardsEl: HTMLElement;
+  private readonly rerollBtnEl: HTMLButtonElement;
+  private readonly nextWaveBtnEl: HTMLButtonElement;
 
+  // Game over elements
   private readonly statWaveEl: HTMLElement;
   private readonly statTimeEl: HTMLElement;
   private readonly statKillsEl: HTMLElement;
   private readonly statLevelEl: HTMLElement;
-  private readonly gameOverUpgradesEl: HTMLElement;
+  private readonly gameOverWeaponsEl: HTMLElement;
 
   private readonly callbacks: UICallbacks;
-  private currentUpgradeChoices: UpgradeDefinition[] = [];
+  private currentOffers: ShopOffer[] = [];
   private bannerTimeoutId: number | null = null;
-  private pickLock = false;
 
-  // Cached DOM state for zero-thrash 60 FPS updates
-  private maskNodes: HTMLImageElement[] = [];
-  private prevMaskStates: MaskState[] = [];
-  private lastKills = -1;
+  // Cached HUD state
+  private lastHpText = '';
   private lastLevel = -1;
   private lastWave = -1;
-  private lastTimerText = '';
-  private lastUpgradeSignature = '';
+  private lastTimerSecs = -1;
+  private lastKills = -1;
+  private lastShards = -1;
 
   constructor(callbacks: UICallbacks) {
     this.callbacks = callbacks;
@@ -78,48 +91,46 @@ export class UIManager {
     this.pauseScreenEl = this.mustGet('screen-pause');
     this.gameOverScreenEl = this.mustGet('screen-gameover');
 
-    this.masksContainerEl = this.mustGet('hud-masks');
-    this.levelBadgeEl = this.mustGet('hud-level-badge');
-    this.upgradeStripEl = this.mustGet('hud-upgrade-strip');
+    this.hpFillEl = this.mustGet('hud-hp-fill');
+    this.hpTextEl = this.mustGet('hud-hp-text');
+    this.xpFillEl = this.mustGet('hud-xp-fill');
+    this.levelTextEl = this.mustGet('hud-level-text');
+    this.shardsEl = this.mustGet('hud-shards');
+    this.killsEl = this.mustGet('hud-kills');
     this.waveLabelEl = this.mustGet('hud-wave-label');
     this.waveTimerEl = this.mustGet('hud-wave-timer');
-    this.killsEl = this.mustGet('hud-kills');
-    this.xpFillEl = this.mustGet('hud-xp-fill');
+
     this.dashBtnEl = this.mustGet('btn-dash') as HTMLButtonElement;
     this.dashRingEl = this.mustGet('dash-ring-progress') as unknown as SVGCircleElement;
     this.soundOnIconEl = this.mustGet('icon-sound-on');
     this.soundOffIconEl = this.mustGet('icon-sound-off');
+    this.startMuteBtnEl = this.mustGet('btn-start-mute') as HTMLButtonElement;
     this.fsEnterIconEl = this.mustGet('icon-fs-enter');
     this.fsExitIconEl = this.mustGet('icon-fs-exit');
 
     this.waveBannerEl = this.mustGet('wave-banner');
     this.waveBannerTextEl = this.mustGet('wave-banner-text');
 
-    this.upgradeSubtitleEl = this.mustGet('upgrade-subtitle');
-    this.upgradeCardsEl = this.mustGet('upgrade-cards');
+    this.shopTitleEl = this.mustGet('shop-title');
+    this.shopSubtitleEl = this.mustGet('shop-subtitle');
+    this.shopShardsEl = this.mustGet('shop-shards');
+    this.shopWeaponsLabelEl = this.mustGet('shop-weapons-label');
+    this.shopWeaponSlotsEl = this.mustGet('shop-weapon-slots');
+    this.shopCardsEl = this.mustGet('shop-cards');
+    this.rerollBtnEl = this.mustGet('btn-reroll') as HTMLButtonElement;
+    this.nextWaveBtnEl = this.mustGet('btn-next-wave') as HTMLButtonElement;
 
     this.statWaveEl = this.mustGet('stat-wave');
     this.statTimeEl = this.mustGet('stat-time');
     this.statKillsEl = this.mustGet('stat-kills');
     this.statLevelEl = this.mustGet('stat-level');
-    this.gameOverUpgradesEl = this.mustGet('gameover-upgrades');
+    this.gameOverWeaponsEl = this.mustGet('gameover-weapons');
 
     this.dashRingEl.style.strokeDasharray = `${DASH_RING_CIRCUMFERENCE}`;
     this.dashRingEl.style.strokeDashoffset = '0';
 
-    this.applyResolvedUiAssetUrls();
-    this.applyStaticLocalization();
+    this.applyStaticStrings();
     this.bindButtons();
-  }
-
-  private applyResolvedUiAssetUrls(): void {
-    const rootStyle = document.documentElement.style;
-    const resolve = (relPath: string) => `url("${new URL(relPath, document.baseURI).href}")`;
-    rootStyle.setProperty('--bg-wave-crest', resolve('./assets/ui/wave_crest.png'));
-    rootStyle.setProperty('--bg-dash-seal', resolve('./assets/ui/dash_seal.png'));
-    rootStyle.setProperty('--bg-btn-carved', resolve('./assets/ui/btn_carved.png'));
-    rootStyle.setProperty('--bg-tablet-frame', resolve('./assets/ui/tablet_frame.png'));
-    rootStyle.setProperty('--bg-slab-panel', resolve('./assets/ui/slab_panel.png'));
   }
 
   private mustGet(id: string): HTMLElement {
@@ -130,39 +141,34 @@ export class UIManager {
     return el;
   }
 
-  /**
-   * Ensures all static labels pull from centralized STRINGS so copy has a single source of truth.
-   */
-  private applyStaticLocalization(): void {
+  private applyStaticStrings(): void {
     document.title = STRINGS.meta.title;
-    this.mustGet('start-kicker').textContent = STRINGS.start.kicker;
     this.mustGet('start-title').textContent = STRINGS.start.title;
-    this.mustGet('start-tagline').textContent = STRINGS.start.tagline;
-    this.mustGet('start-cta-label').textContent = STRINGS.start.cta;
+    this.mustGet('btn-start').textContent = STRINGS.start.play;
+    this.startMuteBtnEl.textContent = STRINGS.start.soundOn;
+    this.mustGet('btn-start-fullscreen').textContent = STRINGS.start.fullscreen;
 
-    this.mustGet('upgrade-title').textContent = STRINGS.upgrade.title;
-    this.mustGet('pause-kicker').textContent = STRINGS.pause.kicker;
+    this.shopTitleEl.textContent = STRINGS.shop.title;
     this.mustGet('pause-title').textContent = STRINGS.pause.title;
-    this.mustGet('pause-resume-label').textContent = STRINGS.pause.resume;
-    this.mustGet('pause-restart-label').textContent = STRINGS.pause.restart;
+    this.mustGet('btn-resume').textContent = STRINGS.pause.resume;
+    this.mustGet('btn-pause-restart').textContent = STRINGS.pause.restart;
 
-    this.mustGet('gameover-kicker').textContent = STRINGS.gameOver.kicker;
     this.mustGet('gameover-title').textContent = STRINGS.gameOver.title;
     this.mustGet('stat-wave-label').textContent = STRINGS.gameOver.statWave;
-    this.mustGet('stat-time-label').textContent = STRINGS.gameOver.statSurvived;
+    this.mustGet('stat-time-label').textContent = STRINGS.gameOver.statTime;
     this.mustGet('stat-kills-label').textContent = STRINGS.gameOver.statKills;
-    this.mustGet('stat-level-label').textContent = STRINGS.gameOver.statRank;
-    this.mustGet('gameover-retry-label').textContent = STRINGS.gameOver.retry;
+    this.mustGet('stat-level-label').textContent = STRINGS.gameOver.statLevel;
+    this.mustGet('btn-retry').textContent = STRINGS.gameOver.retry;
     this.mustGet('portrait-hint-text').textContent = STRINGS.portraitHint;
   }
 
   public resetHudState(): void {
-    this.prevMaskStates = [];
-    this.lastKills = -1;
+    this.lastHpText = '';
     this.lastLevel = -1;
     this.lastWave = -1;
-    this.lastTimerText = '';
-    this.lastUpgradeSignature = '';
+    this.lastTimerSecs = -1;
+    this.lastKills = -1;
+    this.lastShards = -1;
   }
 
   private bindButtons(): void {
@@ -187,12 +193,13 @@ export class UIManager {
       this.callbacks.onRestartGame();
     });
 
-    this.mustGet('btn-mute').addEventListener('click', (e) => {
+    const handleMute = (e: Event) => {
       e.stopPropagation();
       const muted = this.callbacks.onMuteToggle();
-      this.soundOnIconEl.classList.toggle('hidden', muted);
-      this.soundOffIconEl.classList.toggle('hidden', !muted);
-    });
+      this.syncMuteUI(muted);
+    };
+    this.mustGet('btn-mute').addEventListener('click', handleMute);
+    this.startMuteBtnEl.addEventListener('click', handleMute);
 
     const toggleFullscreen = (e: Event) => {
       e.stopPropagation();
@@ -220,10 +227,7 @@ export class UIManager {
     };
 
     this.mustGet('btn-fullscreen').addEventListener('click', toggleFullscreen);
-    const startFsBtn = document.getElementById('btn-start-fullscreen');
-    if (startFsBtn) {
-      startFsBtn.addEventListener('click', toggleFullscreen);
-    }
+    this.mustGet('btn-start-fullscreen').addEventListener('click', toggleFullscreen);
 
     const syncFsIcons = () => {
       const isFs = Boolean(
@@ -236,32 +240,41 @@ export class UIManager {
     document.addEventListener('fullscreenchange', syncFsIcons);
     document.addEventListener('webkitfullscreenchange', syncFsIcons);
 
-    // Zero-latency mobile touch Dash trigger (stays locked bottom-right in LTR controls layer)
     this.dashBtnEl.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
       this.callbacks.onDashPress();
     });
+
+    this.rerollBtnEl.addEventListener('click', () => {
+      this.callbacks.onRerollShop();
+    });
+
+    this.nextWaveBtnEl.addEventListener('click', () => {
+      this.callbacks.onStartNextWave();
+    });
+  }
+
+  private syncMuteUI(muted: boolean): void {
+    this.soundOnIconEl.classList.toggle('hidden', muted);
+    this.soundOffIconEl.classList.toggle('hidden', !muted);
+    this.startMuteBtnEl.textContent = muted ? STRINGS.start.soundOff : STRINGS.start.soundOn;
   }
 
   public setState(state: GameState): void {
     this.startScreenEl.classList.toggle('hidden', state !== 'MENU');
-    this.hudEl.classList.toggle('hidden', state === 'MENU');
+    this.hudEl.classList.toggle('hidden', state !== 'PLAYING' && state !== 'WAVE_CLEAR');
     this.upgradeScreenEl.classList.toggle('hidden', state !== 'UPGRADE');
     this.pauseScreenEl.classList.toggle('hidden', state !== 'PAUSED');
     this.gameOverScreenEl.classList.toggle('hidden', state !== 'GAMEOVER');
 
-    if (state !== 'UPGRADE') {
-      this.pickLock = false;
-    }
-
-    if (state === 'MENU') {
+    if (state !== 'PLAYING' && state !== 'WAVE_CLEAR') {
       this.hideWaveBanner();
     }
   }
 
-  public showWaveBanner(waveNumber: number, subtitle: string): void {
-    this.waveBannerTextEl.textContent = STRINGS.hud.waveBanner(waveNumber, subtitle);
+  public showWaveBanner(waveNumber: number): void {
+    this.waveBannerTextEl.textContent = STRINGS.hud.wave(waveNumber);
     this.waveBannerEl.classList.remove('hidden', 'fade-out');
     void this.waveBannerEl.offsetWidth;
     this.waveBannerEl.classList.add('show');
@@ -272,7 +285,7 @@ export class UIManager {
     this.bannerTimeoutId = window.setTimeout(() => {
       this.waveBannerEl.classList.remove('show');
       this.waveBannerEl.classList.add('fade-out');
-    }, 2300);
+    }, 1600);
   }
 
   public showWaveClearBanner(waveNumber: number): void {
@@ -292,31 +305,35 @@ export class UIManager {
   }
 
   public updateHud(snapshot: HudSnapshot): void {
-    // 1. Sculpted Carapace Health Masks (5 base masks at 100 HP, +1 mask per Carapace Surge)
-    this.syncCarapaceMasks(snapshot.hp, snapshot.maxHp);
+    const curHp = Math.ceil(snapshot.hp);
+    const maxHp = Math.max(1, Math.round(snapshot.maxHp));
+    const hpRatio = Math.max(0, Math.min(1, snapshot.hp / maxHp));
+    this.hpFillEl.style.width = `${(hpRatio * 100).toFixed(1)}%`;
+
+    const hpText = `${curHp} / ${maxHp}`;
+    if (hpText !== this.lastHpText) {
+      this.hpTextEl.textContent = hpText;
+      this.lastHpText = hpText;
+    }
+
+    const xpRatio = Math.max(0, Math.min(1, snapshot.xp / Math.max(1, snapshot.xpToNext)));
+    this.xpFillEl.style.width = `${(xpRatio * 100).toFixed(1)}%`;
 
     if (snapshot.level !== this.lastLevel) {
-      const leveledUp = this.lastLevel > 0 && snapshot.level > this.lastLevel;
-      this.levelBadgeEl.textContent = STRINGS.hud.rankLabel(snapshot.level);
-      if (leveledUp) {
-        this.levelBadgeEl.classList.remove('rank-gleam');
-        void this.levelBadgeEl.offsetWidth;
-        this.levelBadgeEl.classList.add('rank-gleam');
-      }
+      this.levelTextEl.textContent = STRINGS.hud.level(snapshot.level);
       this.lastLevel = snapshot.level;
     }
 
     if (snapshot.wave !== this.lastWave) {
-      this.waveLabelEl.textContent = STRINGS.hud.waveShort(snapshot.wave);
+      this.waveLabelEl.textContent = STRINGS.hud.wave(snapshot.wave);
       this.lastWave = snapshot.wave;
     }
 
-    const secs = Math.ceil(snapshot.waveTimeRemaining);
-    const timerText = this.formatClock(secs);
-    if (timerText !== this.lastTimerText) {
-      this.waveTimerEl.textContent = timerText;
+    const secs = Math.max(0, Math.ceil(snapshot.waveTimeRemaining));
+    if (secs !== this.lastTimerSecs) {
+      this.waveTimerEl.textContent = `${secs}`;
       this.waveTimerEl.classList.toggle('urgent', secs > 0 && secs <= 5);
-      this.lastTimerText = timerText;
+      this.lastTimerSecs = secs;
     }
 
     if (snapshot.kills !== this.lastKills) {
@@ -324,151 +341,174 @@ export class UIManager {
       this.lastKills = snapshot.kills;
     }
 
-    const xpRatio = Math.max(0, Math.min(1, snapshot.xp / Math.max(1, snapshot.xpToNext)));
-    this.xpFillEl.style.width = `${(xpRatio * 100).toFixed(2)}%`;
+    if (snapshot.shards !== this.lastShards) {
+      this.shardsEl.textContent = `${snapshot.shards}`;
+      this.lastShards = snapshot.shards;
+    }
 
     const dashOffset = DASH_RING_CIRCUMFERENCE * (1 - snapshot.dashCooldownRatio);
     this.dashRingEl.style.strokeDashoffset = `${dashOffset.toFixed(1)}`;
     this.dashBtnEl.classList.toggle('ready', snapshot.dashCooldownRatio >= 0.999);
     this.dashBtnEl.classList.toggle('active', snapshot.isDashing);
-
-    this.syncUpgradeStrip(snapshot.upgrades);
   }
 
   /**
-   * Renders Sculpted Carapace Health Masks (mask_full / mask_cracked / mask_broken)
-   * with organic shatter animations on damage and warm ivory gleam on heal.
+   * Renders the Brotato-style Between-Wave Weapon & Upgrade Shop:
+   * Flat charcoal cards (#17171b), clear icon box, green positive stats (#5ce063),
+   * red negative stats (#ff5a5a), live 6-slot weapon strip, Reroll & Next Wave buttons.
    */
-  private syncCarapaceMasks(hp: number, maxHp: number): void {
-    const maskCount = Math.max(4, Math.min(10, Math.round(maxHp / 25) + 1));
-
-    // Rebuild mask slots only when max mask count changes (e.g. Carapace Surge upgrade)
-    if (this.maskNodes.length !== maskCount) {
-      const prevCount = this.maskNodes.length;
-      this.masksContainerEl.innerHTML = '';
-      this.maskNodes = [];
-      for (let i = 0; i < maskCount; i++) {
-        const img = document.createElement('img');
-        img.className = 'carapace-mask';
-        img.alt = '';
-        img.draggable = false;
-        img.src = MASK_SRC.full;
-        if (prevCount > 0 && i >= prevCount) {
-          img.classList.add('mask-gleam');
-        }
-        this.masksContainerEl.appendChild(img);
-        this.maskNodes.push(img);
-      }
-      if (this.prevMaskStates.length < maskCount) {
-        while (this.prevMaskStates.length < maskCount) {
-          this.prevMaskStates.push('broken');
-        }
-      } else {
-        this.prevMaskStates.length = maskCount;
-      }
-    }
-
-    const slice = maxHp / maskCount;
-    const isCritical = hp > 0 && hp / Math.max(1, maxHp) <= 0.28;
-    this.masksContainerEl.classList.toggle('critical', isCritical);
-
-    const rankOf = (s: MaskState): number => (s === 'full' ? 2 : s === 'cracked' ? 1 : 0);
-
-    for (let i = 0; i < maskCount; i++) {
-      const maskHp = Math.max(0, Math.min(slice, hp - i * slice));
-      const ratio = maskHp / slice;
-      const nextState: MaskState =
-        ratio <= 0.01 ? 'broken' : ratio <= 0.56 ? 'cracked' : 'full';
-
-      const prevState = this.prevMaskStates[i];
-      const img = this.maskNodes[i];
-
-      if (prevState !== nextState) {
-        img.src = MASK_SRC[nextState];
-        img.dataset.state = nextState;
-
-        if (prevState !== undefined) {
-          const prevRank = rankOf(prevState);
-          const nextRank = rankOf(nextState);
-          if (nextRank < prevRank) {
-            img.classList.remove('mask-shatter', 'mask-gleam');
-            void img.offsetWidth;
-            img.classList.add('mask-shatter');
-          } else if (nextRank > prevRank) {
-            img.classList.remove('mask-shatter', 'mask-gleam');
-            void img.offsetWidth;
-            img.classList.add('mask-gleam');
-          }
-        }
-        this.prevMaskStates[i] = nextState;
-      }
-    }
-  }
-
-  /**
-   * Renders 3 Clean Carved Basalt Monolith Relic Tablets:
-   * Zero CSS overlay badges, zero footer strips, keyboard hint strictly hidden on touch.
-   * Purely: rarity-glowing icon -> crisp bold title -> concise 2-line description inside cavity.
-   */
-  public showUpgradeDraft(
+  public renderShop(
     clearedWave: number,
-    choices: UpgradeDefinition[],
-    owned: Map<UpgradeId, number>
+    shards: number,
+    rerollCost: number,
+    weapons: readonly WeaponInstance[],
+    offers: ShopOffer[]
   ): void {
-    this.currentUpgradeChoices = choices;
-    this.pickLock = false;
-    this.upgradeSubtitleEl.textContent = STRINGS.upgrade.subtitle(clearedWave);
-    this.upgradeCardsEl.innerHTML = '';
+    this.currentOffers = offers;
+    this.shopSubtitleEl.textContent = STRINGS.shop.waveCleared(clearedWave);
+    this.shopShardsEl.textContent = `${shards}`;
+    this.shopWeaponsLabelEl.textContent = STRINGS.shop.weaponsCount(
+      weapons.length,
+      PLAYER_CONFIG.maxWeapons
+    );
 
-    choices.forEach((upgrade, index) => {
-      const currentStack = owned.get(upgrade.id) ?? 0;
-      const nextStack = currentStack + 1;
+    this.rerollBtnEl.textContent = STRINGS.shop.reroll(rerollCost);
+    this.rerollBtnEl.disabled = shards < rerollCost;
+    this.nextWaveBtnEl.textContent = STRINGS.shop.nextWave(clearedWave + 1);
 
-      const tablet = document.createElement('button');
-      tablet.type = 'button';
-      tablet.className = 'relic-tablet';
-      tablet.setAttribute('role', 'listitem');
-      tablet.style.setProperty('--relic-accent', upgrade.accentColor);
+    // 1. Render 6-slot equipped weapon bar (tap an owned weapon when > 1 to sell for shards)
+    this.shopWeaponSlotsEl.innerHTML = '';
+    for (let i = 0; i < PLAYER_CONFIG.maxWeapons; i++) {
+      const w = weapons[i];
+      if (w) {
+        const def = WEAPONS[w.weaponId];
+        const tierColor = TIER_COLORS[Math.max(0, Math.min(3, w.tier - 1))];
+        const refund = Math.max(8, Math.round(def.baseCost * w.tier * 0.55));
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'weapon-slot-box filled';
+        btn.style.setProperty('--tier-color', tierColor);
+        btn.title =
+          weapons.length > 1
+            ? `${def.name} (${STRINGS.shop.tierLabel(w.tier)}) — ${STRINGS.shop.sellHint(refund)}`
+            : `${def.name} (${STRINGS.shop.tierLabel(w.tier)})`;
+        btn.innerHTML = `${getWeaponIconSvg(w.weaponId)}<span class="slot-tier-dot" dir="ltr">${w.tier}</span>`;
+        if (weapons.length > 1) {
+          btn.addEventListener('click', () => {
+            this.callbacks.onSellWeapon(w.uid);
+          });
+        }
+        this.shopWeaponSlotsEl.appendChild(btn);
+      } else {
+        const empty = document.createElement('div');
+        empty.className = 'weapon-slot-box empty';
+        this.shopWeaponSlotsEl.appendChild(empty);
+      }
+    }
 
-      const stackInline =
-        currentStack > 0 ? `<span class="tablet-stack" dir="ltr">×${nextStack}</span>` : '';
+    // 2. Render 4 clean flat charcoal cards
+    const slotsFull = weapons.length >= PLAYER_CONFIG.maxWeapons;
+    this.shopCardsEl.innerHTML = '';
 
-      tablet.innerHTML = `
-        <div class="tablet-inner">
-          <img class="tablet-icon-img" src="${upgrade.iconPath}" alt="" draggable="false" />
-          <h3 class="tablet-name">${upgrade.name}${stackInline}</h3>
-          <p class="tablet-desc">${upgrade.description(nextStack)}</p>
-          <span class="tablet-key" dir="ltr" aria-hidden="true">${index + 1}</span>
-        </div>
-      `;
+    offers.forEach((offer) => {
+      const card = document.createElement('div');
+      card.className = `shop-card${offer.purchased ? ' purchased' : ''}`;
+      card.setAttribute('role', 'listitem');
 
-      tablet.addEventListener('click', () => {
-        this.commitTabletSelection(tablet, upgrade.id);
-      });
+      const canAfford = shards >= offer.cost;
 
-      this.upgradeCardsEl.appendChild(tablet);
+      if (offer.kind === 'weapon') {
+        const def = WEAPONS[offer.weaponId];
+        const tierColor = TIER_COLORS[Math.max(0, Math.min(3, offer.tier - 1))];
+        const stats = getWeaponStatLines(offer.weaponId, offer.tier);
+        const mergeTarget =
+          offer.tier < 4
+            ? weapons.find((w) => w.weaponId === offer.weaponId && w.tier === offer.tier)
+            : undefined;
+        const canAcquire = !slotsFull || Boolean(mergeTarget);
+        const kindText = def.kind === 'melee' ? STRINGS.shop.meleeTag : STRINGS.shop.rangedTag;
+
+        let btnLabel: string;
+        let isMergeAction = false;
+        if (offer.purchased) {
+          btnLabel = STRINGS.shop.bought;
+        } else if (!canAcquire) {
+          btnLabel = STRINGS.shop.slotsFull;
+        } else if (slotsFull && mergeTarget) {
+          btnLabel = STRINGS.shop.mergeBuy(offer.tier + 1, offer.cost);
+          isMergeAction = true;
+        } else {
+          btnLabel = STRINGS.shop.buy(offer.cost);
+        }
+
+        const statsHtml = stats
+          .map((s) => `<div class="card-stat-line ${s.kind}">${this.wrapLtrNumbers(s.text)}</div>`)
+          .join('');
+
+        card.style.setProperty('--card-accent', tierColor);
+        card.innerHTML = `
+          <div>
+            <div class="card-head">
+              <div class="card-icon-box">${getWeaponIconSvg(offer.weaponId)}</div>
+              <div class="card-title-col">
+                <div class="card-name">${def.name}</div>
+                <div class="card-tag">${kindText} · ${STRINGS.shop.tierLabel(offer.tier)}</div>
+              </div>
+            </div>
+            <div class="card-stats" style="margin-top: 8px;">${statsHtml}</div>
+          </div>
+          <button
+            type="button"
+            class="card-buy-btn${isMergeAction ? ' merge-btn' : ''}"
+            ${offer.purchased || !canAfford || !canAcquire ? 'disabled' : ''}
+          >${btnLabel}</button>
+        `;
+
+        const btn = card.querySelector('.card-buy-btn') as HTMLButtonElement;
+        btn.addEventListener('click', () => {
+          this.callbacks.onBuyOffer(offer.offerId);
+        });
+      } else {
+        const up = UPGRADE_BY_ID[offer.upgradeId];
+        const statsHtml = up.stats
+          .map((s) => `<div class="card-stat-line ${s.kind}">${this.wrapLtrNumbers(s.text)}</div>`)
+          .join('');
+
+        const btnLabel = offer.purchased ? STRINGS.shop.bought : STRINGS.shop.buy(offer.cost);
+
+        card.style.setProperty('--card-accent', up.accentColor);
+        card.innerHTML = `
+          <div>
+            <div class="card-head">
+              <div class="card-icon-box">${getUpgradeIconSvg(offer.upgradeId)}</div>
+              <div class="card-title-col">
+                <div class="card-name">${up.name}</div>
+                <div class="card-tag">${STRINGS.shop.upgradeTag}</div>
+              </div>
+            </div>
+            <div class="card-stats" style="margin-top: 8px;">${statsHtml}</div>
+          </div>
+          <button
+            type="button"
+            class="card-buy-btn"
+            ${offer.purchased || !canAfford ? 'disabled' : ''}
+          >${btnLabel}</button>
+        `;
+
+        const btn = card.querySelector('.card-buy-btn') as HTMLButtonElement;
+        btn.addEventListener('click', () => {
+          this.callbacks.onBuyOffer(offer.offerId);
+        });
+      }
+
+      this.shopCardsEl.appendChild(card);
     });
   }
 
-  public pickUpgradeByIndex(index: number): void {
-    const choice = this.currentUpgradeChoices[index];
-    if (!choice) return;
-    const tablet = this.upgradeCardsEl.children[index] as HTMLElement | undefined;
-    if (tablet) {
-      this.commitTabletSelection(tablet, choice.id);
-    } else if (!this.pickLock) {
-      this.pickLock = true;
-      this.callbacks.onSelectUpgrade(choice.id);
-    }
-  }
-
-  private commitTabletSelection(tablet: HTMLElement, id: UpgradeId): void {
-    if (this.pickLock) return;
-    this.pickLock = true;
-    tablet.classList.add('chosen');
-    window.setTimeout(() => {
-      this.callbacks.onSelectUpgrade(id);
-    }, 120);
+  public pickOfferByIndex(index: number): void {
+    const offer = this.currentOffers[index];
+    if (!offer || offer.purchased) return;
+    this.callbacks.onBuyOffer(offer.offerId);
   }
 
   public showGameOver(stats: RunStats): void {
@@ -477,39 +517,24 @@ export class UIManager {
     this.statKillsEl.textContent = `${stats.kills}`;
     this.statLevelEl.textContent = `${stats.level}`;
 
-    this.gameOverUpgradesEl.innerHTML = '';
-    if (stats.upgrades.size > 0) {
-      for (const [id, count] of stats.upgrades) {
-        const def = UPGRADE_BY_ID[id];
-        if (!def) continue;
-        const badge = document.createElement('div');
-        badge.className = 'epitaph-relic-chip';
-        badge.style.setProperty('--chip-accent', def.accentColor);
-        badge.innerHTML = `<img class="chip-icon-img" src="${def.iconPath}" alt="" /><span>${def.name}</span><span class="chip-count" dir="ltr">×${count}</span>`;
-        this.gameOverUpgradesEl.appendChild(badge);
-      }
+    this.gameOverWeaponsEl.innerHTML = '';
+    for (let i = 0; i < stats.weapons.length; i++) {
+      const w = stats.weapons[i];
+      const tierColor = TIER_COLORS[Math.max(0, Math.min(3, w.tier - 1))];
+      const box = document.createElement('div');
+      box.className = 'weapon-slot-box filled';
+      box.style.setProperty('--tier-color', tierColor);
+      box.title = `${WEAPONS[w.weaponId].name} (${STRINGS.shop.tierLabel(w.tier)})`;
+      box.innerHTML = `${getWeaponIconSvg(w.weaponId)}<span class="slot-tier-dot" dir="ltr">${w.tier}</span>`;
+      this.gameOverWeaponsEl.appendChild(box);
     }
   }
 
-  private syncUpgradeStrip(upgrades: Map<UpgradeId, number>): void {
-    let sig = '';
-    for (const [id, count] of upgrades) {
-      sig += `${id}:${count};`;
-    }
-    if (sig === this.lastUpgradeSignature) return;
-    this.lastUpgradeSignature = sig;
-
-    this.upgradeStripEl.innerHTML = '';
-    for (const [id, count] of upgrades) {
-      const def = UPGRADE_BY_ID[id];
-      if (!def) continue;
-      const pip = document.createElement('div');
-      pip.className = 'hud-relic-pip';
-      pip.title = STRINGS.upgrade.pipTitle(def.name, count);
-      pip.style.setProperty('--pip-accent', def.accentColor);
-      pip.innerHTML = `<img class="pip-icon-img" src="${def.iconPath}" alt="" />${count > 1 ? `<span class="pip-count" dir="ltr">${count}</span>` : ''}`;
-      this.upgradeStripEl.appendChild(pip);
-    }
+  /**
+   * Ensures signed numbers like +15% or -5% stay cleanly formatted LTR inside Arabic RTL text.
+   */
+  private wrapLtrNumbers(text: string): string {
+    return text.replace(/([+-]?\d+(?:\.\d+)?%?)/g, '<span dir="ltr">$1</span>');
   }
 
   private formatClock(totalSeconds: number): string {

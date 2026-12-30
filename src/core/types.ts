@@ -21,15 +21,31 @@ export type EnemyBehaviorState =
   | 'aim'
   | 'retreat';
 
+export type WeaponKind = 'melee' | 'ranged';
+
+export type MeleeStyle = 'thrust' | 'sweep' | 'slash';
+
+export type ProjectileStyle = 'ember' | 'spine' | 'venom' | 'enemy_acid';
+
+export type WeaponId =
+  | 'mushroom_spear'
+  | 'bone_scythe'
+  | 'fast_claw'
+  | 'ember_launcher'
+  | 'spine_shooter'
+  | 'venom_wand';
+
 export type UpgradeId =
-  | 'split_volley'
-  | 'ember_wake'
-  | 'rapid_stinger'
-  | 'volatile_ichor'
-  | 'abyssal_pull'
-  | 'carapace_surge'
-  | 'piercing_fang'
-  | 'orbital_wisps';
+  | 'attack_speed'
+  | 'max_hp'
+  | 'melee_power'
+  | 'ranged_power'
+  | 'swift_legs'
+  | 'shard_magnet'
+  | 'piercing_shots'
+  | 'all_damage'
+  | 'heal_potion'
+  | 'reach_boost';
 
 export type FormationPattern =
   | 'skitter_arc'
@@ -39,18 +55,55 @@ export type FormationPattern =
   | 'encircle_ring'
   | 'escort_screen';
 
+export interface StatLine {
+  text: string;
+  kind: 'pos' | 'neg' | 'neutral';
+}
+
 export interface WeaponDefinition {
-  id: string;
+  id: WeaponId;
   name: string;
-  damage: number;
-  fireRate: number; // shots per second
+  kind: WeaponKind;
+  meleeStyle?: MeleeStyle;
+  projectileStyle?: ProjectileStyle;
+  baseDamage: number;
+  baseCooldown: number; // seconds per attack
   range: number;
-  projectileSpeed: number;
-  projectileRadius: number;
-  projectileLifetime: number;
-  spreadAngle: number;
-  colorCore: string;
-  colorGlow: string;
+  knockback: number;
+  baseCost: number;
+  accentColor: string;
+  // Melee-only geometry
+  meleeHitWidth?: number;
+  meleeArcSpan?: number;
+  // Ranged-only projectile properties
+  projectileSpeed?: number;
+  projectileRadius?: number;
+  projectileLifetime?: number;
+  splashRadius?: number;
+  colorCore?: string;
+  colorGlow?: string;
+}
+
+export type WeaponAnimPhase = 'idle' | 'windup' | 'active' | 'recover';
+
+export interface WeaponInstance {
+  uid: number;
+  weaponId: WeaponId;
+  tier: number; // 1..4
+  cooldown: number;
+  aimAngle: number;
+  hasTarget: boolean;
+  animPhase: WeaponAnimPhase;
+  animElapsed: number;
+  animDuration: number;
+  attackAngle: number;
+  attackReach: number;
+  sweepDir: 1 | -1;
+  recoil: number; // 0..1 kickback for ranged weapons
+  hitEnemyIds: Set<number>;
+  slotX: number;
+  slotY: number;
+  slotAngle: number;
 }
 
 export interface EnemyDefinition {
@@ -61,12 +114,12 @@ export interface EnemyDefinition {
   radius: number;
   contactDamage: number;
   xpValue: number;
+  shardValue: number;
   xpTier: 'small' | 'medium' | 'large';
   knockbackResist: number;
   bodyColor: string;
-  plateColor: string;
-  rimColor: string;
-  specularColor: string;
+  highlightColor: string;
+  shadeColor: string;
   accentColor: string;
   ichorColor: string;
   // Charger-specific params
@@ -91,13 +144,30 @@ export interface EnemyDefinition {
 export interface UpgradeDefinition {
   id: UpgradeId;
   name: string;
-  epithet: string;
   maxStacks: number;
+  cost: number;
   accentColor: string;
-  iconPath: string;
-  shortEffect: string;
-  description: (nextStack: number) => string;
+  stats: readonly StatLine[];
 }
+
+export interface ShopWeaponOffer {
+  offerId: string;
+  kind: 'weapon';
+  weaponId: WeaponId;
+  tier: number;
+  cost: number;
+  purchased: boolean;
+}
+
+export interface ShopUpgradeOffer {
+  offerId: string;
+  kind: 'upgrade';
+  upgradeId: UpgradeId;
+  cost: number;
+  purchased: boolean;
+}
+
+export type ShopOffer = ShopWeaponOffer | ShopUpgradeOffer;
 
 export interface WaveLiveCaps {
   maxTotal: number;
@@ -113,7 +183,7 @@ export interface FormationUnit {
 export interface WaveBeat {
   pattern: FormationPattern;
   units: FormationUnit[];
-  breatherAfter: number; // 2.0 - 3.0s calm breathing pause after formation spawns
+  breatherAfter: number;
 }
 
 export interface WaveDefinition {
@@ -123,7 +193,6 @@ export interface WaveDefinition {
   speedMultiplier: number;
   caps: WaveLiveCaps;
   beats: WaveBeat[];
-  subtitle: string;
 }
 
 export interface PendingBurrow {
@@ -136,7 +205,6 @@ export interface PendingBurrow {
   hpMultiplier: number;
   speedMultiplier: number;
   seed: number;
-  dustTimer: number;
 }
 
 export interface TouchJoystickState {
@@ -154,11 +222,12 @@ export interface TouchJoystickState {
 export interface RunStats {
   wave: number;
   kills: number;
+  shards: number;
   timeSurvived: number;
   level: number;
   damageDealt: number;
   dashesUsed: number;
-  upgrades: Map<UpgradeId, number>;
+  weapons: { weaponId: WeaponId; tier: number }[];
 }
 
 export interface HudSnapshot {
@@ -171,9 +240,9 @@ export interface HudSnapshot {
   waveTimeRemaining: number;
   waveDuration: number;
   kills: number;
+  shards: number;
   dashCooldownRatio: number;
   isDashing: boolean;
-  upgrades: Map<UpgradeId, number>;
 }
 
 export function clamp(value: number, min: number, max: number): number {
@@ -204,29 +273,41 @@ export function angleBetween(ax: number, ay: number, bx: number, by: number): nu
   return Math.atan2(by - ay, bx - ax);
 }
 
+export function wrapAngleDiff(target: number, current: number): number {
+  let diff = (target - current) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
+/**
+ * Computes squared distance from point P(px, py) to line segment A(ax, ay) -> B(bx, by),
+ * along with the closest parametric t in [0, 1].
+ */
+export function pointToSegmentDistSq(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): { distSq: number; t: number } {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const abLenSq = abx * abx + aby * aby;
+  if (abLenSq <= 0.000001) {
+    const dx = px - ax;
+    const dy = py - ay;
+    return { distSq: dx * dx + dy * dy, t: 0 };
+  }
+  const t = clamp(((px - ax) * abx + (py - ay) * aby) / abLenSq, 0, 1);
+  const cx = ax + abx * t;
+  const cy = ay + aby * t;
+  const dx = px - cx;
+  const dy = py - cy;
+  return { distSq: dx * dx + dy * dy, t };
+}
+
 export function randRange(min: number, max: number): number {
   return min + Math.random() * (max - min);
-}
-
-export function randInt(min: number, max: number): number {
-  return Math.floor(randRange(min, max + 1));
-}
-
-export function toRoman(num: number): string {
-  const map: [number, string][] = [
-    [10, 'X'],
-    [9, 'IX'],
-    [5, 'V'],
-    [4, 'IV'],
-    [1, 'I'],
-  ];
-  let n = Math.max(1, Math.floor(num));
-  let out = '';
-  for (const [val, sym] of map) {
-    while (n >= val) {
-      out += sym;
-      n -= val;
-    }
-  }
-  return out;
 }

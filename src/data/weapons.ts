@@ -1,49 +1,164 @@
-import { WeaponDefinition } from '../core/types';
+import { StatLine, WeaponDefinition, WeaponId } from '../core/types';
 import { PALETTE } from './config';
 import { STRINGS } from './strings';
 
-export const WEAPONS: Record<string, WeaponDefinition> = {
-  chitin_needle: {
-    id: 'chitin_needle',
-    name: STRINGS.weapon.chitinNeedle,
-    damage: 16,
-    fireRate: 3.1,
-    range: 355,
-    projectileSpeed: 730,
-    projectileRadius: 6.5,
-    projectileLifetime: 0.62,
-    spreadAngle: 0.145,
-    colorCore: PALETTE.boneHighlight,
+export const TIER_DAMAGE_MULT = [1, 1.4, 1.9, 2.55] as const;
+export const TIER_COOLDOWN_MULT = [1, 0.92, 0.84, 0.76] as const;
+export const TIER_COST_MULT = [1, 1.8, 3.0, 4.6] as const;
+
+/**
+ * 6 distinct weapons with strict physical separation between Melee and Ranged:
+ * - Melee (mushroom_spear, bone_scythe, fast_claw): NEVER fire projectiles! Only strike physically in close range.
+ * - Ranged (ember_launcher, spine_shooter, venom_wand): Aim, recoil, and launch distinct projectiles.
+ */
+export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
+  mushroom_spear: {
+    id: 'mushroom_spear',
+    name: STRINGS.weapons.mushroom_spear,
+    kind: 'melee',
+    meleeStyle: 'thrust',
+    baseDamage: 18,
+    baseCooldown: 0.76,
+    range: 145,
+    knockback: 165,
+    baseCost: 18,
+    accentColor: '#d97a4a',
+    meleeHitWidth: 24,
+  },
+  bone_scythe: {
+    id: 'bone_scythe',
+    name: STRINGS.weapons.bone_scythe,
+    kind: 'melee',
+    meleeStyle: 'sweep',
+    baseDamage: 24,
+    baseCooldown: 0.96,
+    range: 124,
+    knockback: 250,
+    baseCost: 22,
+    accentColor: PALETTE.bone,
+    meleeHitWidth: 26,
+    meleeArcSpan: (165 * Math.PI) / 180,
+  },
+  fast_claw: {
+    id: 'fast_claw',
+    name: STRINGS.weapons.fast_claw,
+    kind: 'melee',
+    meleeStyle: 'slash',
+    baseDamage: 12,
+    baseCooldown: 0.42,
+    range: 96,
+    knockback: 110,
+    baseCost: 20,
+    accentColor: '#e85b6d',
+    meleeHitWidth: 24,
+    meleeArcSpan: (140 * Math.PI) / 180,
+  },
+  ember_launcher: {
+    id: 'ember_launcher',
+    name: STRINGS.weapons.ember_launcher,
+    kind: 'ranged',
+    projectileStyle: 'ember',
+    baseDamage: 24,
+    baseCooldown: 1.05,
+    range: 340,
+    knockback: 180,
+    baseCost: 26,
+    accentColor: PALETTE.ember,
+    projectileSpeed: 540,
+    projectileRadius: 9.5,
+    projectileLifetime: 0.72,
+    splashRadius: 56,
+    colorCore: PALETTE.emberBright,
     colorGlow: PALETTE.ember,
+  },
+  spine_shooter: {
+    id: 'spine_shooter',
+    name: STRINGS.weapons.spine_shooter,
+    kind: 'ranged',
+    projectileStyle: 'spine',
+    baseDamage: 13,
+    baseCooldown: 0.48,
+    range: 365,
+    knockback: 95,
+    baseCost: 20,
+    accentColor: '#e6d8b5',
+    projectileSpeed: 760,
+    projectileRadius: 6,
+    projectileLifetime: 0.56,
+    colorCore: PALETTE.white,
+    colorGlow: PALETTE.bone,
+  },
+  venom_wand: {
+    id: 'venom_wand',
+    name: STRINGS.weapons.venom_wand,
+    kind: 'ranged',
+    projectileStyle: 'venom',
+    baseDamage: 16,
+    baseCooldown: 0.86,
+    range: 345,
+    knockback: 115,
+    baseCost: 24,
+    accentColor: PALETTE.venom,
+    projectileSpeed: 560,
+    projectileRadius: 8.5,
+    projectileLifetime: 0.72,
+    splashRadius: 72,
+    colorCore: PALETTE.venomBright,
+    colorGlow: PALETTE.venom,
   },
 };
 
-export const ORBITAL_WISP_CONFIG = {
-  orbitRadius: 74,
-  baseAngularSpeed: 3.25,
-  speedPerStack: 0.44,
-  orbRadius: 11,
-  baseDamage: 18,
-  damagePerStack: 5,
-  hitCooldownPerEnemy: 0.34,
-  colorCore: PALETTE.boneHighlight,
-  colorGlow: PALETTE.ember,
-} as const;
+export const WEAPON_IDS: readonly WeaponId[] = [
+  'mushroom_spear',
+  'bone_scythe',
+  'fast_claw',
+  'ember_launcher',
+  'spine_shooter',
+  'venom_wand',
+];
 
-export const EMBER_WAKE_CONFIG = {
-  spawnInterval: 0.032,
-  baseRadius: 34,
-  radiusPerStack: 7,
-  baseDuration: 2.4,
-  durationPerStack: 0.55,
-  baseDps: 25,
-  dpsPerStack: 11,
-  tickInterval: 0.24,
-} as const;
+export function getWeaponTierDamage(def: WeaponDefinition, tier: number): number {
+  const idx = Math.max(0, Math.min(3, tier - 1));
+  return Math.round(def.baseDamage * TIER_DAMAGE_MULT[idx]);
+}
 
-export const VOLATILE_ICHOR_CONFIG = {
-  baseRadius: 84,
-  radiusPerStack: 18,
-  baseDamage: 24,
-  damagePerStack: 14,
-} as const;
+export function getWeaponTierCooldown(def: WeaponDefinition, tier: number): number {
+  const idx = Math.max(0, Math.min(3, tier - 1));
+  return Number((def.baseCooldown * TIER_COOLDOWN_MULT[idx]).toFixed(2));
+}
+
+export function getWeaponTierCost(def: WeaponDefinition, tier: number): number {
+  const idx = Math.max(0, Math.min(3, tier - 1));
+  return Math.round(def.baseCost * TIER_COST_MULT[idx]);
+}
+
+export function getWeaponStatLines(weaponId: WeaponId, tier: number): StatLine[] {
+  const def = WEAPONS[weaponId];
+  const dmg = getWeaponTierDamage(def, tier);
+  const cd = getWeaponTierCooldown(def, tier);
+  const lines: StatLine[] = [
+    { text: `الضرر: ${dmg}`, kind: 'pos' },
+    { text: `التهدئة: ${cd}ث`, kind: 'neutral' },
+    { text: `المدى: ${def.range}`, kind: 'neutral' },
+  ];
+
+  if (def.kind === 'melee') {
+    if (def.meleeStyle === 'thrust') {
+      lines.push({ text: 'طعنة مستقيمة', kind: 'pos' });
+    } else if (def.meleeStyle === 'sweep') {
+      lines.push({ text: 'قوس عريض + دفع قوي', kind: 'pos' });
+    } else {
+      lines.push({ text: 'هجوم قريب سريع جداً', kind: 'pos' });
+    }
+  } else {
+    if (def.projectileStyle === 'ember') {
+      lines.push({ text: 'كرات جمر متفجرة', kind: 'pos' });
+    } else if (def.projectileStyle === 'venom') {
+      lines.push({ text: 'انفجار سم مساحي', kind: 'pos' });
+    } else {
+      lines.push({ text: 'شوكات سريعة ودقيقة', kind: 'pos' });
+    }
+  }
+
+  return lines;
+}

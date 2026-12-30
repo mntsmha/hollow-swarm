@@ -8,7 +8,8 @@ export class XpGem {
   public y: number;
   public vx: number;
   public vy: number;
-  public readonly value: number;
+  public readonly xpValue: number;
+  public readonly shardValue: number;
   public readonly tier: XpGemTier;
   public readonly radius: number;
   public readonly color: string;
@@ -17,22 +18,18 @@ export class XpGem {
   public magnetized = false;
   public alive = true;
 
-  constructor(x: number, y: number, value: number, tier: XpGemTier) {
+  constructor(x: number, y: number, xpValue: number, shardValue: number, tier: XpGemTier) {
     this.x = x;
     this.y = y;
     const angle = Math.random() * Math.PI * 2;
-    const popSpeed = 70 + Math.random() * 78;
+    const popSpeed = 65 + Math.random() * 75;
     this.vx = Math.cos(angle) * popSpeed;
     this.vy = Math.sin(angle) * popSpeed;
-    this.value = value;
+    this.xpValue = xpValue;
+    this.shardValue = shardValue;
     this.tier = tier;
-    this.radius = tier === 'large' ? 8.2 : tier === 'medium' ? 6.8 : 5.4;
-    this.color =
-      tier === 'large'
-        ? PALETTE.xpDuskShard
-        : tier === 'medium'
-          ? PALETTE.xpEmberShard
-          : PALETTE.xpBoneShard;
+    this.radius = tier === 'large' ? 8.5 : tier === 'medium' ? 7 : 5.8;
+    this.color = tier === 'large' ? PALETTE.shardGold : PALETTE.shardGreen;
     this.bobOffset = Math.random() * Math.PI * 2;
   }
 
@@ -41,13 +38,13 @@ export class XpGem {
     this.age += dt;
 
     const d = dist(this.x, this.y, playerX, playerY);
-    if (!this.magnetized && d <= magnetRadius && this.age > 0.14) {
+    if (!this.magnetized && d <= magnetRadius && this.age > 0.12) {
       this.magnetized = true;
     }
 
     if (this.magnetized) {
       const dir = normalize(playerX - this.x, playerY - this.y);
-      const pullSpeed = Math.min(820, 400 + this.age * 160);
+      const pullSpeed = Math.min(850, 420 + this.age * 180);
       const blend = 1 - Math.exp(-15 * dt);
       this.vx += (dir.x * pullSpeed - this.vx) * blend;
       this.vy += (dir.y * pullSpeed - this.vy) * blend;

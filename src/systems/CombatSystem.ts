@@ -1,17 +1,21 @@
 import { AudioEngine } from '../audio/AudioEngine';
 import { Camera } from '../core/Camera';
 import { GameLoop } from '../core/GameLoop';
-import { angleBetween, distSq, normalize } from '../core/types';
-import { GAME_FEEL_CONFIG, PALETTE } from '../data/config';
 import {
-  EMBER_WAKE_CONFIG,
-  ORBITAL_WISP_CONFIG,
-  VOLATILE_ICHOR_CONFIG,
-  WEAPONS,
-} from '../data/weapons';
+  WeaponInstance,
+  angleBetween,
+  clamp,
+  dist,
+  distSq,
+  normalize,
+  pointToSegmentDistSq,
+  wrapAngleDiff,
+} from '../core/types';
+import { GAME_FEEL_CONFIG, PALETTE } from '../data/config';
+import { WEAPONS } from '../data/weapons';
 import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
-import { AcidPuddle, FirePatch, Projectile } from '../entities/Projectile';
+import { AcidPuddle, Projectile } from '../entities/Projectile';
 import { XpGem } from '../entities/XpGem';
 import { ParticleSystem } from './ParticleSystem';
 
@@ -19,7 +23,6 @@ export interface CombatContext {
   player: Player;
   enemies: Enemy[];
   projectiles: Projectile[];
-  firePatches: FirePatch[];
   acidPuddles: AcidPuddle[];
   xpGems: XpGem[];
   particles: ParticleSystem;
@@ -30,12 +33,16 @@ export interface CombatContext {
   onDamageDealt: (amount: number) => void;
 }
 
+/**
+ * Multi-Weapon Combat System (up to 6 independent weapons):
+ * - Strict separation between Melee (physical thrust / sweep / fast slash, ZERO projectiles)
+ *   and Ranged (aim + recoil + projectile launch with origin-0 collision sweep).
+ * - Guaranteed point-blank hits: melee tests from player center (distance = 0) with an
+ *   unconditional safety circle around the player; ranged starts collision sweep at player center.
+ */
 export class CombatSystem {
   public update(dt: number, ctx: CombatContext): void {
-    this.updateAutoAimAndFire(ctx);
-    this.updateDashTrailsAndEmbers(dt, ctx);
-    this.updateFirePatches(dt, ctx);
-    this.updateOrbitalWisps(ctx);
+    this.updateWeapons(dt, ctx);
   }
 
   public damageEnemy(
@@ -45,9 +52,8 @@ export class CombatSystem {
     knockDirY: number,
     knockForce: number,
     ctx: CombatContext,
-    color: string = PALETTE.boneHighlight,
-    scale = 1,
-    explosionDepth = 0
+    color: string = PALETTE.white,
+    scale = 1
   ): void {
     if (!enemy.alive) return;
 
@@ -57,17 +63,63 @@ export class CombatSystem {
 
     ctx.particles.spawnFloatingText(
       enemy.x,
-      enemy.y - enemy.radius * 0.7,
+      enemy.y - enemy.radius * 0.85,
       `${actualDamage}`,
       color,
       scale
     );
-    ctx.particles.spawnHitSparks(enemy.x, enemy.y, knockDirX, knockDirY, enemy.def.accentColor);
+    ctx.particles.spawnHitDroplets(
+      enemy.x,
+      enemy.y,
+      knockDirX,
+      knockDirY,
+      enemy.def.bodyColor,
+      enemy.def.ichorColor
+    );
 
     if (killed) {
-      this.handleEnemyDeath(enemy, knockDirX, knockDirY, ctx, explosionDepth);
+      this.handleEnemyDeath(enemy, knockDirX, knockDirY, ctx);
     } else {
       ctx.audio.playHit(enemy.archetype === 'charger');
+    }
+  }
+
+  public triggerProjectileSplash(
+    x: number,
+    y: number,
+    radius: number,
+    damage: number,
+    knockback: number,
+    style: 'ember' | 'venom',
+    excludeEnemyId: number,
+    ctx: CombatContext
+  ): void {
+    const splashColor = style === 'ember' ? PALETTE.ember : PALETTE.venom;
+    const coreColor = style === 'ember' ? PALETTE.emberBright : PALETTE.venomBright;
+    ctx.particles.spawnExplosion(x, y, radius, splashColor, coreColor);
+    ctx.audio.playExplosion();
+    ctx.camera.addTrauma(style === 'ember' ? 0.14 : 0.08);
+
+    const splashDmg = Math.max(1, Math.round(damage * 0.72));
+    for (let i = 0; i < ctx.enemies.length; i++) {
+      const other = ctx.enemies[i];
+      if (!other.alive || other.id === excludeEnemyId) continue;
+      const reach = radius + other.radius;
+      if (distSq(x, y, other.x, other.y) <= reach * reach) {
+        const away = normalize(other.x - x, other.y - y);
+        const dirX = away.x === 0 && away.y === 0 ? 1 : away.x;
+        const dirY = away.y;
+        this.damageEnemy(
+          other,
+          splashDmg,
+          dirX,
+          dirY,
+          knockback * 0.75,
+          ctx,
+          coreColor,
+          1.05
+        );
+      }
     }
   }
 
@@ -75,261 +127,361 @@ export class CombatSystem {
     enemy: Enemy,
     hitDirX: number,
     hitDirY: number,
-    ctx: CombatContext,
-    explosionDepth: number
+    ctx: CombatContext
   ): void {
     ctx.onKill();
     ctx.particles.spawnEnemyDeathBurst(
       enemy.x,
       enemy.y,
-      enemy.def.accentColor,
+      enemy.def.bodyColor,
       enemy.def.ichorColor,
       enemy.radius,
       hitDirX,
-      hitDirY,
-      enemy.archetype,
-      enemy.facingAngle
+      hitDirY
     );
     ctx.audio.playEnemyDeath(enemy.archetype);
 
-    ctx.xpGems.push(new XpGem(enemy.x, enemy.y, enemy.def.xpValue, enemy.def.xpTier));
+    ctx.xpGems.push(
+      new XpGem(
+        enemy.x,
+        enemy.y,
+        enemy.def.xpValue,
+        enemy.def.shardValue,
+        enemy.def.xpTier
+      )
+    );
 
     if (enemy.archetype === 'charger') {
-      ctx.camera.addTrauma(0.32);
+      ctx.camera.addTrauma(0.26);
       ctx.loop.triggerHitStop(GAME_FEEL_CONFIG.hitStopHeavy);
     } else {
-      ctx.camera.addTrauma(0.06);
-    }
-
-    const ichorStacks = ctx.player.volatileIchorStacks;
-    if (ichorStacks > 0 && explosionDepth < 2) {
-      const blastRadius =
-        VOLATILE_ICHOR_CONFIG.baseRadius + (ichorStacks - 1) * VOLATILE_ICHOR_CONFIG.radiusPerStack;
-      const blastDamage = Math.round(
-        (VOLATILE_ICHOR_CONFIG.baseDamage +
-          (ichorStacks - 1) * VOLATILE_ICHOR_CONFIG.damagePerStack) *
-          (1 + (ctx.player.level - 1) * 0.06)
-      );
-
-      ctx.particles.spawnExplosion(enemy.x, enemy.y, blastRadius, PALETTE.crimsonBright);
-      ctx.audio.playExplosion();
-      ctx.camera.addTrauma(0.24);
-      ctx.loop.triggerHitStop(GAME_FEEL_CONFIG.hitStopLight);
-
-      for (let i = 0; i < ctx.enemies.length; i++) {
-        const other = ctx.enemies[i];
-        if (!other.alive || other.id === enemy.id) continue;
-        const reach = blastRadius + other.radius;
-        if (distSq(enemy.x, enemy.y, other.x, other.y) <= reach * reach) {
-          const dir = normalize(other.x - enemy.x, other.y - enemy.y);
-          this.damageEnemy(
-            other,
-            blastDamage,
-            dir.x,
-            dir.y,
-            235,
-            ctx,
-            PALETTE.emberBright,
-            1.16,
-            explosionDepth + 1
-          );
-        }
-      }
+      ctx.camera.addTrauma(0.045);
     }
   }
 
-  private updateAutoAimAndFire(ctx: CombatContext): void {
+  private updateWeapons(dt: number, ctx: CombatContext): void {
     const { player, enemies } = ctx;
-    const rangeSq = player.attackRange * player.attackRange;
 
-    let nearest: Enemy | null = null;
-    let bestDistSq = rangeSq;
-
+    // Update Grumpy Shroom's expressive eyes to glance at the closest enemy
+    let closestOverall: Enemy | null = null;
+    let closestOverallDistSq = 460 * 460;
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       if (!e.alive) continue;
       const dSq = distSq(player.x, player.y, e.x, e.y);
-      if (dSq <= bestDistSq) {
-        bestDistSq = dSq;
-        nearest = e;
+      if (dSq < closestOverallDistSq) {
+        closestOverallDistSq = dSq;
+        closestOverall = e;
       }
     }
-
-    if (nearest) {
-      player.hasTarget = true;
-      player.targetX = nearest.x;
-      player.targetY = nearest.y;
-      player.aimAngle = angleBetween(player.x, player.y, nearest.x, nearest.y);
-
-      if (player.fireCooldown <= 0 && player.meleePhase !== 'anticipation' && player.meleePhase !== 'swing') {
-        player.fireCooldown = 1 / player.fireRate;
-        player.startMeleeSwing(player.aimAngle);
-      }
+    if (closestOverall) {
+      const targetLook = angleBetween(player.x, player.y, closestOverall.x, closestOverall.y);
+      player.lookAngle += wrapAngleDiff(targetLook, player.lookAngle) * (1 - Math.exp(-14 * dt));
     } else {
-      player.hasTarget = false;
-      player.aimAngle = player.facingAngle;
+      player.lookAngle += wrapAngleDiff(player.facingAngle, player.lookAngle) * (1 - Math.exp(-10 * dt));
     }
 
-    // Release bone needles & sweeping 150-degree tapered slash smear right when anticipation snaps into active swing!
-    if (player.consumeStrikeRelease()) {
-      this.releasePrimaryVolley(ctx);
+    // Update each weapon slot independently (up to 6 slots!)
+    for (let i = 0; i < player.weapons.length; i++) {
+      const w = player.weapons[i];
+      const def = WEAPONS[w.weaponId];
+
+      if (w.cooldown > 0) {
+        w.cooldown = Math.max(0, w.cooldown - dt);
+      }
+      if (w.recoil > 0) {
+        w.recoil = Math.max(0, w.recoil - dt * 6.5);
+      }
+
+      const effectiveRange = player.getWeaponRange(w);
+      const nearest = this.findNearestEnemyInRange(player.x, player.y, effectiveRange, enemies);
+
+      if (nearest) {
+        w.hasTarget = true;
+        const desiredAngle =
+          distSq(player.x, player.y, nearest.x, nearest.y) < 1
+            ? player.facingAngle
+            : angleBetween(player.x, player.y, nearest.x, nearest.y);
+        w.aimAngle += wrapAngleDiff(desiredAngle, w.aimAngle) * (1 - Math.exp(-22 * dt));
+      } else {
+        w.hasTarget = false;
+        const restAngle = player.facingSign >= 0 ? 0 : Math.PI;
+        w.aimAngle += wrapAngleDiff(restAngle, w.aimAngle) * (1 - Math.exp(-8 * dt));
+      }
+
+      if (def.kind === 'melee') {
+        this.updateMeleeWeapon(dt, w, nearest, effectiveRange, ctx);
+      } else {
+        this.updateRangedWeapon(w, nearest, effectiveRange, ctx);
+      }
     }
   }
 
-  private releasePrimaryVolley(ctx: CombatContext): void {
-    const { player, projectiles } = ctx;
-    const weapon = WEAPONS.chitin_needle;
-    const count = player.projectileCount;
-    const spread = weapon.spreadAngle;
-    const speed = player.projectileSpeed;
-    const damage = player.weaponDamage;
-    const pierce = player.pierceCount;
-    const strikeAngle = player.hasTarget ? player.aimAngle : player.meleeAimAngle;
-    player.meleeAimAngle = strikeAngle;
+  private findNearestEnemyInRange(
+    px: number,
+    py: number,
+    range: number,
+    enemies: Enemy[]
+  ): Enemy | null {
+    let best: Enemy | null = null;
+    let bestDistSq = Infinity;
 
-    // Wide 150-degree tapered slash smear arc anchored around the Hunter's sweeping blade
-    ctx.particles.spawnSlashArc(
-      player.x,
-      player.y,
-      strikeAngle,
-      pierce > 0 ? PALETTE.emberBright : PALETTE.boneHighlight,
-      player.weaponSwingDir,
-      pierce > 0
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e.alive) continue;
+      const dSq = distSq(px, py, e.x, e.y);
+      const maxReach = range + e.radius;
+      if (dSq <= maxReach * maxReach && dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = e;
+      }
+    }
+
+    return best;
+  }
+
+  /**
+   * Pure Melee Weapon State Machine (Thrust / Sweep / Fast Slash).
+   * STRICT RULE: NEVER creates any projectiles or fireballs!
+   */
+  private updateMeleeWeapon(
+    dt: number,
+    w: WeaponInstance,
+    nearest: Enemy | null,
+    effectiveRange: number,
+    ctx: CombatContext
+  ): void {
+    const def = WEAPONS[w.weaponId];
+    const { player } = ctx;
+
+    // Trigger melee attack ONLY when idle, off cooldown, and an enemy is strictly within melee range
+    if (w.animPhase === 'idle' && w.cooldown <= 0 && nearest) {
+      w.cooldown = player.getWeaponCooldown(w);
+      w.hitEnemyIds.clear();
+      w.attackReach = effectiveRange;
+      w.sweepDir = w.sweepDir === 1 ? -1 : 1;
+
+      const dSq = distSq(player.x, player.y, nearest.x, nearest.y);
+      w.attackAngle =
+        dSq < 1 ? player.facingAngle : angleBetween(player.x, player.y, nearest.x, nearest.y);
+      w.aimAngle = w.attackAngle;
+
+      const speedScale = clamp(player.attackSpeedMult, 1, 2.0);
+      w.animPhase = 'windup';
+      w.animElapsed = 0;
+      w.animDuration =
+        (def.meleeStyle === 'slash' ? 0.02 : def.meleeStyle === 'thrust' ? 0.028 : 0.036) /
+        speedScale;
+      return;
+    }
+
+    if (w.animPhase === 'idle') return;
+
+    w.animElapsed += dt;
+    const speedScale = clamp(player.attackSpeedMult, 1, 2.0);
+
+    if (w.animPhase === 'windup') {
+      if (w.animElapsed >= w.animDuration) {
+        w.animPhase = 'active';
+        w.animElapsed = 0;
+        w.animDuration =
+          (def.meleeStyle === 'slash' ? 0.085 : def.meleeStyle === 'thrust' ? 0.1 : 0.13) /
+          speedScale;
+
+        // Crisp melee-only visual & audio feedback (ZERO projectiles!)
+        ctx.audio.playMeleeSwing(def.meleeStyle ?? 'thrust');
+
+        if (def.meleeStyle === 'thrust') {
+          const tipX = player.x + Math.cos(w.attackAngle) * w.attackReach;
+          const tipY = player.y + Math.sin(w.attackAngle) * w.attackReach;
+          ctx.particles.spawnThrustStreak(
+            player.x + Math.cos(w.attackAngle) * 16,
+            player.y + Math.sin(w.attackAngle) * 16,
+            tipX,
+            tipY,
+            PALETTE.white
+          );
+        } else {
+          ctx.particles.spawnSlashArc(
+            player.x,
+            player.y,
+            w.attackAngle,
+            w.attackReach,
+            def.meleeArcSpan ?? Math.PI * 0.85,
+            def.meleeStyle === 'slash' ? '#ffe0e4' : '#f7f1e3',
+            w.sweepDir
+          );
+        }
+
+        // Immediate frame-0 melee hit check so point-blank enemies take damage instantaneously!
+        this.applyMeleeHitbox(w, 0.4, ctx);
+      }
+      return;
+    }
+
+    if (w.animPhase === 'active') {
+      const progress = clamp(w.animElapsed / Math.max(0.001, w.animDuration), 0, 1);
+      this.applyMeleeHitbox(w, progress, ctx);
+
+      if (w.animElapsed >= w.animDuration) {
+        w.animPhase = 'recover';
+        w.animElapsed = 0;
+        w.animDuration =
+          (def.meleeStyle === 'slash' ? 0.07 : def.meleeStyle === 'thrust' ? 0.13 : 0.12) /
+          speedScale;
+      }
+      return;
+    }
+
+    if (w.animPhase === 'recover') {
+      if (w.animElapsed >= w.animDuration) {
+        w.animPhase = 'idle';
+        w.animElapsed = 0;
+        w.animDuration = 0;
+      }
+    }
+  }
+
+  /**
+   * POINT-BLANK-SAFE Melee Collision:
+   * - Always checks from PLAYER CENTER (distance = 0) to weapon tip!
+   * - Includes an unconditional point-blank safety circle around the player
+   *   (`player.radius + weaponHitWidth + enemy.radius`) so any enemy hugging the player
+   *   is guaranteed 100% to be hit and knocked cleanly backward!
+   */
+  private applyMeleeHitbox(w: WeaponInstance, progress: number, ctx: CombatContext): void {
+    const def = WEAPONS[w.weaponId];
+    const { player, enemies } = ctx;
+    const damage = player.getWeaponDamage(w);
+    const hitWidth = def.meleeHitWidth ?? 24;
+    const cos = Math.cos(w.attackAngle);
+    const sin = Math.sin(w.attackAngle);
+
+    // Point-blank safety circle radius around player center
+    const pointBlankBase = player.radius + hitWidth;
+
+    if (def.meleeStyle === 'thrust') {
+      const currentReach = Math.max(player.radius + 26, w.attackReach * clamp(progress * 1.15, 0.35, 1));
+      const tipX = player.x + cos * currentReach;
+      const tipY = player.y + sin * currentReach;
+
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (!e.alive || w.hitEnemyIds.has(e.id)) continue;
+
+        // 1. Unconditional point-blank safety circle around player center
+        const pbR = pointBlankBase + e.radius;
+        const dPlayerSq = distSq(player.x, player.y, e.x, e.y);
+        let hit = dPlayerSq <= pbR * pbR;
+
+        // 2. Full thrust segment strictly starting at player center (distance = 0) -> spear tip
+        if (!hit) {
+          const seg = pointToSegmentDistSq(e.x, e.y, player.x, player.y, tipX, tipY);
+          const segR = hitWidth + e.radius;
+          hit = seg.distSq <= segR * segR;
+        }
+
+        if (hit) {
+          w.hitEnemyIds.add(e.id);
+          const away = normalize(e.x - player.x, e.y - player.y);
+          const kx = away.x === 0 && away.y === 0 ? cos : away.x * 0.55 + cos * 0.45;
+          const ky = away.x === 0 && away.y === 0 ? sin : away.y * 0.55 + sin * 0.45;
+          const kn = normalize(kx, ky);
+          this.damageEnemy(e, damage, kn.x, kn.y, def.knockback, ctx, PALETTE.white, 1.05);
+        }
+      }
+      return;
+    }
+
+    // Sweep (Bone Scythe) & Fast Slash (Fast Claw)
+    const halfArc = (def.meleeArcSpan ?? Math.PI * 0.85) * 0.5;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e.alive || w.hitEnemyIds.has(e.id)) continue;
+
+      const d = dist(player.x, player.y, e.x, e.y);
+      const maxReach = w.attackReach + e.radius;
+      if (d > maxReach) continue;
+
+      // 1. Unconditional point-blank safety circle around player center (distance = 0 -> player.radius + hitWidth)
+      let hit = d <= pointBlankBase + e.radius;
+
+      // 2. Wide melee arc check with angular padding for enemy radius
+      if (!hit) {
+        const angToEnemy = angleBetween(player.x, player.y, e.x, e.y);
+        const diff = Math.abs(wrapAngleDiff(angToEnemy, w.attackAngle));
+        const radiusPad = Math.asin(clamp(e.radius / Math.max(1, d), 0, 1));
+        hit = diff <= halfArc + radiusPad;
+      }
+
+      if (hit) {
+        w.hitEnemyIds.add(e.id);
+        const away = normalize(e.x - player.x, e.y - player.y);
+        const kn =
+          away.x === 0 && away.y === 0 ? { x: cos, y: sin } : away;
+        this.damageEnemy(e, damage, kn.x, kn.y, def.knockback, ctx, PALETTE.white, 1.08);
+      }
+    }
+  }
+
+  /**
+   * Pure Ranged Weapon Handler (Ember Launcher, Spine Shooter, Venom Wand):
+   * - Applies crisp visual recoil.
+   * - Launches projectiles whose collision sweep strictly begins at player center (offset = 0)
+   *   so point-blank enemies overlapping the player are hit IMMEDIATELY on frame 1!
+   */
+  private updateRangedWeapon(
+    w: WeaponInstance,
+    nearest: Enemy | null,
+    _effectiveRange: number,
+    ctx: CombatContext
+  ): void {
+    if (!nearest || w.cooldown > 0) return;
+
+    const def = WEAPONS[w.weaponId];
+    const { player, projectiles } = ctx;
+
+    w.cooldown = player.getWeaponCooldown(w);
+    w.recoil = 1;
+
+    const dSq = distSq(player.x, player.y, nearest.x, nearest.y);
+    const fireAngle =
+      dSq < 1 ? player.facingAngle : angleBetween(player.x, player.y, nearest.x, nearest.y);
+    w.aimAngle = fireAngle;
+
+    const cos = Math.cos(fireAngle);
+    const sin = Math.sin(fireAngle);
+    const speed = (def.projectileSpeed ?? 620) * player.projectileSpeedMult;
+    const damage = player.getWeaponDamage(w);
+    const style = def.projectileStyle ?? 'spine';
+
+    // Visual barrel tip for smooth visual appearance while collision starts strictly at player center!
+    const muzzleX = w.slotX + cos * 14;
+    const muzzleY = w.slotY + sin * 14;
+
+    projectiles.push(
+      new Projectile({
+        owner: 'player',
+        style,
+        // STRICT POINT-BLANK FIX: logical sweep starts at player center (offset = 0)!
+        x: player.x,
+        y: player.y,
+        visualOriginX: muzzleX,
+        visualOriginY: muzzleY,
+        vx: cos * speed,
+        vy: sin * speed,
+        radius: def.projectileRadius ?? 7,
+        damage,
+        knockback: def.knockback,
+        lifetime: (def.projectileLifetime ?? 0.65) * player.rangeMult,
+        pierce: player.bonusPierce,
+        splashRadius: def.splashRadius ? def.splashRadius * (1 + (w.tier - 1) * 0.1) : 0,
+        colorCore: def.colorCore ?? PALETTE.white,
+        colorGlow: def.colorGlow ?? def.accentColor,
+      })
     );
 
-    const startOffset = -((count - 1) * spread) * 0.5;
-    for (let i = 0; i < count; i++) {
-      const angle = strikeAngle + startOffset + i * spread;
-      const cos = Math.cos(angle);
-      const sin = Math.sin(angle);
-      const spawnDist = player.radius + 12;
-
-      projectiles.push(
-        new Projectile({
-          owner: 'player',
-          x: player.x + cos * spawnDist,
-          y: player.y + sin * spawnDist,
-          vx: cos * speed,
-          vy: sin * speed,
-          radius: weapon.projectileRadius + (pierce > 0 ? 1 : 0),
-          damage,
-          lifetime: weapon.projectileLifetime,
-          pierce,
-          colorCore: weapon.colorCore,
-          colorGlow: pierce > 0 ? PALETTE.emberBright : weapon.colorGlow,
-        })
-      );
-    }
-
-    ctx.audio.playShot();
-    ctx.camera.addTrauma(0.024, -Math.cos(strikeAngle), -Math.sin(strikeAngle));
-  }
-
-  private updateDashTrailsAndEmbers(dt: number, ctx: CombatContext): void {
-    const { player } = ctx;
-    if (!player.isDashing) return;
-
-    player.afterimageTimer -= dt;
-    if (player.afterimageTimer <= 0) {
-      player.afterimageTimer = 0.024;
-      ctx.particles.spawnAfterimage(
-        player.x,
-        player.y,
-        player.radius,
-        player.bodyAngle,
-        player.emberWakeStacks > 0 ? PALETTE.ember : PALETTE.bone,
-        'player',
-        0.24
-      );
-    }
-
-    const emberStacks = player.emberWakeStacks;
-    if (emberStacks > 0) {
-      player.emberSpawnTimer -= dt;
-      if (player.emberSpawnTimer <= 0) {
-        player.emberSpawnTimer = EMBER_WAKE_CONFIG.spawnInterval;
-        const radius =
-          EMBER_WAKE_CONFIG.baseRadius + (emberStacks - 1) * EMBER_WAKE_CONFIG.radiusPerStack;
-        const duration =
-          EMBER_WAKE_CONFIG.baseDuration + (emberStacks - 1) * EMBER_WAKE_CONFIG.durationPerStack;
-        const dps =
-          (EMBER_WAKE_CONFIG.baseDps + (emberStacks - 1) * EMBER_WAKE_CONFIG.dpsPerStack) *
-          (1 + (player.level - 1) * 0.06);
-        const dashAngle = Math.atan2(player.dashDirY, player.dashDirX);
-
-        ctx.firePatches.push(
-          new FirePatch(player.x, player.y, radius, duration, dps, player.dashTrailId, dashAngle)
-        );
-      }
-    }
-  }
-
-  private updateFirePatches(dt: number, ctx: CombatContext): void {
-    for (let i = ctx.firePatches.length - 1; i >= 0; i--) {
-      const patch = ctx.firePatches[i];
-      const shouldTick = patch.update(dt);
-
-      if (!patch.alive) {
-        ctx.firePatches.splice(i, 1);
-        continue;
-      }
-
-      if (Math.random() < dt * 9.5) {
-        ctx.particles.spawnEmberPuff(patch.x, patch.y);
-      }
-
-      if (shouldTick) {
-        patch.tickTimer = EMBER_WAKE_CONFIG.tickInterval;
-        const tickDamage = Math.max(2, Math.round(patch.dps * EMBER_WAKE_CONFIG.tickInterval));
-
-        for (let j = 0; j < ctx.enemies.length; j++) {
-          const enemy = ctx.enemies[j];
-          if (!enemy.alive) continue;
-          const reach = patch.radius + enemy.radius * 0.7;
-          if (distSq(patch.x, patch.y, enemy.x, enemy.y) <= reach * reach) {
-            const dir = normalize(enemy.x - patch.x, enemy.y - patch.y);
-            this.damageEnemy(
-              enemy,
-              tickDamage,
-              dir.x,
-              dir.y,
-              22,
-              ctx,
-              PALETTE.emberBright,
-              0.92
-            );
-          }
-        }
-      }
-    }
-  }
-
-  private updateOrbitalWisps(ctx: CombatContext): void {
-    const { player, enemies } = ctx;
-    const orbCount = player.orbitalCount;
-    if (orbCount <= 0) return;
-
-    const orbitRadius = ORBITAL_WISP_CONFIG.orbitRadius;
-    const orbRadius = ORBITAL_WISP_CONFIG.orbRadius;
-    const damage = player.orbitalDamage;
-
-    for (let i = 0; i < orbCount; i++) {
-      const angle = player.orbitalAngle + (i * Math.PI * 2) / orbCount;
-      const ox = player.x + Math.cos(angle) * orbitRadius;
-      const oy = player.y + Math.sin(angle) * orbitRadius;
-
-      for (let j = 0; j < enemies.length; j++) {
-        const enemy = enemies[j];
-        if (!enemy.alive) continue;
-        if (player.orbitalHitCooldowns.has(enemy.id)) continue;
-
-        const reach = orbRadius + enemy.radius;
-        if (distSq(ox, oy, enemy.x, enemy.y) <= reach * reach) {
-          player.orbitalHitCooldowns.set(enemy.id, ORBITAL_WISP_CONFIG.hitCooldownPerEnemy);
-          const dir = normalize(enemy.x - player.x, enemy.y - player.y);
-          this.damageEnemy(enemy, damage, dir.x, dir.y, 165, ctx, PALETTE.bone, 1.05);
-        }
-      }
-    }
+    ctx.audio.playRangedShot(style);
+    ctx.camera.addTrauma(style === 'ember' ? 0.032 : 0.015, -cos, -sin);
   }
 }

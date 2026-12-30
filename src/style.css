@@ -1,22 +1,17 @@
 :root {
-  --bg-void: #090708;
-  --stone-deep: #120f11;
-  --stone-mid: #1b1618;
-  --ink-line: #070506;
-  --bone: #e8dec8;
-  --bone-bright: #f7f0e2;
-  --bone-muted: #aba08e;
-  --ember: #e68a2e;
-  --ember-bright: #f5b55d;
-  --ember-deep: #9c4717;
-  --crimson: #c4283c;
-  --crimson-bright: #ef5868;
-  --venom: #7fa650;
-
-  /* Sculpted Arabic subterranean typography — zero Arial/Tahoma */
-  --font-display: 'Reem Kufi', 'Amiri', serif;
-  --font-editorial: 'Amiri', 'Reem Kufi', serif;
-  --font-ui: 'Cairo', sans-serif;
+  --bg-void: #24201d;
+  --card-bg: #17171b;
+  --card-slot: #23232a;
+  --btn-dark: #1d1d23;
+  --btn-dark-hover: #292933;
+  --outline: #000000;
+  --text-white: #ffffff;
+  --text-muted: #b6b8c4;
+  --hp-red: #d93838;
+  --xp-green: #4cc952;
+  --stat-pos: #5ce063;
+  --stat-neg: #ff5a5a;
+  --font-ui: 'Cairo', system-ui, -apple-system, sans-serif;
 }
 
 *,
@@ -34,9 +29,9 @@ body {
   height: 100%;
   overflow: hidden;
   background-color: var(--bg-void);
-  color: var(--bone);
+  color: var(--text-white);
   font-family: var(--font-ui);
-  line-height: 1.5;
+  line-height: 1.35;
   user-select: none;
   -webkit-user-select: none;
   overscroll-behavior: none;
@@ -61,18 +56,28 @@ body {
   display: none !important;
 }
 
-/* ==================== SCULPTED SUBTERRANEAN HUD (RTL) ==================== */
+/* Crisp thick black text outline helper (classic Brotato readability) */
+.outlined-text {
+  text-shadow:
+    -2px -2px 0 #000,
+    2px -2px 0 #000,
+    -2px 2px 0 #000,
+    2px 2px 0 #000,
+    0 2px 0 #000,
+    0 -2px 0 #000,
+    2px 0 0 #000,
+    -2px 0 0 #000;
+}
+
+/* ==================== NAKED BROTATO HUD (ZERO STONE FRAMES / ZERO BOXES) ==================== */
 .hud {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
   padding:
-    max(8px, env(safe-area-inset-top))
+    max(10px, env(safe-area-inset-top))
     max(14px, env(safe-area-inset-right))
-    max(8px, env(safe-area-inset-bottom))
+    max(10px, env(safe-area-inset-bottom))
     max(14px, env(safe-area-inset-left));
   z-index: 10;
 }
@@ -81,423 +86,219 @@ body {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: start;
-  gap: 10px;
+  gap: 8px;
 }
 
-/* Top-Start (Right in RTL): Sculpted Carapace Health Masks + Single Tidy Row Below */
-.hud-masks-cluster {
+/* Top-Right (RTL Start): Naked HP Bar, XP Bar, Bare Shards + Kills Row */
+.hud-bars-col {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: 5px;
+  width: min(215px, 34vw);
 }
 
-.carapace-masks {
+.brotato-bar {
+  position: relative;
+  width: 100%;
+  height: 24px;
+  background: #1b191b;
+  border: 3px solid #000000;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.xp-bar {
+  height: 21px;
+}
+
+.bar-fill {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  transition: width 0.12s ease-out;
+}
+
+.hp-fill {
+  background: var(--hp-red);
+}
+
+.xp-fill {
+  background: var(--xp-green);
+  width: 0%;
+}
+
+.bar-text {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
-  gap: 4px;
-  padding: 2px 0;
-  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.85));
-}
-
-.carapace-mask {
-  width: 34px;
-  height: 34px;
-  object-fit: contain;
-  display: block;
-  transition: transform 0.18s ease, opacity 0.2s ease, filter 0.2s ease;
-}
-
-.carapace-mask[data-state='broken'] {
-  opacity: 0.72;
-  transform: scale(0.92);
-}
-
-.carapace-masks.critical .carapace-mask[data-state='full'],
-.carapace-masks.critical .carapace-mask[data-state='cracked'] {
-  animation: maskDangerPulse 0.72s ease-in-out infinite alternate;
-}
-
-.carapace-mask.mask-shatter {
-  animation: maskShatter 0.38s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.carapace-mask.mask-gleam {
-  animation: maskGleam 0.52s ease-out;
-}
-
-@keyframes maskShatter {
-  0% {
-    transform: scale(1.22) rotate(0deg);
-    filter: brightness(1.7) drop-shadow(0 0 8px rgba(232, 77, 94, 0.9));
-  }
-  25% {
-    transform: translate(-3px, 2px) rotate(-11deg) scale(1.08);
-  }
-  55% {
-    transform: translate(3px, -2px) rotate(8deg) scale(0.92);
-  }
-  100% {
-    transform: scale(0.94) rotate(0deg);
-    filter: none;
-  }
-}
-
-@keyframes maskGleam {
-  0% {
-    transform: scale(0.86);
-    filter: brightness(2) drop-shadow(0 0 12px rgba(245, 181, 93, 0.95));
-  }
-  50% {
-    transform: scale(1.16) translateY(-2px);
-    filter: brightness(1.35) drop-shadow(0 0 8px rgba(247, 240, 226, 0.8));
-  }
-  100% {
-    transform: scale(1);
-    filter: none;
-  }
-}
-
-@keyframes maskDangerPulse {
-  from {
-    filter: drop-shadow(0 0 2px rgba(196, 40, 60, 0.4));
-  }
-  to {
-    filter: drop-shadow(0 0 8px rgba(239, 88, 104, 0.9));
-  }
-}
-
-/* Uniform single horizontal row of rank & active relic counters directly beneath masks */
-.hud-subrow {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 6px;
-}
-
-.rank-sigil {
-  display: inline-flex;
-  align-items: center;
   justify-content: center;
-  height: 26px;
-  padding: 0 9px;
-  background: linear-gradient(180deg, rgba(34, 28, 30, 0.94), rgba(15, 12, 14, 0.96));
-  border: 1px solid rgba(206, 188, 152, 0.25);
-  border-radius: 5px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 244, 224, 0.08),
-    0 3px 8px rgba(0, 0, 0, 0.68);
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 900;
   font-variant-numeric: tabular-nums;
-  color: var(--ember-bright);
-  line-height: 1;
-  white-space: nowrap;
+  color: #ffffff;
+  text-shadow:
+    -1.5px -1.5px 0 #000,
+    1.5px -1.5px 0 #000,
+    -1.5px 1.5px 0 #000,
+    1.5px 1.5px 0 #000,
+    0 2px 0 #000;
 }
 
-.rank-sigil.rank-gleam {
-  animation: rankGleam 0.6s ease-out;
+.xp-bar .bar-text {
+  font-size: 12px;
 }
 
-@keyframes rankGleam {
-  0% {
-    transform: scale(1.14);
-    color: var(--bone-bright);
-    filter: drop-shadow(0 0 8px rgba(245, 181, 93, 0.9));
-  }
-  100% {
-    transform: scale(1);
-    filter: none;
-  }
-}
-
-.relic-strip {
+/* Bare transparent stats row directly under XP bar — ZERO background, ZERO box! */
+.hud-bare-stats {
   display: inline-flex;
   align-items: center;
-  flex-wrap: nowrap;
-  gap: 6px;
+  gap: 14px;
+  margin-top: 2px;
+  padding-right: 2px;
 }
 
-.hud-relic-pip {
-  position: relative;
-  width: 26px;
-  height: 26px;
-  background: linear-gradient(180deg, rgba(34, 28, 30, 0.94), rgba(15, 12, 14, 0.96));
-  border: 1px solid rgba(206, 188, 152, 0.25);
-  border-radius: 5px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 244, 224, 0.08),
-    0 3px 8px rgba(0, 0, 0, 0.68);
+.bare-stat {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 5px;
+}
+
+.bare-icon {
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
 }
 
-.hud-relic-pip .pip-icon-img {
-  width: 19px;
-  height: 19px;
-  object-fit: contain;
-  display: block;
-}
-
-.hud-relic-pip .pip-count {
-  position: absolute;
-  left: -4px;
-  bottom: -4px;
-  background: #0d0a0b;
-  color: var(--ember-bright);
-  font-size: 9px;
-  font-weight: 700;
+.bare-num {
+  font-size: 17px;
+  font-weight: 900;
   font-variant-numeric: tabular-nums;
   line-height: 1;
-  padding: 1.5px 3.5px;
-  border-radius: 4px;
-  border: 1px solid rgba(206, 188, 152, 0.28);
+  color: #ffffff;
+  text-shadow:
+    -2px -2px 0 #000,
+    2px -2px 0 #000,
+    -2px 2px 0 #000,
+    2px 2px 0 #000,
+    0 2px 0 #000;
 }
 
-/* Top Center: Exact-Proportion Carved Basalt Wave Crest + Directly Integrated Glowing XP Bar */
+/* Top-Center: Floating Wave Title + Big Bold Timer (ZERO Frame/Background) */
 .hud-center {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  line-height: 1;
 }
 
-.wave-crest {
-  width: 214px;
-  height: 69px;
-  padding: 0 38px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-wave-crest) center / 100% 100% no-repeat;
-  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.82));
-}
-
-.wave-crest-row {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-}
-
-.wave-label {
-  font-family: var(--font-display);
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--ember-bright);
+.hud-wave-text {
+  font-size: 19px;
+  font-weight: 900;
+  color: #ffffff;
   white-space: nowrap;
-  line-height: 1;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  text-shadow:
+    -2px -2px 0 #000,
+    2px -2px 0 #000,
+    -2px 2px 0 #000,
+    2px 2px 0 #000,
+    0 3px 0 #000;
 }
 
-.wave-sep {
-  width: 1px;
-  height: 13px;
-  background: rgba(232, 222, 200, 0.3);
-}
-
-.wave-timer {
-  font-family: var(--font-ui);
-  font-size: 15.5px;
-  line-height: 1;
-  font-weight: 700;
+.hud-timer-big {
+  font-size: 36px;
+  font-weight: 900;
   font-variant-numeric: tabular-nums;
-  color: var(--bone-bright);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  color: #ffffff;
+  margin-top: 1px;
+  text-shadow:
+    -2.5px -2.5px 0 #000,
+    2.5px -2.5px 0 #000,
+    -2.5px 2.5px 0 #000,
+    2.5px 2.5px 0 #000,
+    0 3px 0 #000;
 }
 
-.wave-timer.urgent {
-  color: var(--crimson-bright);
+.hud-timer-big.urgent {
+  color: #ff5454;
 }
 
-/* Sleek thin glowing XP vein tucked directly beneath top-center wave crest (zero bottom collision!) */
-.hud-xp-vein {
-  width: 146px;
-  margin-top: -4px;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.85));
-}
-
-.xp-groove-track {
-  width: 100%;
-  height: 4.5px;
-  background: rgba(8, 6, 7, 0.92);
-  border-radius: 99px;
-  border: 1px solid rgba(206, 188, 152, 0.24);
-  overflow: hidden;
-}
-
-.xp-groove-fill {
-  height: 100%;
-  width: 0%;
-  background: linear-gradient(270deg, #ffe7b0 0%, var(--ember-bright) 52%, var(--ember) 100%);
-  box-shadow: 0 0 8px rgba(245, 181, 93, 0.7);
-  transition: width 0.14s ease-out;
-}
-
-/* Top End (Left in RTL): Aligned Kills Counter + Cohesive Carved Dark Stone Utility Group */
-.hud-controls-cluster {
+/* Top-Left (RTL End): Small Flat Dark Utility Buttons */
+.hud-tools {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 8px;
-  padding-top: 2px;
-}
-
-.kills-crest {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   gap: 6px;
-  height: 34px;
-  padding: 0 11px;
-  background: linear-gradient(180deg, rgba(35, 29, 31, 0.94), rgba(15, 12, 14, 0.96));
-  border: 1px solid rgba(206, 188, 152, 0.26);
-  border-radius: 7px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 244, 224, 0.08),
-    0 4px 10px rgba(0, 0, 0, 0.7);
-  font-size: 13.5px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  color: var(--bone-bright);
 }
 
-.kills-crest .icon-svg {
-  width: 14px;
-  height: 14px;
-  color: var(--bone-muted);
-}
-
-.hud-tool-group {
+.flat-tool-btn {
   pointer-events: auto;
-  display: inline-flex;
-  align-items: center;
-  height: 34px;
-  background: linear-gradient(180deg, rgba(35, 29, 31, 0.94), rgba(15, 12, 14, 0.96));
-  border: 1px solid rgba(206, 188, 152, 0.26);
-  border-radius: 7px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 244, 224, 0.08),
-    0 4px 10px rgba(0, 0, 0, 0.7);
-  overflow: hidden;
-}
-
-.tool-btn {
-  pointer-events: auto;
-  width: 34px;
-  height: 100%;
-  border: none;
-  background: transparent;
-  color: var(--bone);
+  width: 36px;
+  height: 36px;
+  border: 2.5px solid #000000;
+  border-radius: 8px;
+  background: rgba(23, 23, 27, 0.9);
+  color: #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: transform 0.08s ease, background-color 0.12s ease;
 }
 
-.tool-btn:hover {
-  background: rgba(232, 222, 200, 0.08);
-  color: var(--bone-bright);
+.flat-tool-btn:hover {
+  background: #2b2b34;
 }
 
-.tool-btn:active {
-  background: rgba(230, 138, 46, 0.18);
-}
-
-.tool-divider {
-  width: 1px;
-  height: 16px;
-  background: rgba(206, 188, 152, 0.18);
-  flex-shrink: 0;
-}
-
-/* Single dark stone button (used on start screen corner fullscreen toggle) */
-.stone-btn {
-  pointer-events: auto;
-  width: 34px;
-  height: 34px;
-  border: 1px solid rgba(206, 188, 152, 0.26);
-  border-radius: 7px;
-  background: linear-gradient(180deg, rgba(35, 29, 31, 0.94), rgba(15, 12, 14, 0.96));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 244, 224, 0.08),
-    0 4px 12px rgba(0, 0, 0, 0.7);
-  color: var(--bone);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: transform 0.1s ease, filter 0.14s ease;
-}
-
-.stone-btn:hover {
-  filter: brightness(1.18);
-}
-
-.stone-btn:active {
+.flat-tool-btn:active {
   transform: scale(0.92);
 }
 
 .icon-svg {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
 }
 
-/* Engraved Wave Announcement Banner */
-.wave-banner {
+/* Clean Floating Wave Toast */
+.wave-toast {
   position: fixed;
-  top: 86px;
+  top: 76px;
   left: 50%;
   transform: translateX(-50%) translateY(-6px);
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 24px;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(12, 9, 11, 0.88) 18%,
-    rgba(12, 9, 11, 0.88) 82%,
-    transparent 100%
-  );
   opacity: 0;
-  transition: opacity 0.32s ease, transform 0.32s ease;
+  transition: opacity 0.25s ease, transform 0.25s ease;
   pointer-events: none;
 }
 
-.wave-banner.show {
+.wave-toast.show {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
 
-.wave-banner.fade-out {
+.wave-toast.fade-out {
   opacity: 0;
-  transform: translateX(-50%) translateY(-5px);
+  transform: translateX(-50%) translateY(-4px);
 }
 
-.banner-rule {
-  width: 28px;
-  height: 1.5px;
-  background: linear-gradient(90deg, transparent, var(--ember), transparent);
-}
-
-.wave-banner-text {
-  font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--bone-bright);
+.wave-toast-text {
+  font-size: 22px;
+  font-weight: 900;
+  color: #ffd447;
   white-space: nowrap;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.95);
+  text-shadow:
+    -2px -2px 0 #000,
+    2px -2px 0 #000,
+    -2px 2px 0 #000,
+    2px 2px 0 #000,
+    0 3px 0 #000;
 }
 
-/* ==================== FIXED LTR TOUCH CONTROLS LAYER ==================== */
-/* Keeps Joystick strictly LEFT half and Dash strictly BOTTOM-RIGHT regardless of Arabic RTL */
+/* ==================== MINIMAL FLAT TOUCH CONTROLS (ICON-ONLY DASH, ZERO TEXT) ==================== */
 .controls-layer {
   position: fixed;
   inset: 0;
@@ -505,86 +306,126 @@ body {
   direction: ltr;
 }
 
-.dash-medallion {
+.dash-btn {
   pointer-events: auto;
   position: fixed;
   right: max(18px, env(safe-area-inset-right));
-  left: auto;
-  bottom: max(22px, env(safe-area-inset-bottom));
-  width: 82px;
-  height: 82px;
-  border: none;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  width: 72px;
+  height: 72px;
   border-radius: 50%;
-  background: var(--bg-dash-seal) center / 100% 100% no-repeat;
-  color: var(--bone-muted);
+  border: 2.5px solid rgba(255, 255, 255, 0.36);
+  background: rgba(18, 18, 22, 0.44);
+  color: rgba(255, 255, 255, 0.55);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.82));
-  transition: transform 0.08s ease, filter 0.15s ease, color 0.15s ease;
+  transition: transform 0.08s ease, background-color 0.12s ease, color 0.12s ease;
   touch-action: none;
 }
 
-.dash-medallion.ready {
-  color: var(--bone-bright);
-  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.82)) drop-shadow(0 0 8px rgba(230, 138, 46, 0.34));
+.dash-btn.ready {
+  background: rgba(20, 20, 24, 0.56);
+  border-color: rgba(255, 255, 255, 0.65);
+  color: #ffffff;
 }
 
-.dash-medallion.active,
-.dash-medallion:active {
+.dash-btn.active,
+.dash-btn:active {
   transform: scale(0.9);
+  background: rgba(255, 255, 255, 0.28);
 }
 
 .dash-ring-svg {
   position: absolute;
-  inset: -2px;
-  width: calc(100% + 4px);
-  height: calc(100% + 4px);
+  inset: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
   transform: rotate(-90deg);
 }
 
-.dash-ring-groove {
+.dash-ring-track {
   fill: none;
-  stroke: rgba(232, 222, 200, 0.12);
-  stroke-width: 3.2;
+  stroke: rgba(0, 0, 0, 0.35);
+  stroke-width: 4;
 }
 
 .dash-ring-progress {
   fill: none;
-  stroke: var(--ember-bright);
-  stroke-width: 3.2;
+  stroke: #ffffff;
+  stroke-width: 4;
   stroke-linecap: round;
   transition: stroke-dashoffset 0.04s linear;
 }
 
-.dash-medallion-core {
-  display: flex;
-  flex-direction: column;
+.dash-icon-svg {
+  width: 32px;
+  height: 32px;
+}
+
+/* ==================== SHARED BROTATO FLAT BUTTONS ==================== */
+.brotato-btn-white {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 1px;
+  gap: 8px;
+  min-width: 190px;
+  height: 48px;
+  padding: 0 24px;
+  background: #ffffff;
+  color: #0b0a0c;
+  border: 3px solid #000000;
+  border-radius: 9px;
+  font-family: var(--font-ui);
+  font-size: 19px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.08s ease, background-color 0.12s ease;
 }
 
-.dash-glyph {
-  width: 20px;
-  height: 20px;
-  color: var(--ember-bright);
+.brotato-btn-white:hover {
+  background: #eceef4;
+  transform: translateY(-1px);
 }
 
-.dash-medallion:not(.ready) .dash-glyph {
-  color: var(--bone-muted);
-  opacity: 0.6;
+.brotato-btn-white:active {
+  transform: scale(0.96);
 }
 
-.dash-label {
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.1;
+.brotato-btn-dark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 190px;
+  height: 42px;
+  padding: 0 20px;
+  background: var(--btn-dark);
+  color: #ffffff;
+  border: 3px solid #000000;
+  border-radius: 9px;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.08s ease, background-color 0.12s ease;
 }
 
-/* ==================== LIVING SUBTERRANEAN START SCREEN ==================== */
+.brotato-btn-dark:hover:not(:disabled) {
+  background: var(--btn-dark-hover);
+}
+
+.brotato-btn-dark:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.brotato-btn-dark:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ==================== BROTATO SIDE-ALIGNED START SCREEN ==================== */
 .screen-overlay {
   position: fixed;
   inset: 0;
@@ -594,427 +435,404 @@ body {
   justify-content: center;
   padding:
     max(12px, env(safe-area-inset-top))
-    max(16px, env(safe-area-inset-right))
+    max(22px, env(safe-area-inset-right))
     max(12px, env(safe-area-inset-bottom))
-    max(16px, env(safe-area-inset-left));
+    max(22px, env(safe-area-inset-left));
 }
 
 .start-screen {
-  background: radial-gradient(
-    ellipse at 50% 50%,
-    rgba(9, 7, 8, 0.16) 0%,
-    rgba(9, 7, 8, 0.66) 66%,
-    rgba(6, 4, 5, 0.9) 100%
+  justify-content: flex-start;
+  background: linear-gradient(
+    270deg,
+    rgba(16, 14, 15, 0.72) 0%,
+    rgba(16, 14, 15, 0.25) 48%,
+    rgba(16, 14, 15, 0.05) 100%
   );
 }
 
-.start-corner-tools {
-  position: fixed;
-  top: max(12px, env(safe-area-inset-top));
-  left: max(14px, env(safe-area-inset-left));
-  display: flex;
-  gap: 8px;
-}
-
-.modal-screen {
-  background: rgba(6, 4, 6, 0.8);
-  backdrop-filter: blur(4px);
-}
-
-.title-stage {
+.start-menu-col {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
-  max-width: 600px;
-  padding: 16px 26px;
-}
-
-.engraved-kicker {
-  font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ember-bright);
-  margin-bottom: 4px;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
-}
-
-.crimson-kicker {
-  color: var(--crimson-bright);
+  align-items: flex-start;
+  gap: 18px;
+  padding: 12px 16px;
 }
 
 .game-title {
-  font-family: var(--font-display);
-  font-size: clamp(36px, 6vw, 62px);
-  font-weight: 700;
-  line-height: 1.15;
-  color: var(--bone-bright);
+  font-size: clamp(38px, 6vw, 62px);
+  font-weight: 900;
+  line-height: 1.08;
+  color: #ffffff;
   text-shadow:
-    0 3px 0 #090708,
-    0 8px 28px rgba(0, 0, 0, 0.94),
-    0 0 32px rgba(230, 138, 46, 0.22);
+    -3px -3px 0 #000,
+    3px -3px 0 #000,
+    -3px 3px 0 #000,
+    3px 3px 0 #000,
+    0 5px 0 #000;
 }
 
-.bone-divider {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: min(300px, 68vw);
-  margin: 8px 0 10px;
-}
-
-.bone-divider span {
-  flex: 1;
-  height: 1.5px;
-  background: linear-gradient(90deg, transparent, rgba(232, 222, 200, 0.45), transparent);
-}
-
-.divider-mask-icon {
-  width: 28px;
-  height: 28px;
-  object-fit: contain;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.9));
-}
-
-.start-tagline {
-  font-size: 14.5px;
-  font-weight: 500;
-  color: var(--bone);
-  opacity: 0.9;
-  max-width: 450px;
-  line-height: 1.6;
-  margin-bottom: 18px;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
-}
-
-/* Carved Bone-and-Basalt Stone Primary CTA Button (real PNG ornament, zero CSS box!) */
-.carved-cta {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 230px;
-  min-height: 58px;
-  padding: 12px 38px;
-  border: none;
-  background: var(--bg-btn-carved) center / 100% 100% no-repeat;
-  color: var(--bone-bright);
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 700;
-  cursor: pointer;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
-  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.78));
-  transition: transform 0.12s ease, filter 0.14s ease;
-}
-
-.carved-cta:hover {
-  filter: brightness(1.16) drop-shadow(0 10px 24px rgba(0, 0, 0, 0.85))
-    drop-shadow(0 0 12px rgba(245, 181, 93, 0.3));
-  transform: translateY(-1px);
-}
-
-.carved-cta:active {
-  transform: translateY(1px) scale(0.96);
-}
-
-.carved-secondary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 210px;
-  padding: 9px 26px;
-  border: none;
-  background: radial-gradient(circle at 50% 0%, rgba(36, 30, 32, 0.94), rgba(16, 13, 15, 0.96));
-  color: var(--bone-muted);
-  font-family: var(--font-display);
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 10px 100%, 0 50%);
-  box-shadow: inset 0 0 0 1px rgba(232, 222, 200, 0.22);
-  transition: color 0.14s ease, filter 0.14s ease;
-}
-
-.carved-secondary:hover {
-  color: var(--bone-bright);
-  filter: brightness(1.18);
-}
-
-.controls-strip {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 6px 10px;
-  margin-top: 16px;
-  font-size: 12px;
-  color: var(--bone-muted);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
-}
-
-.dot-sep {
-  opacity: 0.45;
-  color: var(--ember);
-  font-size: 9px;
-}
-
-kbd {
-  display: inline-block;
-  padding: 1px 6px;
-  margin: 0 2px;
-  font-family: var(--font-ui);
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--bone-bright);
-  background: rgba(20, 16, 18, 0.9);
-  border-radius: 3px;
-  box-shadow: inset 0 0 0 1px rgba(232, 222, 200, 0.24);
-}
-
-/* ==================== CARVED BASALT MONOLITH TABLETS (UPGRADE DRAFT) ==================== */
-/* Strictly zero CSS overlay badges or footer strips: content sits cleanly inside recessed stone cavity */
-.relic-sanctum {
-  width: min(820px, 95vw);
+.start-btn-stack {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 12px;
+  gap: 10px;
+  width: 210px;
 }
 
-.sanctum-header {
-  text-align: center;
-}
-
-.sanctum-title {
-  font-family: var(--font-display);
-  font-size: clamp(22px, 3.4vw, 32px);
-  font-weight: 700;
-  line-height: 1.2;
-  color: var(--bone-bright);
-  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.95);
-}
-
-.relic-tablets {
-  display: flex;
-  justify-content: center;
-  align-items: stretch;
-  gap: 18px;
-}
-
-/* Preserves natural 3:4 proportion of tablet_frame.png (384x512) with zero distortion */
-.relic-tablet {
-  position: relative;
-  border: none;
-  background: var(--bg-tablet-frame) center / 100% 100% no-repeat;
-  color: var(--bone);
-  font-family: var(--font-ui);
-  cursor: pointer;
-  width: 244px;
-  height: 325px;
-  /* Generous uniform inset strictly inside the carved inner stone recess (16% Y, 19% X) */
-  padding: 52px 46px 48px;
-  display: flex;
-  flex-direction: column;
-  filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.86));
-  transition: transform 0.14s ease, filter 0.16s ease;
-}
-
-.tablet-inner {
-  position: relative;
-  flex: 1;
+.start-btn-stack button {
   width: 100%;
+}
+
+/* ==================== BETWEEN-WAVE SHOP / UPGRADE CARDS ==================== */
+.modal-screen {
+  background: rgba(10, 10, 14, 0.78);
+}
+
+.shop-shell {
+  width: min(880px, 96vw);
+  max-height: 94dvh;
   display: flex;
   flex-direction: column;
+  gap: 10px;
+}
+
+.shop-header {
+  display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   gap: 12px;
-  text-align: center;
+  flex-wrap: wrap;
 }
 
-.relic-tablet:hover {
-  transform: translateY(-4px);
-  filter: brightness(1.1) drop-shadow(0 18px 28px rgba(0, 0, 0, 0.92))
-    drop-shadow(0 0 14px color-mix(in srgb, var(--relic-accent, var(--ember)) 38%, transparent));
-}
-
-.relic-tablet:active {
-  transform: scale(0.96);
-}
-
-.relic-tablet.chosen {
-  transform: scale(1.03);
-  filter: brightness(1.24)
-    drop-shadow(0 0 22px color-mix(in srgb, var(--relic-accent, var(--ember)) 60%, transparent));
-}
-
-.tablet-icon-img {
-  width: 68px;
-  height: 68px;
-  object-fit: contain;
-  display: block;
-  flex-shrink: 0;
-  /* Soft rarity-colored aura directly on the carved icon itself — zero CSS circle/box! */
-  filter:
-    drop-shadow(0 0 14px var(--relic-accent, var(--ember-bright)))
-    drop-shadow(0 4px 10px rgba(0, 0, 0, 0.9));
-}
-
-.tablet-name {
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.25;
-  color: var(--bone-bright);
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.94);
-  display: inline-flex;
+.shop-title-group {
+  display: flex;
   align-items: baseline;
-  justify-content: center;
+  gap: 10px;
+}
+
+.shop-title {
+  font-size: 24px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow:
+    -2px -2px 0 #000,
+    2px -2px 0 #000,
+    -2px 2px 0 #000,
+    2px 2px 0 #000;
+}
+
+.shop-sub {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.shop-status-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.shop-shards-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 11px;
+  background: var(--card-bg);
+  border: 2.5px solid #000;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+.shop-weapons-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shop-weapons-label {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.weapon-slots-strip {
+  display: flex;
+  align-items: center;
   gap: 5px;
 }
 
-.tablet-stack {
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--relic-accent, var(--ember-bright));
-}
-
-.tablet-desc {
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: #d8cebe;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  max-width: 100%;
-}
-
-/* Strictly hidden by default & on touch screens; shown only when desktop keyboard input is active */
-.tablet-key {
-  display: none;
-  position: absolute;
-  bottom: -2px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 10px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: rgba(232, 222, 200, 0.45);
-  letter-spacing: 0.04em;
-}
-
-body.input-keyboard .tablet-key {
-  display: inline-block;
-}
-
-@media (pointer: coarse) {
-  body.input-keyboard .tablet-key {
-    display: none !important;
-  }
-}
-
-/* ==================== CARVED ALTAR SLABS (PAUSE & GAME OVER) ==================== */
-.carved-slab {
+.weapon-slot-box {
   position: relative;
-  display: flex;
-  flex-direction: column;
+  width: 36px;
+  height: 36px;
+  background: var(--card-bg);
+  border: 2.5px solid #000;
+  border-radius: 7px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  text-align: center;
-  width: min(540px, 92vw);
-  min-height: 330px;
-  padding: 36px 46px 34px;
-  border: none;
-  background: var(--bg-slab-panel) center / 100% 100% no-repeat;
-  filter: drop-shadow(0 22px 44px rgba(0, 0, 0, 0.9));
+  padding: 3px;
 }
 
-.compact-slab {
-  width: min(460px, 88vw);
-  min-height: 280px;
+.weapon-slot-box.filled {
+  cursor: pointer;
+  background: var(--card-slot);
+  border-color: var(--tier-color, #000);
+  box-shadow: 0 0 0 2px #000;
 }
 
-.slab-actions {
+.weapon-slot-box.filled:hover {
+  filter: brightness(1.18);
+}
+
+.weapon-slot-box.empty {
+  opacity: 0.45;
+}
+
+.slot-tier-dot {
+  position: absolute;
+  bottom: -4px;
+  left: -4px;
+  background: #000;
+  color: var(--tier-color, #fff);
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+  padding: 1.5px 4px;
+  border-radius: 4px;
+}
+
+.shop-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.shop-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px;
+  background: var(--card-bg);
+  border: 3px solid #000000;
+  border-radius: 10px;
+  color: #ffffff;
+  text-align: right;
+  transition: transform 0.1s ease, border-color 0.12s ease;
+}
+
+.shop-card.purchased {
+  opacity: 0.45;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.card-icon-box {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  background: var(--card-slot);
+  border: 2.5px solid var(--card-accent, #000);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+}
+
+.card-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.card-title-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.card-name {
+  font-size: 15px;
+  font-weight: 900;
+  color: #ffffff;
+  line-height: 1.2;
+}
+
+.card-tag {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--card-accent, var(--text-muted));
+}
+
+.card-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 58px;
+}
+
+.card-stat-line {
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.card-stat-line.pos {
+  color: var(--stat-pos);
+}
+
+.card-stat-line.neg {
+  color: var(--stat-neg);
+}
+
+.card-stat-line.neutral {
+  color: #d4d6e0;
+}
+
+.card-buy-btn {
+  width: 100%;
+  height: 36px;
+  border: 2.5px solid #000000;
+  border-radius: 7px;
+  background: #272731;
+  color: #ffffff;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: background-color 0.1s ease, color 0.1s ease, transform 0.08s ease;
+}
+
+.card-buy-btn:hover:not(:disabled) {
+  background: #ffffff;
+  color: #0b0a0c;
+}
+
+.card-buy-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.card-buy-btn.merge-btn {
+  background: #2c4a2e;
+  color: #9effa4;
+}
+
+.card-buy-btn.merge-btn:hover:not(:disabled) {
+  background: var(--stat-pos);
+  color: #0b0a0c;
+}
+
+.card-buy-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.shop-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.shop-action-btn {
+  min-width: 150px;
+  height: 42px;
+  font-size: 16px;
+}
+
+/* ==================== FLAT CHARCOAL MODALS (PAUSE & GAME OVER) ==================== */
+.flat-modal {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  margin-top: 18px;
+  text-align: center;
+  gap: 16px;
+  padding: 26px 32px;
+  background: var(--card-bg);
+  border: 3.5px solid #000000;
+  border-radius: 12px;
 }
 
-.epitaph-stats {
+.compact-modal {
+  width: min(360px, 88vw);
+}
+
+.gameover-modal {
+  width: min(460px, 92vw);
+}
+
+.modal-title {
+  font-size: 28px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow:
+    -2px -2px 0 #000,
+    2px -2px 0 #000,
+    -2px 2px 0 #000,
+    2px 2px 0 #000;
+}
+
+.modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.modal-actions button {
+  width: 100%;
+}
+
+.gameover-stats {
   width: 100%;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
-  margin: 14px 0 12px;
 }
 
-.epitaph-stat {
+.go-stat {
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 8px 6px;
-  background: rgba(8, 6, 7, 0.62);
-  border-radius: 4px;
-  box-shadow: inset 0 0 0 1px rgba(232, 222, 200, 0.12);
+  background: var(--card-slot);
+  border: 2.5px solid #000;
+  border-radius: 8px;
 }
 
-.stat-label {
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--bone-muted);
+.go-stat-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text-muted);
 }
 
-.stat-value {
-  font-size: 18px;
-  font-weight: 700;
+.go-stat-val {
+  font-size: 19px;
+  font-weight: 900;
   font-variant-numeric: tabular-nums;
-  color: var(--bone-bright);
-  line-height: 1.2;
+  color: #ffffff;
 }
 
-.epitaph-relics {
+.go-weapons-row {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 6px;
-  margin-bottom: 14px;
-  max-height: 60px;
-  overflow: hidden;
 }
 
-.epitaph-relic-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  background: rgba(8, 6, 7, 0.78);
-  border-radius: 4px;
-  box-shadow: inset 0 0 0 1px rgba(232, 222, 200, 0.14);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--bone);
-}
-
-.chip-icon-img {
-  width: 18px;
-  height: 18px;
-  object-fit: contain;
-  display: block;
-}
-
-.epitaph-relic-chip .chip-count {
-  color: var(--chip-accent, var(--ember-bright));
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-/* ==================== PORTRAIT ORIENTATION HINT ==================== */
+/* ==================== PORTRAIT HINT ==================== */
 .portrait-hint {
   display: none;
   position: fixed;
@@ -1026,22 +844,14 @@ body.input-keyboard .tablet-key {
 }
 
 .portrait-hint-box {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 16px;
-  background: rgba(14, 11, 13, 0.94);
-  border-radius: 6px;
-  box-shadow: inset 0 0 0 1px rgba(232, 222, 200, 0.22);
-  font-size: 12px;
-  color: var(--bone);
+  padding: 7px 14px;
+  background: var(--card-bg);
+  border: 2.5px solid #000;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
   white-space: nowrap;
-}
-
-.rotate-icon {
-  width: 16px;
-  height: 16px;
-  color: var(--ember-bright);
 }
 
 @media (orientation: portrait) and (max-width: 720px) {
@@ -1049,258 +859,178 @@ body.input-keyboard .tablet-key {
     display: block;
   }
 
-  .relic-tablets {
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .relic-tablet {
-    width: min(260px, 82vw);
-    height: 196px;
-    padding: 30px 38px 28px;
-  }
-
-  .epitaph-stats {
+  .shop-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-/* ==================== COMPACT MOBILE LANDSCAPE (915x412 / 800x400) ==================== */
+/* ==================== MOBILE LANDSCAPE FIT (915x412 / 800x400) ==================== */
 @media (max-height: 460px) {
   .hud {
     padding:
-      max(6px, env(safe-area-inset-top))
+      max(7px, env(safe-area-inset-top))
       max(12px, env(safe-area-inset-right))
-      max(6px, env(safe-area-inset-bottom))
+      max(7px, env(safe-area-inset-bottom))
       max(12px, env(safe-area-inset-left));
   }
 
-  .hud-masks-cluster {
-    gap: 5px;
+  .hud-bars-col {
+    width: 185px;
+    gap: 4px;
   }
 
-  .carapace-mask {
+  .brotato-bar {
+    height: 24px;
+  }
+
+  .xp-bar {
+    height: 22px;
+  }
+
+  .bar-text {
+    font-size: 12px;
+    line-height: 1;
+    padding-bottom: 1px;
+  }
+
+  .xp-bar .bar-text {
+    font-size: 11px;
+  }
+
+  .bare-icon {
+    width: 17px;
+    height: 17px;
+  }
+
+  .bare-num {
+    font-size: 15px;
+  }
+
+  .hud-wave-text {
+    font-size: 16px;
+  }
+
+  .hud-timer-big {
+    font-size: 30px;
+  }
+
+  .flat-tool-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .icon-svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .dash-btn {
+    width: 64px;
+    height: 64px;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(14px, env(safe-area-inset-bottom));
+  }
+
+  .dash-icon-svg {
     width: 28px;
     height: 28px;
   }
 
-  .hud-subrow {
-    gap: 5px;
+  .game-title {
+    font-size: 40px;
   }
 
-  .rank-sigil {
-    height: 23px;
-    font-size: 10px;
-    padding: 0 8px;
+  .start-menu-col {
+    gap: 12px;
   }
 
-  .relic-strip {
-    gap: 5px;
+  .start-btn-stack {
+    width: 185px;
+    gap: 8px;
   }
 
-  .hud-relic-pip {
-    width: 23px;
-    height: 23px;
+  .brotato-btn-white {
+    height: 42px;
+    font-size: 17px;
   }
 
-  .hud-relic-pip .pip-icon-img {
-    width: 17px;
-    height: 17px;
-  }
-
-  .wave-crest {
-    width: 178px;
-    height: 58px;
-    padding: 0 32px;
-  }
-
-  .wave-label {
-    font-size: 12px;
-  }
-
-  .wave-timer {
+  .brotato-btn-dark {
+    height: 36px;
     font-size: 14px;
   }
 
-  .hud-xp-vein {
-    width: 118px;
-    margin-top: -3px;
+  /* Compact 4-card shop tailored cleanly to 915x412 landscape */
+  .shop-shell {
+    gap: 7px;
   }
 
-  .xp-groove-track {
-    height: 4px;
+  .shop-title {
+    font-size: 18px;
   }
 
-  .hud-controls-cluster {
-    gap: 6px;
-    padding-top: 1px;
+  .shop-sub {
+    font-size: 12px;
   }
 
-  .kills-crest,
-  .hud-tool-group,
-  .stone-btn {
+  .shop-shards-pill {
+    height: 28px;
+    font-size: 14px;
+    padding: 0 9px;
+  }
+
+  .weapon-slot-box {
+    width: 30px;
     height: 30px;
   }
 
-  .kills-crest {
-    padding: 0 9px;
-    font-size: 12.5px;
-  }
-
-  .tool-btn,
-  .stone-btn {
-    width: 30px;
-  }
-
-  .tool-divider {
-    height: 14px;
-  }
-
-  .icon-svg {
-    width: 15px;
-    height: 15px;
-  }
-
-  .wave-banner {
-    top: 72px;
-    padding: 4px 18px;
-  }
-
-  .wave-banner-text {
-    font-size: 13.5px;
-  }
-
-  .dash-medallion {
-    width: 72px;
-    height: 72px;
-    right: max(14px, env(safe-area-inset-right));
-    bottom: max(16px, env(safe-area-inset-bottom));
-  }
-
-  .dash-glyph {
-    width: 17px;
-    height: 17px;
-  }
-
-  .dash-label {
-    font-size: 9.5px;
-  }
-
-  .title-stage {
-    padding: 8px 18px;
-  }
-
-  .engraved-kicker {
-    font-size: 11px;
-    margin-bottom: 2px;
-  }
-
-  .game-title {
-    font-size: clamp(30px, 5vw, 44px);
-  }
-
-  .bone-divider {
-    margin: 5px 0 7px;
-  }
-
-  .divider-mask-icon {
-    width: 22px;
-    height: 22px;
-  }
-
-  .start-tagline {
-    font-size: 12.5px;
-    margin-bottom: 12px;
-    line-height: 1.5;
-  }
-
-  .carved-cta {
-    min-width: 204px;
-    min-height: 48px;
-    padding: 9px 30px;
-    font-size: 15.5px;
-  }
-
-  .controls-strip {
-    margin-top: 10px;
-    font-size: 11px;
-  }
-
-  /* Carved Stone Monolith Tablets (3:4 exact aspect) cleanly framed inside inner cavity at 915x412 */
-  .relic-sanctum {
-    gap: 8px;
-    width: min(740px, 95vw);
-  }
-
-  .sanctum-title {
-    font-size: 20px;
-  }
-
-  .relic-tablets {
-    gap: 16px;
-  }
-
-  .relic-tablet {
-    width: 218px;
-    height: 290px;
-    padding: 46px 42px 42px;
-  }
-
-  .tablet-inner {
-    gap: 9px;
-  }
-
-  .tablet-icon-img {
-    width: 56px;
-    height: 56px;
-  }
-
-  .tablet-name {
-    font-size: 15.5px;
-  }
-
-  .tablet-stack {
-    font-size: 11.5px;
-  }
-
-  .tablet-desc {
-    font-size: 11.5px;
-    line-height: 1.5;
-  }
-
-  .carved-slab {
-    width: min(510px, 88vw);
-    min-height: 274px;
-    padding: 28px 54px 26px;
-  }
-
-  .compact-slab {
-    width: min(420px, 84vw);
-    min-height: 236px;
-    padding: 26px 48px 24px;
-  }
-
-  .slab-actions {
-    margin-top: 12px;
+  .shop-cards {
     gap: 8px;
   }
 
-  .epitaph-stats {
-    margin: 10px 0 8px;
+  .shop-card {
+    padding: 8px 9px;
     gap: 6px;
   }
 
-  .epitaph-stat {
-    padding: 5px 4px;
+  .card-icon-box {
+    width: 38px;
+    height: 38px;
   }
 
-  .stat-value {
-    font-size: 16px;
+  .card-name {
+    font-size: 13.5px;
   }
 
-  .epitaph-relics {
-    margin-bottom: 10px;
-    max-height: 40px;
+  .card-tag {
+    font-size: 10.5px;
+  }
+
+  .card-stats {
+    min-height: 46px;
+    gap: 2px;
+  }
+
+  .card-stat-line {
+    font-size: 11px;
+  }
+
+  .card-buy-btn {
+    height: 30px;
+    font-size: 12px;
+  }
+
+  .shop-action-btn {
+    height: 36px;
+    min-width: 132px;
+    font-size: 14.5px;
+  }
+
+  .flat-modal {
+    padding: 18px 24px;
+    gap: 12px;
+  }
+
+  .modal-title {
+    font-size: 22px;
   }
 }

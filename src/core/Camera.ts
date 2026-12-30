@@ -22,7 +22,7 @@ export class Camera {
   private kickX = 0;
   private kickY = 0;
 
-  private readonly targetWorldHeight = 660;
+  private readonly targetWorldHeight = 550;
   private readonly followSpeed = 8.5;
   private readonly traumaDecay = 2.6;
   private readonly maxShakePx = 15;
@@ -32,10 +32,10 @@ export class Camera {
     this.viewportHeight = Math.max(1, cssHeight);
     this.dpr = Math.min(Math.max(devicePixelRatio || 1, 1), 2);
 
-    // Keep roughly consistent tactical visibility on both mobile landscape and desktop screens
+    // Keep characters chunky and crisp on both 915x412 mobile landscape and desktop screens
     const heightZoom = this.viewportHeight / this.targetWorldHeight;
-    const widthZoom = this.viewportWidth / 1140;
-    this.zoom = clamp(Math.min(heightZoom, widthZoom * 1.12), 0.56, 1.35);
+    const widthZoom = this.viewportWidth / 1020;
+    this.zoom = clamp(Math.min(heightZoom, widthZoom * 1.12), 0.68, 1.38);
   }
 
   public snapTo(targetX: number, targetY: number, bounds: CameraBounds): void {

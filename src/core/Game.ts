@@ -1,9 +1,9 @@
 import { AudioEngine } from '../audio/AudioEngine';
 import { ARENA_CONFIG, GAME_FEEL_CONFIG, PALETTE } from '../data/config';
-import { rollUpgradeChoices } from '../data/upgrades';
+import { rollShopOffers } from '../data/upgrades';
 import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
-import { AcidPuddle, FirePatch, Projectile } from '../entities/Projectile';
+import { AcidPuddle, Projectile } from '../entities/Projectile';
 import { XpGem } from '../entities/XpGem';
 import { CollisionSystem } from '../systems/CollisionSystem';
 import { CombatContext, CombatSystem } from '../systems/CombatSystem';
@@ -11,17 +11,15 @@ import { ParticleSystem } from '../systems/ParticleSystem';
 import { RenderSystem } from '../systems/RenderSystem';
 import { WaveSystem } from '../systems/WaveSystem';
 import { UIManager } from '../ui/UIManager';
-import { AssetLoader } from './AssetLoader';
 import { Camera } from './Camera';
 import { GameLoop } from './GameLoop';
 import { InputManager } from './InputManager';
-import { GameState, RunStats, UpgradeId } from './types';
+import { GameState, RunStats, ShopOffer } from './types';
 
 export class Game {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
 
-  private readonly assets: AssetLoader;
   private readonly loop: GameLoop;
   private readonly camera: Camera;
   private readonly input: InputManager;
@@ -43,12 +41,14 @@ export class Game {
   private waveClearTimer = 0;
   private damageVignetteAlpha = 0;
 
-  private player: Player;
-  private enemies: Enemy[] = [];
-  private projectiles: Projectile[] = [];
-  private firePatches: FirePatch[] = [];
-  private acidPuddles: AcidPuddle[] = [];
-  private xpGems: XpGem[] = [];
+  private shopOffers: ShopOffer[] = [];
+  private rerollCount = 0;
+
+  public player: Player;
+  public enemies: Enemy[] = [];
+  public projectiles: Projectile[] = [];
+  public acidPuddles: AcidPuddle[] = [];
+  public xpGems: XpGem[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -58,11 +58,10 @@ export class Game {
     }
     this.ctx = context;
 
-    this.assets = new AssetLoader();
     this.camera = new Camera();
     this.audio = new AudioEngine();
     this.particles = new ParticleSystem();
-    this.renderer = new RenderSystem(this.assets);
+    this.renderer = new RenderSystem();
     this.combat = new CombatSystem();
     this.collision = new CollisionSystem();
     this.waves = new WaveSystem();
@@ -73,7 +72,7 @@ export class Game {
       onPauseToggle: () => this.togglePause(),
       onUpgradeHotkey: (idx) => {
         if (this.state === 'UPGRADE') {
-          this.ui.pickUpgradeByIndex(idx);
+          this.ui.pickOfferByIndex(idx);
         }
       },
       onConfirmHotkey: () => {
@@ -81,6 +80,8 @@ export class Game {
           this.startNewRun();
         } else if (this.state === 'PAUSED') {
           this.resumeGame();
+        } else if (this.state === 'UPGRADE') {
+          this.startNextWaveFromShop();
         }
       },
       onUserGesture: () => this.audio.unlock(),
@@ -96,7 +97,10 @@ export class Game {
         return this.audio.toggleMute();
       },
       onDashPress: () => this.input.triggerDash(),
-      onSelectUpgrade: (id) => this.applyUpgradeAndContinue(id),
+      onBuyOffer: (offerId) => this.handleBuyOffer(offerId),
+      onRerollShop: () => this.handleRerollShop(),
+      onSellWeapon: (uid) => this.handleSellWeapon(uid),
+      onStartNextWave: () => this.startNextWaveFromShop(),
     });
 
     this.loop = new GameLoop(
@@ -108,8 +112,9 @@ export class Game {
     window.addEventListener('resize', this.handleResize);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
-    this.camera.snapTo(this.player.x + 310, this.player.y, ARENA_CONFIG);
-    this.ui.setState('MENU');
+    // Showcase the Grumpy Cave Shroom cleanly on the open left half while menu sits on the right (RTL)
+    this.camera.snapTo(this.player.x + 125, this.player.y, ARENA_CONFIG);
+    this.setState('MENU');
     this.loop.start();
   }
 
@@ -120,9 +125,10 @@ export class Game {
     this.player = new Player(ARENA_CONFIG.width * 0.5, ARENA_CONFIG.height * 0.5);
     this.enemies = [];
     this.projectiles = [];
-    this.firePatches = [];
     this.acidPuddles = [];
     this.xpGems = [];
+    this.shopOffers = [];
+    this.rerollCount = 0;
     this.particles.clear();
     this.waves.clearBurrows();
     this.ui.resetHudState();
@@ -134,19 +140,18 @@ export class Game {
     this.waveClearTimer = 0;
     this.damageVignetteAlpha = 0;
 
-    const wave1 = this.waves.startWave(1);
+    this.waves.startWave(1);
     this.camera.snapTo(this.player.x, this.player.y, ARENA_CONFIG);
 
     this.setState('PLAYING');
     this.audio.playWaveStart();
-    this.ui.showWaveBanner(wave1.wave, wave1.subtitle);
     this.pushHudUpdate();
   }
 
   private setState(next: GameState): void {
     this.state = next;
     this.input.setGameplayActive(next === 'PLAYING' || next === 'WAVE_CLEAR');
-    this.audio.setAmbientDucked(next === 'PAUSED' || next === 'UPGRADE' || next === 'GAMEOVER');
+    this.audio.setBgmDucked(next !== 'PLAYING');
     this.ui.setState(next);
   }
 
@@ -164,19 +169,106 @@ export class Game {
     }
   }
 
-  private applyUpgradeAndContinue(id: UpgradeId): void {
+  private getCurrentRerollCost(): number {
+    return 5 + this.rerollCount * 3;
+  }
+
+  private openShop(): void {
+    // Wave clear shard bonus so the player can always grab new weapons or upgrades right away!
+    this.player.shards += 24 + this.waves.currentWave * 4;
+    this.rerollCount = 0;
+    this.shopOffers = rollShopOffers(
+      this.player.weapons,
+      this.player.upgrades,
+      this.waves.currentWave,
+      this.player.hp / Math.max(1, this.player.maxHp)
+    );
+    this.refreshShopUI();
+    this.setState('UPGRADE');
+  }
+
+  private refreshShopUI(): void {
+    this.ui.renderShop(
+      this.waves.currentWave,
+      this.player.shards,
+      this.getCurrentRerollCost(),
+      this.player.weapons,
+      this.shopOffers
+    );
+    this.pushHudUpdate();
+  }
+
+  private handleBuyOffer(offerId: string): void {
+    if (this.state !== 'UPGRADE') return;
+    const offer = this.shopOffers.find((o) => o.offerId === offerId);
+    if (!offer || offer.purchased) return;
+    if (this.player.shards < offer.cost) return;
+
+    this.audio.unlock();
+
+    if (offer.kind === 'weapon') {
+      const outcome = this.player.acquireWeapon(offer.weaponId, offer.tier);
+      if (outcome === 'full') return;
+      this.player.shards -= offer.cost;
+      offer.purchased = true;
+    } else {
+      this.player.shards -= offer.cost;
+      this.player.applyUpgrade(offer.upgradeId);
+      offer.purchased = true;
+    }
+
+    this.audio.playShopBuy();
+    this.refreshShopUI();
+  }
+
+  private handleRerollShop(): void {
+    if (this.state !== 'UPGRADE') return;
+    const cost = this.getCurrentRerollCost();
+    if (this.player.shards < cost) return;
+    this.audio.unlock();
+    this.player.shards -= cost;
+    this.rerollCount += 1;
+    this.shopOffers = rollShopOffers(
+      this.player.weapons,
+      this.player.upgrades,
+      this.waves.currentWave,
+      this.player.hp / Math.max(1, this.player.maxHp)
+    );
+    this.audio.playShopBuy();
+    this.refreshShopUI();
+  }
+
+  private handleSellWeapon(uid: number): void {
+    if (this.state !== 'UPGRADE') return;
+    const refund = this.player.sellWeapon(uid);
+    if (refund <= 0) return;
+    this.audio.unlock();
+    this.player.shards += refund;
+    this.audio.playXpPickup();
+    this.refreshShopUI();
+  }
+
+  private startNextWaveFromShop(): void {
     if (this.state !== 'UPGRADE') return;
     this.audio.unlock();
-    this.player.applyUpgrade(id);
-    this.audio.playUpgradeSelect();
-    this.particles.spawnShockwave(this.player.x, this.player.y, 130, PALETTE.ember, 4.2, 0.38);
 
+    // Small between-wave breath heal + clear battlefield
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.25));
     this.projectiles = [];
     this.acidPuddles = [];
+    this.player.x = ARENA_CONFIG.width * 0.5;
+    this.player.y = ARENA_CONFIG.height * 0.5;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.updateWeaponSlots();
+
     const nextWave = this.waves.startWave(this.waves.currentWave + 1);
+    this.camera.snapTo(this.player.x, this.player.y, ARENA_CONFIG);
+
     this.setState('PLAYING');
     this.audio.playWaveStart();
-    this.ui.showWaveBanner(nextWave.wave, nextWave.subtitle);
+    this.particles.spawnShockwave(this.player.x, this.player.y, 110, PALETTE.xpGreen, 4, 0.3);
+    this.ui.showWaveBanner(nextWave.wave);
     this.pushHudUpdate();
   }
 
@@ -185,8 +277,8 @@ export class Game {
     this.waveClearTimer = GAME_FEEL_CONFIG.waveClearDelay;
     this.audio.playWaveClear();
     this.ui.showWaveClearBanner(this.waves.currentWave);
-    this.camera.addTrauma(0.24);
-    this.particles.spawnShockwave(this.player.x, this.player.y, 440, PALETTE.bone, 4.4, 0.55);
+    this.camera.addTrauma(0.18);
+    this.particles.spawnShockwave(this.player.x, this.player.y, 380, PALETTE.white, 4, 0.45);
 
     this.waves.clearBurrows();
     for (let i = 0; i < this.enemies.length; i++) {
@@ -199,15 +291,21 @@ export class Game {
       this.particles.spawnEnemyDeathBurst(
         e.x,
         e.y,
-        e.def.accentColor,
+        e.def.bodyColor,
         e.def.ichorColor,
         e.radius * 0.85,
         dx / len,
-        dy / len,
-        e.archetype,
-        e.facingAngle
+        dy / len
       );
-      this.xpGems.push(new XpGem(e.x, e.y, Math.max(4, Math.round(e.def.xpValue * 0.5)), 'small'));
+      this.xpGems.push(
+        new XpGem(
+          e.x,
+          e.y,
+          Math.max(4, Math.round(e.def.xpValue * 0.5)),
+          Math.max(1, Math.round(e.def.shardValue * 0.6)),
+          'small'
+        )
+      );
     }
     this.enemies.length = 0;
     this.projectiles.length = 0;
@@ -218,32 +316,20 @@ export class Game {
     }
   }
 
-  private openUpgradeDraft(): void {
-    const choices = rollUpgradeChoices(this.player.upgrades, 3);
-    if (choices.length === 0) {
-      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 35);
-      const nextWave = this.waves.startWave(this.waves.currentWave + 1);
-      this.setState('PLAYING');
-      this.ui.showWaveBanner(nextWave.wave, nextWave.subtitle);
-      return;
-    }
-    this.ui.showUpgradeDraft(this.waves.currentWave, choices, this.player.upgrades);
-    this.setState('UPGRADE');
-  }
-
   private triggerGameOver(): void {
     this.audio.playGameOver();
-    this.camera.addTrauma(0.66);
-    this.particles.spawnExplosion(this.player.x, this.player.y, 120, PALETTE.crimsonBright);
+    this.camera.addTrauma(0.55);
+    this.particles.spawnExplosion(this.player.x, this.player.y, 110, PALETTE.hpRed, PALETTE.white);
 
     const stats: RunStats = {
       wave: this.waves.currentWave,
       kills: this.kills,
+      shards: this.player.shards,
       timeSurvived: this.runTimeSurvived,
       level: this.player.level,
       damageDealt: this.damageDealt,
       dashesUsed: this.dashesUsed,
-      upgrades: new Map(this.player.upgrades),
+      weapons: this.player.weapons.map((w) => ({ weaponId: w.weaponId, tier: w.tier })),
     };
     this.ui.showGameOver(stats);
     this.setState('GAMEOVER');
@@ -253,16 +339,17 @@ export class Game {
     this.elapsedTime += dt;
 
     if (this.damageVignetteAlpha > 0) {
-      this.damageVignetteAlpha = Math.max(0, this.damageVignetteAlpha - dt * 2.4);
+      this.damageVignetteAlpha = Math.max(0, this.damageVignetteAlpha - dt * 2.5);
     }
 
     if (this.state === 'MENU') {
-      this.player.walkPhase += dt * 1.9;
-      this.player.facingAngle = Math.sin(this.elapsedTime * 0.42) * 0.35;
-      this.player.aimAngle = this.player.facingAngle;
-      this.player.updateCloakIdle(dt);
-      // Showcase the armored Hunter cleanly in open cavern space to the left of the title block
-      this.camera.update(dt, this.player.x + 310, this.player.y, 0, 0, ARENA_CONFIG);
+      // Gentle living showcase of the Grumpy Cave Shroom idling & breathing with orbiting weapons
+      this.player.walkPhase += dt * 2.2;
+      this.player.strideAmount = 0.25;
+      this.player.isMoving = true;
+      this.player.lookAngle = Math.sin(this.elapsedTime * 1.1) * 0.45;
+      this.player.updateWeaponSlots();
+      this.camera.update(dt, this.player.x + 125, this.player.y, 0, 0, ARENA_CONFIG);
       return;
     }
 
@@ -279,26 +366,26 @@ export class Game {
       const dashed = this.player.tryDash(move.x, move.y);
       if (dashed) {
         this.dashesUsed += 1;
-        const fiery = this.player.emberWakeStacks > 0;
-        this.audio.playDash(fiery);
+        this.audio.playDash();
         this.particles.spawnDashBurst(
           this.player.x,
           this.player.y,
           this.player.dashDirX,
-          this.player.dashDirY,
-          fiery
+          this.player.dashDirY
         );
-        this.camera.addTrauma(0.075, this.player.dashDirX, this.player.dashDirY);
+        this.camera.addTrauma(0.06, this.player.dashDirX, this.player.dashDirY);
       }
     }
 
-    this.player.update(dt, move.x, move.y);
+    const emitStepDust = this.player.update(dt, move.x, move.y);
+    if (emitStepDust) {
+      this.particles.spawnFootstepDust(this.player.x, this.player.y, this.player.vx, this.player.vy);
+    }
 
     const combatCtx: CombatContext = {
       player: this.player,
       enemies: this.enemies,
       projectiles: this.projectiles,
-      firePatches: this.firePatches,
       acidPuddles: this.acidPuddles,
       xpGems: this.xpGems,
       particles: this.particles,
@@ -316,7 +403,7 @@ export class Game {
     if (this.state === 'PLAYING') {
       this.runTimeSurvived += dt;
 
-      // 1. Wave Director & Telegraphed Burrows
+      // 1. Wave Director & 0.8s Pulsing Red X Telegraphs
       const waveRes = this.waves.update(
         dt,
         this.player.x,
@@ -324,9 +411,6 @@ export class Game {
         this.enemies,
         this.particles
       );
-      if (waveRes.burrowsOpened > 0) {
-        this.audio.playBurrowOpen();
-      }
       if (waveRes.waveCompleted) {
         this.triggerWaveClear();
         this.pushHudUpdate();
@@ -349,31 +433,15 @@ export class Game {
           this.player.vy
         );
 
-        if (enemy.archetype === 'charger' && enemy.state === 'charge') {
-          enemy.chargeTrailTimer -= dt;
-          if (enemy.chargeTrailTimer <= 0) {
-            enemy.chargeTrailTimer = 0.032;
-            this.particles.spawnAfterimage(
-              enemy.x,
-              enemy.y,
-              enemy.radius,
-              enemy.facingAngle,
-              PALETTE.crimson,
-              'charger',
-              0.2
-            );
-          }
-        }
-
         if (event) {
           this.handleEnemyAction(event);
         }
       }
 
-      // 3. Player Combat (Auto-Aim Bone Needles, Ember Wake, Orbital Sickles)
+      // 3. Multi-Weapon Auto-Combat (Strict Melee vs Ranged Separation!)
       this.combat.update(dt, combatCtx);
 
-      // 4. Projectiles & XP Shards Kinematics
+      // 4. Projectiles & Shards Kinematics
       for (let i = 0; i < this.projectiles.length; i++) {
         this.projectiles[i].update(dt);
       }
@@ -382,7 +450,7 @@ export class Game {
         this.xpGems[i].update(dt, this.player.x, this.player.y, magRadius);
       }
 
-      // 5. Swarm Separation, Collisions, Acid Puddles & Pickups
+      // 5. Swarm Separation, Soft Player Separation, Swept Projectiles, Contact & Pickups
       this.collision.update(dt, combatCtx, this.combat, {
         onPlayerDamaged: () => {
           this.damageVignetteAlpha = 1;
@@ -391,7 +459,7 @@ export class Game {
           }
         },
         onPlayerLevelUp: () => {
-          this.camera.addTrauma(0.14);
+          this.camera.addTrauma(0.12);
         },
       });
     } else if (this.state === 'WAVE_CLEAR') {
@@ -403,7 +471,7 @@ export class Game {
       this.collision.update(dt, combatCtx, this.combat, {
         onPlayerDamaged: () => undefined,
         onPlayerLevelUp: () => {
-          this.camera.addTrauma(0.14);
+          this.camera.addTrauma(0.12);
         },
       });
 
@@ -412,10 +480,10 @@ export class Game {
         while (this.xpGems.length > 0) {
           const leftover = this.xpGems.pop();
           if (leftover) {
-            this.player.addXp(leftover.value);
+            this.player.addXpAndShards(leftover.xpValue, leftover.shardValue);
           }
         }
-        this.openUpgradeDraft();
+        this.openShop();
       }
     }
 
@@ -428,8 +496,8 @@ export class Game {
     if (event.type === 'charge_telegraph') {
       this.audio.playChargerTelegraph();
     } else if (event.type === 'charge_launch') {
-      this.camera.addTrauma(0.15);
-      this.particles.spawnShockwave(event.x, event.y, 44, PALETTE.crimson, 2.8, 0.22);
+      this.camera.addTrauma(0.14);
+      this.particles.spawnShockwave(event.x, event.y, 44, PALETTE.crimson, 3, 0.22);
       this.particles.spawnDustPuff(event.x, event.y, -event.dirX, -event.dirY, true);
     } else if (event.type === 'charge_dust') {
       this.particles.spawnDustPuff(event.x, event.y, event.dirX, event.dirY, event.heavy);
@@ -438,16 +506,18 @@ export class Game {
       this.projectiles.push(
         new Projectile({
           owner: 'enemy',
+          style: 'enemy_acid',
           x: event.x,
           y: event.y,
           vx: event.dirX * event.speed,
           vy: event.dirY * event.speed,
-          radius: 7.2,
+          radius: 7.5,
           damage: event.damage,
+          knockback: 0,
           lifetime: 1.85,
           pierce: 0,
-          colorCore: PALETTE.venom,
-          colorGlow: PALETTE.venomBright,
+          colorCore: PALETTE.venomBright,
+          colorGlow: PALETTE.venom,
         })
       );
     }
@@ -464,9 +534,9 @@ export class Game {
       waveTimeRemaining: this.waves.timeRemaining,
       waveDuration: this.waves.definition.duration,
       kills: this.kills,
+      shards: this.player.shards,
       dashCooldownRatio: this.player.dashCooldownRatio,
       isDashing: this.player.isDashing,
-      upgrades: this.player.upgrades,
     });
   }
 
@@ -481,7 +551,6 @@ export class Game {
       enemies: this.enemies,
       pendingBurrows: this.waves.pendingBurrows,
       projectiles: this.projectiles,
-      firePatches: this.firePatches,
       acidPuddles: this.acidPuddles,
       xpGems: this.xpGems,
       particles: this.particles,
@@ -505,6 +574,7 @@ export class Game {
   };
 
   private readonly handleVisibilityChange = (): void => {
+    this.audio.setPageHidden(document.hidden);
     if (document.hidden && this.state === 'PLAYING') {
       this.setState('PAUSED');
     }
