@@ -1,16 +1,29 @@
 :root {
-  --bg-void: #24201d;
-  --card-bg: #17171b;
-  --card-slot: #23232a;
-  --btn-dark: #1d1d23;
-  --btn-dark-hover: #292933;
-  --outline: #000000;
-  --text-white: #ffffff;
-  --text-muted: #b6b8c4;
-  --hp-red: #d93838;
-  --xp-green: #4cc952;
-  --stat-pos: #5ce063;
-  --stat-neg: #ff5a5a;
+  /* Original "Fungal Depths" (الأعماق الفطرية) Color Identity */
+  --bg-void: #16121d;
+  --charcoal: #1a1621;
+  --charcoal-elev: #251f30;
+  --charcoal-slot: #2d253b;
+  --charcoal-hover: #352b45;
+
+  --crimson: #c92a53;
+  --crimson-hi: #e64770;
+  --crimson-deep: #8c1938;
+
+  --bone: #f0e6d2;
+  --bone-bright: #fff8ea;
+  --bone-muted: #b8ab9a;
+
+  --amber: #f5a623;
+  --amber-bright: #ffd970;
+  --amber-deep: #a8670a;
+
+  --spore-violet: #b975ff;
+  --spore-glow: #e4c7ff;
+
+  --outline: #0b0a0c;
+  --stat-pos: #6ae682;
+  --stat-neg: #ff6b7a;
   --font-ui: 'Cairo', system-ui, -apple-system, sans-serif;
 }
 
@@ -29,7 +42,7 @@ body {
   height: 100%;
   overflow: hidden;
   background-color: var(--bg-void);
-  color: var(--text-white);
+  color: var(--bone);
   font-family: var(--font-ui);
   line-height: 1.35;
   user-select: none;
@@ -56,20 +69,7 @@ body {
   display: none !important;
 }
 
-/* Crisp thick black text outline helper (classic Brotato readability) */
-.outlined-text {
-  text-shadow:
-    -2px -2px 0 #000,
-    2px -2px 0 #000,
-    -2px 2px 0 #000,
-    2px 2px 0 #000,
-    0 2px 0 #000,
-    0 -2px 0 #000,
-    2px 0 0 #000,
-    -2px 0 0 #000;
-}
-
-/* ==================== NAKED BROTATO HUD (ZERO STONE FRAMES / ZERO BOXES) ==================== */
+/* ==================== FUNGAL DEPTHS HUD (ORIGINAL IDENTITY) ==================== */
 .hud {
   position: fixed;
   inset: 0;
@@ -89,48 +89,147 @@ body {
   gap: 8px;
 }
 
-/* Top-Right (RTL Start): Naked HP Bar, XP Bar, Bare Shards + Kills Row */
-.hud-bars-col {
+/* Top-Right (RTL Start): Circular Level Badge w/ Glowing XP Ring + Curved Fungal-Crimson HP Bar */
+.hud-vitals-col {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 5px;
-  width: min(215px, 34vw);
 }
 
-.brotato-bar {
+.hud-vitals-unit {
+  display: flex;
+  align-items: flex-start;
   position: relative;
-  width: 100%;
-  height: 24px;
-  background: #1b191b;
-  border: 3px solid #000000;
-  border-radius: 6px;
+}
+
+/* Prominent Circular Level Medallion + Glowing Circular XP Progress Ring */
+.level-orb {
+  position: relative;
+  z-index: 3;
+  width: 60px;
+  height: 60px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--charcoal);
+  border: 3px solid var(--outline);
+  box-shadow:
+    0 4px 0 var(--outline),
+    0 0 14px rgba(185, 117, 255, 0.24);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.level-orb.level-pop {
+  transform: scale(1.16);
+  box-shadow:
+    0 4px 0 var(--outline),
+    0 0 22px rgba(228, 199, 255, 0.72);
+}
+
+.xp-ring-svg {
+  position: absolute;
+  inset: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+  overflow: visible;
+}
+
+.xp-ring-bg {
+  fill: none;
+  stroke: rgba(11, 10, 12, 0.72);
+  stroke-width: 5.5;
+}
+
+.xp-ring-fill {
+  fill: none;
+  stroke: var(--spore-violet);
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 4px rgba(212, 166, 255, 0.85));
+  transition: stroke-dashoffset 0.16s ease-out;
+}
+
+.level-orb-core {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  gap: 1px;
+}
+
+.level-orb-label {
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--spore-glow);
+  letter-spacing: 0.02em;
+}
+
+.level-orb-num {
+  font-size: 21px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--bone-bright);
+  text-shadow:
+    -1.5px -1.5px 0 var(--outline),
+    1.5px -1.5px 0 var(--outline),
+    -1.5px 1.5px 0 var(--outline),
+    1.5px 1.5px 0 var(--outline),
+    0 2px 0 var(--outline);
+}
+
+/* Organic Curved Fungal-Crimson HP Bar branching seamlessly from the Level Orb (RTL -> flows left) */
+.hp-branch-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-right: -14px; /* Locks cleanly under the right circular level badge */
+  padding-top: 5px;
+  z-index: 1;
+}
+
+.fungal-hp-bar {
+  position: relative;
+  width: min(196px, 31vw);
+  height: 25px;
+  background: var(--charcoal);
+  border: 3px solid var(--outline);
+  /* Organic curved mushroom-cap / leaf taper toward the outer left tip */
+  border-radius: 18px 5px 22px 6px;
   overflow: hidden;
+  box-shadow: 0 3px 0 var(--outline);
 }
 
-.xp-bar {
-  height: 21px;
-}
-
-.bar-fill {
+.fungal-hp-fill {
   position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
   width: 100%;
-  transition: width 0.12s ease-out;
+  background: linear-gradient(180deg, var(--crimson-hi) 0%, var(--crimson) 52%, var(--crimson-deep) 100%);
+  border-radius: 14px 2px 18px 4px;
+  transition: width 0.14s ease-out;
+  overflow: hidden;
 }
 
-.hp-fill {
-  background: var(--hp-red);
+.hp-cap-shine {
+  position: absolute;
+  top: 2px;
+  left: 8px;
+  right: 16px;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 210, 224, 0.28);
 }
 
-.xp-fill {
-  background: var(--xp-green);
-  width: 0%;
-}
-
-.bar-text {
+.fungal-hp-text {
   position: relative;
   z-index: 2;
   width: 100%;
@@ -138,97 +237,152 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding-right: 12px;
   font-size: 13px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
-  color: #ffffff;
+  color: var(--bone-bright);
   text-shadow:
-    -1.5px -1.5px 0 #000,
-    1.5px -1.5px 0 #000,
-    -1.5px 1.5px 0 #000,
-    1.5px 1.5px 0 #000,
-    0 2px 0 #000;
+    -1.5px -1.5px 0 var(--outline),
+    1.5px -1.5px 0 var(--outline),
+    -1.5px 1.5px 0 var(--outline),
+    1.5px 1.5px 0 var(--outline),
+    0 2px 0 var(--outline);
 }
 
-.xp-bar .bar-text {
-  font-size: 12px;
-}
-
-/* Bare transparent stats row directly under XP bar — ZERO background, ZERO box! */
-.hud-bare-stats {
+/* Sleek Charcoal-Purple Mini-Badges for Amber Shards & Kills right under HP Bar */
+.hud-mini-stats {
   display: inline-flex;
   align-items: center;
-  gap: 14px;
-  margin-top: 2px;
-  padding-right: 2px;
+  gap: 7px;
+  padding-right: 18px;
 }
 
-.bare-stat {
+.mini-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  height: 26px;
+  padding: 0 9px 0 10px;
+  background: rgba(26, 22, 33, 0.92);
+  border: 2.5px solid var(--outline);
+  border-radius: 999px;
+  box-shadow: 0 2.5px 0 var(--outline);
 }
 
-.bare-icon {
-  width: 20px;
-  height: 20px;
+.mini-badge.amber-badge {
+  border-color: var(--outline);
+  box-shadow:
+    0 2.5px 0 var(--outline),
+    inset 0 0 0 1.5px rgba(245, 166, 35, 0.28);
+}
+
+.mini-icon {
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
 }
 
-.bare-num {
-  font-size: 17px;
+.mini-num {
+  font-size: 14px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
   line-height: 1;
-  color: #ffffff;
-  text-shadow:
-    -2px -2px 0 #000,
-    2px -2px 0 #000,
-    -2px 2px 0 #000,
-    2px 2px 0 #000,
-    0 2px 0 #000;
+  color: var(--bone-bright);
 }
 
-/* Top-Center: Floating Wave Title + Big Bold Timer (ZERO Frame/Background) */
+.amber-badge .mini-num {
+  color: var(--amber-bright);
+}
+
+/* Top-Center: Compact Sculpted Charcoal-Purple Wave Crest/Shield */
 .hud-center {
   display: flex;
   flex-direction: column;
   align-items: center;
+}
+
+.wave-crest {
+  position: relative;
+  min-width: 112px;
+  padding: 5px 18px 7px;
+  background: linear-gradient(180deg, #272034 0%, var(--charcoal) 100%);
+  border: 3px solid var(--outline);
+  border-radius: 10px 10px 24px 24px;
+  box-shadow:
+    0 4px 0 var(--outline),
+    inset 0 2px 0 rgba(240, 230, 210, 0.14);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   line-height: 1;
+  gap: 2px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
-.hud-wave-text {
-  font-size: 19px;
+.wave-crest::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 3px;
+  border-radius: 0 0 4px 4px;
+  background: var(--crimson);
+}
+
+.wave-crest.wave-pulse {
+  animation: waveCrestPulse 0.85s ease-out;
+}
+
+@keyframes waveCrestPulse {
+  0% {
+    transform: scale(1);
+    box-shadow:
+      0 4px 0 var(--outline),
+      0 0 0 0 rgba(245, 166, 35, 0.85);
+  }
+  35% {
+    transform: scale(1.1);
+    box-shadow:
+      0 4px 0 var(--outline),
+      0 0 20px 4px rgba(245, 166, 35, 0.55);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow:
+      0 4px 0 var(--outline),
+      inset 0 2px 0 rgba(240, 230, 210, 0.14);
+  }
+}
+
+.wave-crest-label {
+  font-size: 12.5px;
   font-weight: 900;
-  color: #ffffff;
+  color: var(--amber-bright);
   white-space: nowrap;
-  text-shadow:
-    -2px -2px 0 #000,
-    2px -2px 0 #000,
-    -2px 2px 0 #000,
-    2px 2px 0 #000,
-    0 3px 0 #000;
+  margin-top: 2px;
+  text-shadow: 0 1.5px 0 var(--outline);
 }
 
-.hud-timer-big {
-  font-size: 36px;
+.wave-crest-timer {
+  font-size: 27px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
-  color: #ffffff;
-  margin-top: 1px;
+  color: var(--bone-bright);
   text-shadow:
-    -2.5px -2.5px 0 #000,
-    2.5px -2.5px 0 #000,
-    -2.5px 2.5px 0 #000,
-    2.5px 2.5px 0 #000,
-    0 3px 0 #000;
+    -2px -2px 0 var(--outline),
+    2px -2px 0 var(--outline),
+    -2px 2px 0 var(--outline),
+    2px 2px 0 var(--outline),
+    0 2.5px 0 var(--outline);
 }
 
-.hud-timer-big.urgent {
-  color: #ff5454;
+.wave-crest-timer.urgent {
+  color: #ff6080;
 }
 
-/* Top-Left (RTL End): Small Flat Dark Utility Buttons */
+/* Top-Left (RTL End): Charcoal-Purple Utility Buttons */
 .hud-tools {
   display: flex;
   justify-content: flex-end;
@@ -236,27 +390,32 @@ body {
   gap: 6px;
 }
 
-.flat-tool-btn {
+.fungal-tool-btn {
   pointer-events: auto;
-  width: 36px;
-  height: 36px;
-  border: 2.5px solid #000000;
-  border-radius: 8px;
-  background: rgba(23, 23, 27, 0.9);
-  color: #ffffff;
+  width: 38px;
+  height: 38px;
+  border: 2.5px solid var(--outline);
+  border-radius: 10px;
+  background: rgba(26, 22, 33, 0.94);
+  color: var(--bone);
+  box-shadow:
+    0 3px 0 var(--outline),
+    inset 0 1.5px 0 rgba(240, 230, 210, 0.1);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: transform 0.08s ease, background-color 0.12s ease;
+  transition: transform 0.08s ease, background-color 0.12s ease, border-color 0.12s ease;
 }
 
-.flat-tool-btn:hover {
-  background: #2b2b34;
+.fungal-tool-btn:hover {
+  background: var(--charcoal-hover);
+  color: var(--bone-bright);
 }
 
-.flat-tool-btn:active {
-  transform: scale(0.92);
+.fungal-tool-btn:active {
+  transform: translateY(2px) scale(0.95);
+  box-shadow: 0 1px 0 var(--outline);
 }
 
 .icon-svg {
@@ -264,41 +423,42 @@ body {
   height: 18px;
 }
 
-/* Clean Floating Wave Toast */
-.wave-toast {
+/* Brief Wave-Clear Victory Pill positioned far from the top wave crest (never duplicates top label!) */
+.wave-clear-toast {
   position: fixed;
-  top: 76px;
+  bottom: 72px;
   left: 50%;
-  transform: translateX(-50%) translateY(-6px);
+  transform: translateX(-50%) translateY(8px);
+  padding: 6px 20px;
+  background: rgba(26, 22, 33, 0.94);
+  border: 3px solid var(--outline);
+  border-radius: 999px;
+  box-shadow:
+    0 4px 0 var(--outline),
+    0 0 18px rgba(245, 166, 35, 0.32);
   opacity: 0;
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transition: opacity 0.22s ease, transform 0.22s ease;
   pointer-events: none;
 }
 
-.wave-toast.show {
+.wave-clear-toast.show {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
 
-.wave-toast.fade-out {
+.wave-clear-toast.fade-out {
   opacity: 0;
   transform: translateX(-50%) translateY(-4px);
 }
 
-.wave-toast-text {
-  font-size: 22px;
+.wave-clear-toast-text {
+  font-size: 16px;
   font-weight: 900;
-  color: #ffd447;
+  color: var(--amber-bright);
   white-space: nowrap;
-  text-shadow:
-    -2px -2px 0 #000,
-    2px -2px 0 #000,
-    -2px 2px 0 #000,
-    2px 2px 0 #000,
-    0 3px 0 #000;
 }
 
-/* ==================== MINIMAL FLAT TOUCH CONTROLS (ICON-ONLY DASH, ZERO TEXT) ==================== */
+/* ==================== FUNGAL DEPTHS TOUCH CONTROLS (ICON-ONLY DASH) ==================== */
 .controls-layer {
   position: fixed;
   inset: 0;
@@ -314,9 +474,10 @@ body {
   width: 72px;
   height: 72px;
   border-radius: 50%;
-  border: 2.5px solid rgba(255, 255, 255, 0.36);
-  background: rgba(18, 18, 22, 0.44);
-  color: rgba(255, 255, 255, 0.55);
+  border: 3px solid var(--outline);
+  background: rgba(26, 22, 33, 0.66);
+  color: rgba(240, 230, 210, 0.56);
+  box-shadow: 0 4px 0 rgba(11, 10, 12, 0.78);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -326,15 +487,17 @@ body {
 }
 
 .dash-btn.ready {
-  background: rgba(20, 20, 24, 0.56);
-  border-color: rgba(255, 255, 255, 0.65);
-  color: #ffffff;
+  background: rgba(34, 24, 42, 0.8);
+  color: var(--bone-bright);
+  box-shadow:
+    0 4px 0 rgba(11, 10, 12, 0.85),
+    0 0 12px rgba(201, 42, 83, 0.32);
 }
 
 .dash-btn.active,
 .dash-btn:active {
   transform: scale(0.9);
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(201, 42, 83, 0.75);
 }
 
 .dash-ring-svg {
@@ -347,14 +510,14 @@ body {
 
 .dash-ring-track {
   fill: none;
-  stroke: rgba(0, 0, 0, 0.35);
-  stroke-width: 4;
+  stroke: rgba(11, 10, 12, 0.45);
+  stroke-width: 4.5;
 }
 
 .dash-ring-progress {
   fill: none;
-  stroke: #ffffff;
-  stroke-width: 4;
+  stroke: var(--crimson-hi);
+  stroke-width: 4.5;
   stroke-linecap: round;
   transition: stroke-dashoffset 0.04s linear;
 }
@@ -364,68 +527,83 @@ body {
   height: 32px;
 }
 
-/* ==================== SHARED BROTATO FLAT BUTTONS ==================== */
-.brotato-btn-white {
+/* ==================== SHARED FUNGAL DEPTHS BUTTONS (ZERO BROTATO WHITE/BLACK) ==================== */
+.fungal-btn-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-width: 190px;
+  min-width: 196px;
   height: 48px;
   padding: 0 24px;
-  background: #ffffff;
-  color: #0b0a0c;
-  border: 3px solid #000000;
-  border-radius: 9px;
+  background: linear-gradient(180deg, var(--crimson-hi) 0%, var(--crimson) 56%, var(--crimson-deep) 100%);
+  color: var(--bone-bright);
+  border: 3px solid var(--outline);
+  border-radius: 12px;
+  box-shadow:
+    0 4px 0 var(--outline),
+    inset 0 2px 0 rgba(255, 224, 232, 0.32);
   font-family: var(--font-ui);
   font-size: 19px;
   font-weight: 900;
+  text-shadow: 0 2px 0 rgba(11, 10, 12, 0.72);
   cursor: pointer;
-  transition: transform 0.08s ease, background-color 0.12s ease;
+  transition: transform 0.08s ease, filter 0.12s ease, box-shadow 0.08s ease;
 }
 
-.brotato-btn-white:hover {
-  background: #eceef4;
+.fungal-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.1);
   transform: translateY(-1px);
+  box-shadow:
+    0 5px 0 var(--outline),
+    0 0 18px rgba(201, 42, 83, 0.42),
+    inset 0 2px 0 rgba(255, 224, 232, 0.4);
 }
 
-.brotato-btn-white:active {
-  transform: scale(0.96);
+.fungal-btn-primary:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--outline);
 }
 
-.brotato-btn-dark {
+.fungal-btn-dark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-width: 190px;
+  min-width: 196px;
   height: 42px;
   padding: 0 20px;
-  background: var(--btn-dark);
-  color: #ffffff;
-  border: 3px solid #000000;
-  border-radius: 9px;
+  background: linear-gradient(180deg, var(--charcoal-elev) 0%, var(--charcoal) 100%);
+  color: var(--bone);
+  border: 3px solid var(--outline);
+  border-radius: 12px;
+  box-shadow:
+    0 3.5px 0 var(--outline),
+    inset 0 1.5px 0 rgba(240, 230, 210, 0.12);
   font-family: var(--font-ui);
   font-size: 15px;
   font-weight: 800;
   cursor: pointer;
-  transition: transform 0.08s ease, background-color 0.12s ease;
+  transition: transform 0.08s ease, background-color 0.12s ease, color 0.12s ease;
 }
 
-.brotato-btn-dark:hover:not(:disabled) {
-  background: var(--btn-dark-hover);
+.fungal-btn-dark:hover:not(:disabled) {
+  background: linear-gradient(180deg, var(--charcoal-hover) 0%, var(--charcoal-elev) 100%);
+  color: var(--bone-bright);
+  transform: translateY(-1px);
 }
 
-.brotato-btn-dark:active:not(:disabled) {
-  transform: scale(0.96);
+.fungal-btn-dark:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--outline);
 }
 
-.brotato-btn-dark:disabled {
+.fungal-btn-dark:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-/* ==================== BROTATO SIDE-ALIGNED START SCREEN ==================== */
+/* ==================== LIVING ARENA START SCREEN & BOLD FUNGAL LOGO ==================== */
 .screen-overlay {
   position: fixed;
   inset: 0;
@@ -442,11 +620,13 @@ body {
 
 .start-screen {
   justify-content: flex-start;
+  /* Light directional charcoal-purple dim on the menu side, leaving the live auto-battle vibrant! */
   background: linear-gradient(
     270deg,
-    rgba(16, 14, 15, 0.72) 0%,
-    rgba(16, 14, 15, 0.25) 48%,
-    rgba(16, 14, 15, 0.05) 100%
+    rgba(20, 14, 28, 0.86) 0%,
+    rgba(20, 14, 28, 0.52) 38%,
+    rgba(20, 14, 28, 0.12) 72%,
+    rgba(20, 14, 28, 0.04) 100%
   );
 }
 
@@ -455,44 +635,89 @@ body {
   flex-direction: column;
   align-items: flex-start;
   gap: 18px;
-  padding: 12px 16px;
+  padding: 12px 18px;
+}
+
+.title-crest-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.title-emblem-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.title-shroom-crest {
+  width: 54px;
+  height: 32px;
+  filter: drop-shadow(0 3px 0 #0b0a0c);
+}
+
+.title-kicker {
+  display: inline-block;
+  padding: 2px 11px;
+  background: rgba(26, 22, 33, 0.9);
+  border: 2px solid var(--outline);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--amber-bright);
+  letter-spacing: 0.03em;
+  box-shadow: 0 2px 0 var(--outline);
 }
 
 .game-title {
-  font-size: clamp(38px, 6vw, 62px);
+  font-size: clamp(42px, 6.4vw, 68px);
   font-weight: 900;
-  line-height: 1.08;
-  color: #ffffff;
+  line-height: 1.04;
+  color: var(--bone-bright);
   text-shadow:
-    -3px -3px 0 #000,
-    3px -3px 0 #000,
-    -3px 3px 0 #000,
-    3px 3px 0 #000,
-    0 5px 0 #000;
+    -3px -3px 0 var(--outline),
+    3px -3px 0 var(--outline),
+    -3px 3px 0 var(--outline),
+    3px 3px 0 var(--outline),
+    0 5px 0 var(--outline),
+    0 8px 0 var(--crimson-deep),
+    0 11px 18px rgba(11, 10, 12, 0.72);
+}
+
+.title-ink-underline {
+  width: 158px;
+  height: 6px;
+  margin-top: 2px;
+  border-radius: 99px;
+  background: linear-gradient(270deg, var(--crimson) 0%, var(--amber) 72%, transparent 100%);
+  border: 2px solid var(--outline);
+  box-shadow: 0 2px 0 var(--outline);
 }
 
 .start-btn-stack {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  width: 210px;
+  width: 218px;
 }
 
 .start-btn-stack button {
   width: 100%;
 }
 
-/* ==================== BETWEEN-WAVE SHOP / UPGRADE CARDS ==================== */
+/* ==================== FUNGAL DEPTHS BETWEEN-WAVE SHOP ==================== */
 .modal-screen {
-  background: rgba(10, 10, 14, 0.78);
+  background: rgba(14, 10, 20, 0.82);
+  backdrop-filter: blur(3px);
 }
 
 .shop-shell {
-  width: min(880px, 96vw);
+  width: min(900px, 96vw);
   max-height: 94dvh;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 11px;
 }
 
 .shop-header {
@@ -512,18 +737,23 @@ body {
 .shop-title {
   font-size: 24px;
   font-weight: 900;
-  color: #ffffff;
+  color: var(--bone-bright);
   text-shadow:
-    -2px -2px 0 #000,
-    2px -2px 0 #000,
-    -2px 2px 0 #000,
-    2px 2px 0 #000;
+    -2px -2px 0 var(--outline),
+    2px -2px 0 var(--outline),
+    -2px 2px 0 var(--outline),
+    2px 2px 0 var(--outline),
+    0 3px 0 var(--outline);
 }
 
 .shop-sub {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 800;
-  color: var(--text-muted);
+  color: var(--amber-bright);
+  padding: 2px 10px;
+  background: rgba(26, 22, 33, 0.9);
+  border: 2px solid var(--outline);
+  border-radius: 999px;
 }
 
 .shop-status-group {
@@ -535,16 +765,19 @@ body {
 .shop-shards-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 34px;
-  padding: 0 11px;
-  background: var(--card-bg);
-  border: 2.5px solid #000;
-  border-radius: 8px;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  background: var(--charcoal);
+  border: 2.5px solid var(--outline);
+  border-radius: 999px;
+  box-shadow:
+    0 3px 0 var(--outline),
+    inset 0 0 0 1.5px rgba(245, 166, 35, 0.3);
   font-size: 16px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
-  color: #ffffff;
+  color: var(--amber-bright);
 }
 
 .shop-weapons-bar {
@@ -556,7 +789,7 @@ body {
 .shop-weapons-label {
   font-size: 12.5px;
   font-weight: 800;
-  color: var(--text-muted);
+  color: var(--bone-muted);
   white-space: nowrap;
 }
 
@@ -568,112 +801,173 @@ body {
 
 .weapon-slot-box {
   position: relative;
-  width: 36px;
-  height: 36px;
-  background: var(--card-bg);
-  border: 2.5px solid #000;
-  border-radius: 7px;
+  width: 38px;
+  height: 38px;
+  background: var(--charcoal);
+  border: 2.5px solid var(--outline);
+  border-radius: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 3px;
+  box-shadow: 0 2.5px 0 var(--outline);
 }
 
 .weapon-slot-box.filled {
   cursor: pointer;
-  background: var(--card-slot);
-  border-color: var(--tier-color, #000);
-  box-shadow: 0 0 0 2px #000;
+  background: var(--charcoal-slot);
+  border-color: var(--tier-color, var(--bone));
+  box-shadow:
+    0 0 0 2px var(--outline),
+    0 3px 0 var(--outline);
 }
 
 .weapon-slot-box.filled:hover {
   filter: brightness(1.18);
+  transform: translateY(-1px);
 }
 
 .weapon-slot-box.empty {
-  opacity: 0.45;
+  opacity: 0.48;
+  border-style: dashed;
+  border-color: rgba(240, 230, 210, 0.28);
+}
+
+.slot-sprite-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  transform: rotate(-18deg);
+  filter: drop-shadow(0 2px 0 rgba(11, 10, 12, 0.65));
 }
 
 .slot-tier-dot {
   position: absolute;
   bottom: -4px;
   left: -4px;
-  background: #000;
-  color: var(--tier-color, #fff);
+  background: var(--outline);
+  color: var(--tier-color, var(--bone-bright));
   font-size: 9px;
   font-weight: 900;
   line-height: 1;
-  padding: 1.5px 4px;
-  border-radius: 4px;
+  padding: 2px 4px;
+  border-radius: 5px;
 }
 
 .shop-cards {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 11px;
 }
 
 .shop-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 8px;
-  padding: 11px;
-  background: var(--card-bg);
-  border: 3px solid #000000;
-  border-radius: 10px;
-  color: #ffffff;
+  gap: 9px;
+  padding: 12px;
+  background: linear-gradient(180deg, #251f31 0%, var(--charcoal) 60%);
+  border: 3px solid var(--outline);
+  border-radius: 14px;
+  box-shadow:
+    0 4px 0 var(--outline),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--card-accent, #f0e6d2) 34%, transparent);
+  color: var(--bone);
   text-align: right;
-  transition: transform 0.1s ease, border-color 0.12s ease;
+  overflow: hidden;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+/* Rarity top crest sheen ribbon on each card */
+.shop-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--card-accent, var(--bone));
+}
+
+.shop-card:hover:not(.purchased) {
+  transform: translateY(-2px);
+  box-shadow:
+    0 6px 0 var(--outline),
+    0 0 16px color-mix(in srgb, var(--card-accent, #f0e6d2) 28%, transparent),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--card-accent, #f0e6d2) 55%, transparent);
 }
 
 .shop-card.purchased {
   opacity: 0.45;
+  filter: grayscale(0.35);
 }
 
 .card-head {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
 }
 
+/* Dedicated Prominent Real Icon Showcase Box inside EVERY shop card! */
 .card-icon-box {
-  width: 48px;
-  height: 48px;
+  position: relative;
+  width: 56px;
+  height: 56px;
   flex-shrink: 0;
-  background: var(--card-slot);
-  border: 2.5px solid var(--card-accent, #000);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5);
-  border-radius: 8px;
+  background: radial-gradient(
+    circle at 50% 45%,
+    color-mix(in srgb, var(--card-accent, #f0e6d2) 26%, #2c243a) 0%,
+    #181420 100%
+  );
+  border: 2.5px solid var(--card-accent, var(--bone));
+  box-shadow:
+    0 0 0 2px var(--outline),
+    0 3px 0 var(--outline),
+    inset 0 0 10px rgba(11, 10, 12, 0.55);
+  border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 4px;
+  padding: 5px;
+  overflow: hidden;
 }
 
-.card-svg {
+.card-sprite-img {
   width: 100%;
   height: 100%;
+  object-fit: contain;
   display: block;
+  filter: drop-shadow(0 2px 0 rgba(11, 10, 12, 0.72));
+}
+
+.weapon-sprite-img {
+  transform: rotate(-18deg) scale(1.06);
+}
+
+.upgrade-sprite-img {
+  transform: scale(0.96);
 }
 
 .card-title-col {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  gap: 2px;
 }
 
 .card-name {
-  font-size: 15px;
+  font-size: 15.5px;
   font-weight: 900;
-  color: #ffffff;
-  line-height: 1.2;
+  color: var(--bone-bright);
+  line-height: 1.18;
 }
 
 .card-tag {
   font-size: 11.5px;
   font-weight: 800;
-  color: var(--card-accent, var(--text-muted));
+  color: var(--card-accent, var(--bone-muted));
 }
 
 .card-stats {
@@ -681,6 +975,10 @@ body {
   flex-direction: column;
   gap: 3px;
   min-height: 58px;
+  padding: 6px 8px;
+  background: rgba(16, 12, 22, 0.55);
+  border: 1.5px solid rgba(240, 230, 210, 0.08);
+  border-radius: 8px;
 }
 
 .card-stat-line {
@@ -698,40 +996,46 @@ body {
 }
 
 .card-stat-line.neutral {
-  color: #d4d6e0;
+  color: var(--bone);
 }
 
 .card-buy-btn {
   width: 100%;
   height: 36px;
-  border: 2.5px solid #000000;
-  border-radius: 7px;
-  background: #272731;
-  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 2.5px solid var(--outline);
+  border-radius: 9px;
+  background: linear-gradient(180deg, #322842 0%, #241c31 100%);
+  color: var(--amber-bright);
+  box-shadow: 0 2.5px 0 var(--outline);
   font-family: var(--font-ui);
   font-size: 13px;
   font-weight: 900;
   cursor: pointer;
-  transition: background-color 0.1s ease, color 0.1s ease, transform 0.08s ease;
+  transition: background 0.1s ease, color 0.1s ease, transform 0.08s ease;
 }
 
 .card-buy-btn:hover:not(:disabled) {
-  background: #ffffff;
-  color: #0b0a0c;
+  background: linear-gradient(180deg, var(--crimson-hi) 0%, var(--crimson) 100%);
+  color: var(--bone-bright);
 }
 
 .card-buy-btn:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: translateY(2px);
+  box-shadow: 0 0.5px 0 var(--outline);
 }
 
 .card-buy-btn.merge-btn {
-  background: #2c4a2e;
-  color: #9effa4;
+  background: linear-gradient(180deg, #375e3c 0%, #254229 100%);
+  color: #a8ffb2;
 }
 
 .card-buy-btn.merge-btn:hover:not(:disabled) {
-  background: var(--stat-pos);
-  color: #0b0a0c;
+  background: linear-gradient(180deg, #5ce073 0%, #39ad4d 100%);
+  color: var(--outline);
 }
 
 .card-buy-btn:disabled {
@@ -747,22 +1051,38 @@ body {
 }
 
 .shop-action-btn {
-  min-width: 150px;
+  min-width: 158px;
   height: 42px;
   font-size: 16px;
 }
 
-/* ==================== FLAT CHARCOAL MODALS (PAUSE & GAME OVER) ==================== */
-.flat-modal {
+#btn-reroll {
+  color: var(--amber-bright);
+}
+
+/* ==================== FUNGAL DEPTHS MODALS (PAUSE & GAME OVER) ==================== */
+.fungal-modal {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
   gap: 16px;
   padding: 26px 32px;
-  background: var(--card-bg);
-  border: 3.5px solid #000000;
-  border-radius: 12px;
+  background: linear-gradient(180deg, #261f32 0%, var(--charcoal) 100%);
+  border: 3.5px solid var(--outline);
+  border-radius: 16px;
+  box-shadow: 0 6px 0 var(--outline);
+  overflow: hidden;
+}
+
+.modal-accent-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  background: linear-gradient(90deg, var(--crimson) 0%, var(--amber) 50%, var(--crimson) 100%);
 }
 
 .compact-modal {
@@ -770,18 +1090,19 @@ body {
 }
 
 .gameover-modal {
-  width: min(460px, 92vw);
+  width: min(468px, 92vw);
 }
 
 .modal-title {
   font-size: 28px;
   font-weight: 900;
-  color: #ffffff;
+  color: var(--bone-bright);
   text-shadow:
-    -2px -2px 0 #000,
-    2px -2px 0 #000,
-    -2px 2px 0 #000,
-    2px 2px 0 #000;
+    -2px -2px 0 var(--outline),
+    2px -2px 0 var(--outline),
+    -2px 2px 0 var(--outline),
+    2px 2px 0 var(--outline),
+    0 3px 0 var(--outline);
 }
 
 .modal-actions {
@@ -807,22 +1128,23 @@ body {
   flex-direction: column;
   gap: 2px;
   padding: 8px 6px;
-  background: var(--card-slot);
-  border: 2.5px solid #000;
-  border-radius: 8px;
+  background: var(--charcoal-slot);
+  border: 2.5px solid var(--outline);
+  border-radius: 10px;
+  box-shadow: 0 2.5px 0 var(--outline);
 }
 
 .go-stat-label {
   font-size: 11.5px;
   font-weight: 800;
-  color: var(--text-muted);
+  color: var(--bone-muted);
 }
 
 .go-stat-val {
   font-size: 19px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
-  color: #ffffff;
+  color: var(--bone-bright);
 }
 
 .go-weapons-row {
@@ -845,12 +1167,12 @@ body {
 
 .portrait-hint-box {
   padding: 7px 14px;
-  background: var(--card-bg);
-  border: 2.5px solid #000;
-  border-radius: 8px;
+  background: var(--charcoal);
+  border: 2.5px solid var(--outline);
+  border-radius: 10px;
   font-size: 13px;
   font-weight: 800;
-  color: #ffffff;
+  color: var(--bone-bright);
   white-space: nowrap;
 }
 
@@ -874,49 +1196,71 @@ body {
       max(12px, env(safe-area-inset-left));
   }
 
-  .hud-bars-col {
-    width: 185px;
+  .level-orb {
+    width: 50px;
+    height: 50px;
+  }
+
+  .level-orb-label {
+    font-size: 8px;
+  }
+
+  .level-orb-num {
+    font-size: 18px;
+  }
+
+  .hp-branch-wrap {
+    margin-right: -12px;
+    padding-top: 3px;
     gap: 4px;
   }
 
-  .brotato-bar {
-    height: 24px;
-  }
-
-  .xp-bar {
+  .fungal-hp-bar {
+    width: 172px;
     height: 22px;
   }
 
-  .bar-text {
-    font-size: 12px;
-    line-height: 1;
-    padding-bottom: 1px;
+  .fungal-hp-text {
+    font-size: 11.5px;
+    padding-right: 10px;
   }
 
-  .xp-bar .bar-text {
+  .hud-mini-stats {
+    gap: 6px;
+    padding-right: 15px;
+  }
+
+  .mini-badge {
+    height: 23px;
+    padding: 0 7px 0 8px;
+  }
+
+  .mini-icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  .mini-num {
+    font-size: 12.5px;
+  }
+
+  .wave-crest {
+    min-width: 96px;
+    padding: 4px 14px 5px;
+    border-radius: 8px 8px 20px 20px;
+  }
+
+  .wave-crest-label {
     font-size: 11px;
   }
 
-  .bare-icon {
-    width: 17px;
-    height: 17px;
+  .wave-crest-timer {
+    font-size: 22px;
   }
 
-  .bare-num {
-    font-size: 15px;
-  }
-
-  .hud-wave-text {
-    font-size: 16px;
-  }
-
-  .hud-timer-big {
-    font-size: 30px;
-  }
-
-  .flat-tool-btn {
-    width: 32px;
-    height: 32px;
+  .fungal-tool-btn {
+    width: 34px;
+    height: 34px;
   }
 
   .icon-svg {
@@ -936,65 +1280,77 @@ body {
     height: 28px;
   }
 
+  .title-shroom-crest {
+    width: 44px;
+    height: 26px;
+  }
+
+  .title-kicker {
+    font-size: 11px;
+  }
+
   .game-title {
-    font-size: 40px;
+    font-size: 44px;
   }
 
   .start-menu-col {
-    gap: 12px;
+    gap: 13px;
   }
 
   .start-btn-stack {
-    width: 185px;
+    width: 192px;
     gap: 8px;
   }
 
-  .brotato-btn-white {
+  .fungal-btn-primary {
     height: 42px;
     font-size: 17px;
   }
 
-  .brotato-btn-dark {
+  .fungal-btn-dark {
     height: 36px;
     font-size: 14px;
   }
 
-  /* Compact 4-card shop tailored cleanly to 915x412 landscape */
+  /* Crisp 4-card shop tailored cleanly to 915x412 mobile landscape with BIG clear icon boxes! */
   .shop-shell {
     gap: 7px;
   }
 
   .shop-title {
-    font-size: 18px;
+    font-size: 19px;
   }
 
   .shop-sub {
-    font-size: 12px;
+    font-size: 11.5px;
   }
 
   .shop-shards-pill {
-    height: 28px;
+    height: 30px;
     font-size: 14px;
-    padding: 0 9px;
+    padding: 0 10px;
   }
 
   .weapon-slot-box {
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
   }
 
   .shop-cards {
-    gap: 8px;
+    gap: 9px;
   }
 
   .shop-card {
-    padding: 8px 9px;
+    padding: 9px 10px;
     gap: 6px;
+    border-radius: 12px;
   }
 
   .card-icon-box {
-    width: 38px;
-    height: 38px;
+    width: 50px;
+    height: 50px;
+    border-radius: 10px;
+    padding: 4px;
   }
 
   .card-name {
@@ -1006,7 +1362,8 @@ body {
   }
 
   .card-stats {
-    min-height: 46px;
+    min-height: 48px;
+    padding: 5px 7px;
     gap: 2px;
   }
 
@@ -1015,17 +1372,17 @@ body {
   }
 
   .card-buy-btn {
-    height: 30px;
+    height: 31px;
     font-size: 12px;
   }
 
   .shop-action-btn {
     height: 36px;
-    min-width: 132px;
+    min-width: 136px;
     font-size: 14.5px;
   }
 
-  .flat-modal {
+  .fungal-modal {
     padding: 18px 24px;
     gap: 12px;
   }

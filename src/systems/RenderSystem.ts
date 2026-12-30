@@ -13,7 +13,7 @@ import {
   drawSpawnRedX,
   drawWithSolidWhiteFlash,
 } from './BrotatoArt';
-import { ParticleSystem } from './ParticleSystem';
+import { ParticleLayer, ParticleSystem, SlashArc } from './ParticleSystem';
 
 export interface RenderWorldState {
   time: number;
@@ -30,21 +30,23 @@ export interface RenderWorldState {
 }
 
 /**
- * Brotato-Style High-Contrast 2D Cartoon Renderer (v0.5):
- * - Matte earthen gray-brown arena floor (#534a44 to #4a423d) with sparse pebbles & bold black boundary.
- * - Bold 3.5px-4px black outlines on Grumpy Cave Shroom, all 3 simplified enemies, and up to 6 orbiting weapons.
- * - Exact 75ms 100% solid #FFFFFF hit-flash silhouettes, pulsing red X spawn markers, LTR bold white damage numbers.
- * - Ultra-minimal flat semi-transparent virtual joystick.
+ * Fungal Depths High-Contrast 2D Cartoon Renderer (v0.6):
+ * Strict 4-layer depth separation:
+ *   Layer 1: Clean matte cavern floor (pebbles, cracks, subtle perimeter fungi), fluid splats, acid puddles & X telegraphs.
+ *   Layer 2: Ground particles (player & enemy walking dust, dash dust, spawn dust) — ALWAYS UNDERNEATH entities!
+ *   Layer 3: Y-sorted Enemies, Grumpy Cave Shroom player, real 2D Sprite orbiting weapons, tapered slash crescents & projectiles.
+ *   Layer 4: Top combat hit particles, shockwaves & bold LTR damage numbers.
  */
 export class RenderSystem {
   private readonly floorCanvas: HTMLCanvasElement;
   private readonly tintCanvas: HTMLCanvasElement;
   private readonly tintCtx: CanvasRenderingContext2D;
+  private readonly sortedEnemies: Enemy[] = [];
 
   constructor() {
     this.tintCanvas = document.createElement('canvas');
-    this.tintCanvas.width = 180;
-    this.tintCanvas.height = 180;
+    this.tintCanvas.width = 220;
+    this.tintCanvas.height = 220;
     const tCtx = this.tintCanvas.getContext('2d');
     if (!tCtx) {
       throw new Error('Could not initialize offscreen hit-flash buffer');
@@ -58,61 +60,77 @@ export class RenderSystem {
     const w = camera.viewportWidth;
     const h = camera.viewportHeight;
 
-    // 1. Clear viewport in screen space
+    // Screen-space clear
     camera.resetTransform(ctx);
     ctx.fillStyle = PALETTE.voidBg;
     ctx.fillRect(0, 0, w, h);
 
-    // 2. Enter world space
+    // Enter world space
     camera.applyTransform(ctx);
 
-    // Pre-baked matte earthy arena floor + bold black arena border
+    // ==================== LAYER 1: FLOOR, DETAILS, X MARKERS & FLUID SPLATTERS ====================
     ctx.drawImage(this.floorCanvas, 0, 0);
-
-    // Subtle fading enemy splat decals
     this.drawFloorDecals(ctx, camera, world.particles);
-
-    // Cartoon acid puddles
     this.drawAcidPuddles(ctx, camera, world.acidPuddles, world.time);
 
-    // Bold pulsing red X spawn telegraphs (0.8s)
     for (let i = 0; i < world.pendingBurrows.length; i++) {
       const b = world.pendingBurrows[i];
       if (!camera.isPointVisible(b.x, b.y, 48)) continue;
       drawSpawnRedX(ctx, b, world.time);
     }
 
-    // Charger ground telegraph lane
     this.drawChargerTelegraphs(ctx, camera, world.enemies, world.time);
 
-    // Green/gold cartoon shard/XP pickups
+    // ==================== LAYER 2: GROUND PARTICLES (FOOTSTEP DUST — STRICTLY UNDER ENTITIES!) ====================
+    this.drawShockwaves(ctx, world.particles, 'ground');
+    this.drawParticles(ctx, camera, world.particles, 'ground');
+
+    // Amber shard pickups resting on the cavern floor
     this.drawXpGems(ctx, camera, world.xpGems, world.time);
 
-    // Enemies sorted by Y for crisp 2.5D depth layering
-    this.drawEnemies(ctx, camera, world.enemies, world.time);
+    // ==================== LAYER 3: PLAYER, ENEMIES, WEAPONS, SLASH CRESCENTS & PROJECTILES ====================
+    this.sortedEnemies.length = 0;
+    for (let i = 0; i < world.enemies.length; i++) {
+      const e = world.enemies[i];
+      if (e.alive && camera.isPointVisible(e.x, e.y, e.radius + 64)) {
+        this.sortedEnemies.push(e);
+      }
+    }
+    this.sortedEnemies.sort((a, b) => a.y - b.y);
 
-    // Melee slash arcs & thrust streaks
+    // 3a. Enemies standing above (behind) player Y
+    const playerY = world.player.y;
+    let splitIdx = 0;
+    while (splitIdx < this.sortedEnemies.length && this.sortedEnemies[splitIdx].y < playerY) {
+      this.drawSingleEnemy(ctx, this.sortedEnemies[splitIdx], world.time);
+      splitIdx++;
+    }
+
+    // 3b. Tapered melee slash crescents & spear thrust streaks
     this.drawSlashArcs(ctx, world.particles);
     this.drawThrustLines(ctx, world.particles);
 
-    // Grumpy Cave Shroom player + orbiting Multi-Weapon slots (up to 6!)
+    // 3c. Grumpy Cave Shroom player (LOCKED art) + orbiting 2D Sprite Multi-Weapons
     this.drawPlayerAndWeapons(ctx, world.player, world.time);
 
-    // Ranged projectiles (Ember fireballs, Bone spines, Venom orbs, Enemy acid)
+    // 3d. Enemies standing below (in front of) player Y
+    for (let i = splitIdx; i < this.sortedEnemies.length; i++) {
+      this.drawSingleEnemy(ctx, this.sortedEnemies[i], world.time);
+    }
+
+    // 3e. Ranged projectiles
     for (let i = 0; i < world.projectiles.length; i++) {
       const p = world.projectiles[i];
       if (!p.alive || !camera.isPointVisible(p.x, p.y, 48)) continue;
       drawCartoonProjectile(ctx, p, world.time);
     }
 
-    // Shockwaves & cartoon particles (dust + droplets)
-    this.drawShockwaves(ctx, world.particles);
-    this.drawParticles(ctx, camera, world.particles);
-
-    // Bold white LTR damage numbers with thick black outline
+    // ==================== LAYER 4: TOP HIT EFFECTS & FLOATING DAMAGE NUMBERS ====================
+    this.drawShockwaves(ctx, world.particles, 'top');
+    this.drawParticles(ctx, camera, world.particles, 'top');
     this.drawFloatingTexts(ctx, world.particles);
 
-    // 3. Screen-space damage flash + ultra-minimal flat touch joystick
+    // Screen-space damage flash + Fungal Depths minimal touch joystick
     camera.resetTransform(ctx);
     if (world.damageVignetteAlpha > 0.01) {
       this.drawDamageFlash(ctx, w, h, world.damageVignetteAlpha);
@@ -124,8 +142,9 @@ export class RenderSystem {
   }
 
   /**
-   * Bakes the calm matte gray-brown arena floor (#574e48 -> #4a423d) with sparse small pebbles
-   * and an unmistakable thick black arena border.
+   * Bakes a crisp, clean, matte Fungal Depths arena floor with ZERO blurry dark oval water-stains.
+   * Features defined cartoon pebbles, light angular hairline cracks, and subtle muted moss/micro-fungi
+   * tucked strictly near the outer perimeter edges, all harmonized with the game's thick ink outline.
    */
   private bakeArenaFloor(): HTMLCanvasElement {
     const canvas = document.createElement('canvas');
@@ -144,17 +163,20 @@ export class RenderSystem {
       return seed / 4294967296;
     };
 
-    // Dark matte outer void frame around arena
+    // Deep charcoal-purple outer cavern void
     ctx.fillStyle = PALETTE.wallOuter;
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle chunky perimeter rim strip outside the walkable rectangle
+    // Chunky sculpted stone perimeter ledge outside the arena boundary
     ctx.fillStyle = PALETTE.wallRim;
+    ctx.strokeStyle = PALETTE.outline;
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.roundRect(pad - 14, pad - 14, W - (pad - 14) * 2, H - (pad - 14) * 2, 18);
+    ctx.roundRect(pad - 16, pad - 16, W - (pad - 16) * 2, H - (pad - 16) * 2, 20);
     ctx.fill();
+    ctx.stroke();
 
-    // Main walkable arena floor: calm matte earthy gray-brown (#534a44)
+    // Main walkable arena floor: clean uniform matte cavern earth-slate (NO dark blurry ovals!)
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(pad, pad, W - pad * 2, H - pad * 2, 14);
@@ -162,62 +184,174 @@ export class RenderSystem {
     ctx.fill();
     ctx.clip();
 
-    // Gentle flat matte tonal soil patches (#5a514a and #4a423d — zero noisy busy textures!)
-    for (let i = 0; i < 48; i++) {
-      const px = pad + rand() * (W - pad * 2);
-      const py = pad + rand() * (H - pad * 2);
-      const rx = 44 + rand() * 88;
-      const ry = 28 + rand() * 54;
-      ctx.fillStyle = i % 2 === 0 ? PALETTE.floorLight : PALETTE.floorDark;
-      ctx.globalAlpha = 0.42;
+    // Ultra-subtle crisp edge shading band strictly hugging the inner border walls (gives grounded depth)
+    const wallShade = 32;
+    ctx.fillStyle = 'rgba(20, 15, 26, 0.22)';
+    ctx.fillRect(pad, pad, W - pad * 2, wallShade);
+    ctx.fillRect(pad, H - pad - wallShade * 0.65, W - pad * 2, wallShade * 0.65);
+    ctx.fillRect(pad, pad, wallShade * 0.65, H - pad * 2);
+    ctx.fillRect(W - pad - wallShade * 0.65, pad, wallShade * 0.65, H - pad * 2);
+
+    // 1. Clean crisp cartoon cracks (sparse, light angular ink lines — zero smudge/blur!)
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < 34; i++) {
+      const cx = pad + 56 + rand() * (W - pad * 2 - 112);
+      const cy = pad + 56 + rand() * (H - pad * 2 - 112);
+      const ang = rand() * Math.PI * 2;
+      const len1 = 10 + rand() * 14;
+      const len2 = 8 + rand() * 12;
+      const bend = (rand() - 0.5) * 0.9;
+
+      const mx = cx + Math.cos(ang) * len1;
+      const my = cy + Math.sin(ang) * len1;
+      const ex = mx + Math.cos(ang + bend) * len2;
+      const ey = my + Math.sin(ang + bend) * len2;
+
+      // Subtle light stone bevel beside crack
+      ctx.strokeStyle = 'rgba(240, 230, 210, 0.08)';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.ellipse(px, py, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(cx, cy + 1.4);
+      ctx.lineTo(mx, my + 1.4);
+      ctx.lineTo(ex, ey + 1.4);
+      ctx.stroke();
+
+      // Crisp dark ink hairline crack
+      ctx.strokeStyle = 'rgba(18, 14, 22, 0.44)';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(mx, my);
+      ctx.lineTo(ex, ey);
+      if (i % 3 === 0) {
+        const branchA = ang + (rand() > 0.5 ? 0.95 : -0.95);
+        ctx.moveTo(mx, my);
+        ctx.lineTo(mx + Math.cos(branchA) * (6 + rand() * 7), my + Math.sin(branchA) * (6 + rand() * 7));
+      }
+      ctx.stroke();
     }
-    ctx.globalAlpha = 1;
 
-    // Spaced-out simple cartoon pebbles and tiny floor cracks (calm, clean, low visual clutter)
-    for (let i = 0; i < 72; i++) {
-      const px = pad + 26 + rand() * (W - pad * 2 - 52);
-      const py = pad + 26 + rand() * (H - pad * 2 - 52);
-      const r = 2.6 + rand() * 4.4;
+    // 2. Clean well-defined cartoon pebbles (grouped sparingly in 1–2 stone clusters with crisp outlines)
+    for (let i = 0; i < 64; i++) {
+      const px = pad + 34 + rand() * (W - pad * 2 - 68);
+      const py = pad + 34 + rand() * (H - pad * 2 - 68);
+      const stones = i % 4 === 0 ? 2 : 1;
 
-      if (i % 5 === 0) {
-        // Tiny simple crack mark
-        ctx.strokeStyle = PALETTE.pebbleDark;
-        ctx.lineWidth = 2;
-        ctx.lineCap = 'round';
+      for (let s = 0; s < stones; s++) {
+        const ox = s === 0 ? 0 : (rand() - 0.5) * 14;
+        const oy = s === 0 ? 0 : (rand() - 0.5) * 10;
+        const rx = (s === 0 ? 3.8 : 2.5) + rand() * 2.8;
+        const ry = rx * (0.62 + rand() * 0.16);
+        const rot = (rand() - 0.5) * 0.8;
+
+        ctx.save();
+        ctx.translate(px + ox, py + oy);
+        ctx.rotate(rot);
+
+        // Flat cel pebble body
+        ctx.fillStyle = (i + s) % 2 === 0 ? PALETTE.pebbleLight : PALETTE.pebbleDark;
+        ctx.strokeStyle = 'rgba(11, 10, 12, 0.56)';
+        ctx.lineWidth = 2.0;
         ctx.beginPath();
-        ctx.moveTo(px - 6, py);
-        ctx.lineTo(px, py + 2);
-        ctx.lineTo(px + 6, py - 1);
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
+
+        // Tiny crisp top highlight fleck on larger pebbles
+        if (rx > 4.6) {
+          ctx.fillStyle = 'rgba(240, 230, 210, 0.16)';
+          ctx.beginPath();
+          ctx.ellipse(-rx * 0.25, -ry * 0.28, rx * 0.36, ry * 0.24, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    // 3. Subtle, tiny muted moss tufts & miniature fungi strictly along the outer perimeter edges!
+    const perimeterSpots: { x: number; y: number }[] = [];
+    for (let i = 0; i < 42; i++) {
+      const side = i % 4;
+      let fx = pad + 40;
+      let fy = pad + 40;
+      if (side === 0) {
+        // Top edge
+        fx = pad + 44 + rand() * (W - pad * 2 - 88);
+        fy = pad + 18 + rand() * 44;
+      } else if (side === 1) {
+        // Bottom edge
+        fx = pad + 44 + rand() * (W - pad * 2 - 88);
+        fy = H - pad - 18 - rand() * 44;
+      } else if (side === 2) {
+        // Left edge
+        fx = pad + 18 + rand() * 48;
+        fy = pad + 44 + rand() * (H - pad * 2 - 88);
       } else {
-        // Simple flat pebble with subtle darker edge
-        ctx.fillStyle = i % 2 === 0 ? PALETTE.pebbleLight : PALETTE.pebbleDark;
-        ctx.strokeStyle = 'rgba(11, 10, 12, 0.38)';
-        ctx.lineWidth = 1.6;
+        // Right edge
+        fx = W - pad - 18 - rand() * 48;
+        fy = pad + 44 + rand() * (H - pad * 2 - 88);
+      }
+      perimeterSpots.push({ x: fx, y: fy });
+    }
+
+    for (let i = 0; i < perimeterSpots.length; i++) {
+      const { x, y } = perimeterSpots[i];
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.globalAlpha = 0.58; // Soft muted background detail so foreground entities always pop!
+
+      if (i % 3 === 0) {
+        // Tiny muted perimeter mushroom bud cluster (2 micro-caps with crisp dark ink outline)
+        const drawMicroShroom = (mx: number, my: number, r: number) => {
+          ctx.fillStyle = '#a89b8d';
+          ctx.strokeStyle = 'rgba(11, 10, 12, 0.72)';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.roundRect(mx - r * 0.35, my - r * 0.2, r * 0.7, r * 0.85, 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = PALETTE.edgeFungus;
+          ctx.beginPath();
+          ctx.ellipse(mx, my - r * 0.25, r, r * 0.62, 0, Math.PI, Math.PI * 2);
+          ctx.quadraticCurveTo(mx + r, my + r * 0.05, mx, my + r * 0.05);
+          ctx.quadraticCurveTo(mx - r, my + r * 0.05, mx - r, my - r * 0.25);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        };
+        drawMicroShroom(0, 0, 5.2 + rand() * 2.2);
+        drawMicroShroom(6.5, 2.5, 3.6 + rand() * 1.4);
+      } else {
+        // Tiny crisp muted cave-moss cluster (3 overlapping cel tufts with ink rim)
+        ctx.fillStyle = i % 2 === 0 ? PALETTE.edgeMoss : PALETTE.edgeMossHi;
+        ctx.strokeStyle = 'rgba(11, 10, 12, 0.65)';
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.ellipse(px, py, r * 1.2, r * 0.85, rand() * Math.PI, 0, Math.PI * 2);
+        ctx.arc(-4.5, 1.5, 4.2, 0, Math.PI * 2);
+        ctx.arc(4.5, 1.8, 3.8, 0, Math.PI * 2);
+        ctx.arc(0, -1.5, 5.0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
+      ctx.restore();
     }
 
     ctx.restore();
 
-    // Unmistakable thick black arena boundary border (classic Brotato readability)
+    // Unmistakable thick black arena boundary border matching the cartoon outline language
     ctx.strokeStyle = PALETTE.outline;
     ctx.lineWidth = 6.5;
     ctx.beginPath();
     ctx.roundRect(pad, pad, W - pad * 2, H - pad * 2, 14);
     ctx.stroke();
 
-    // Subtle crisp inner shadow edge along top wall for gentle depth
-    ctx.strokeStyle = 'rgba(11, 10, 12, 0.22)';
-    ctx.lineWidth = 4;
+    // Crisp subtle plum-bone corner accent rivets on the outer rim
+    ctx.strokeStyle = 'rgba(240, 230, 210, 0.1)';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(pad + 4, pad + 4, W - (pad + 4) * 2, H - (pad + 4) * 2, 11);
+    ctx.roundRect(pad - 9, pad - 9, W - (pad - 9) * 2, H - (pad - 9) * 2, 16);
     ctx.stroke();
 
     return canvas;
@@ -232,7 +366,7 @@ export class RenderSystem {
       const d = particles.decals[i];
       if (!camera.isPointVisible(d.x, d.y, d.radius + 16)) continue;
       const lifeRatio = clamp(d.lifetime / Math.max(0.1, d.maxLifetime), 0, 1);
-      const alpha = lifeRatio * 0.26;
+      const alpha = lifeRatio * 0.24;
       if (alpha < 0.02) continue;
 
       ctx.save();
@@ -240,7 +374,7 @@ export class RenderSystem {
       ctx.globalAlpha = alpha;
       ctx.fillStyle = d.color;
       ctx.beginPath();
-      ctx.ellipse(0, 4, d.radius * 0.9, d.radius * 0.56, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 4, d.radius * 0.85, d.radius * 0.52, 0, 0, Math.PI * 2);
       ctx.fill();
       for (let b = 0; b < d.blobs.length; b++) {
         const bl = d.blobs[b];
@@ -314,15 +448,15 @@ export class RenderSystem {
       ctx.translate(e.x, e.y);
       ctx.rotate(angle);
 
-      ctx.fillStyle = `rgba(232, 53, 53, ${0.18 + prog * 0.16})`;
-      ctx.strokeStyle = `rgba(11, 10, 12, ${0.55 * blink})`;
+      ctx.fillStyle = `rgba(201, 42, 83, ${0.18 + prog * 0.16})`;
+      ctx.strokeStyle = `rgba(11, 10, 12, ${0.58 * blink})`;
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.roundRect(0, -laneW * 0.5, len, laneW, 8);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = `rgba(232, 53, 53, ${0.32 + prog * 0.34})`;
+      ctx.fillStyle = `rgba(201, 42, 83, ${0.34 + prog * 0.36})`;
       ctx.beginPath();
       ctx.roundRect(0, -laneW * 0.5, len * prog, laneW, 8);
       ctx.fill();
@@ -353,78 +487,70 @@ export class RenderSystem {
       ctx.ellipse(0, r + 3 - bob, r * 0.85, r * 0.42, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Clean cartoon green/gold diamond shard with thick black outline
+      // Clean cartoon amber crystal shard with thick black outline
       ctx.fillStyle = g.color;
       ctx.strokeStyle = PALETTE.outline;
       ctx.lineWidth = 2.8;
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(0, -r * 1.25);
-      ctx.lineTo(r * 0.95, 0);
-      ctx.lineTo(0, r * 1.25);
-      ctx.lineTo(-r * 0.95, 0);
+      ctx.moveTo(0, -r * 1.28);
+      ctx.lineTo(r * 0.92, 0);
+      ctx.lineTo(0, r * 1.28);
+      ctx.lineTo(-r * 0.92, 0);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Crisp inner highlight
-      ctx.fillStyle = '#ffffff';
-      ctx.globalAlpha = 0.65;
+      // Crisp inner amber facet highlight
+      ctx.fillStyle = '#fff6cc';
+      ctx.globalAlpha = 0.72;
       ctx.beginPath();
-      ctx.arc(-r * 0.22, -r * 0.35, r * 0.24, 0, Math.PI * 2);
+      ctx.arc(-r * 0.22, -r * 0.35, r * 0.25, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();
     }
   }
 
-  private drawEnemies(
-    ctx: CanvasRenderingContext2D,
-    camera: Camera,
-    enemies: Enemy[],
-    time: number
-  ): void {
-    for (let i = 0; i < enemies.length; i++) {
-      const e = enemies[i];
-      if (!e.alive || !camera.isPointVisible(e.x, e.y, e.radius + 54)) continue;
+  private drawSingleEnemy(ctx: CanvasRenderingContext2D, e: Enemy, time: number): void {
+    const flash = e.hitFlashTimer > 0;
 
-      const flash = e.hitFlashTimer > 0;
+    ctx.save();
+    ctx.translate(e.x, e.y);
 
-      ctx.save();
-      ctx.translate(e.x, e.y);
+    // Ground contact shadow
+    ctx.fillStyle = 'rgba(11, 10, 12, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(0, e.radius * 0.82, e.radius * 1.08, e.radius * 0.46, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-      // Ground contact shadow
-      ctx.fillStyle = 'rgba(11, 10, 12, 0.34)';
-      ctx.beginPath();
-      ctx.ellipse(0, e.radius * 0.82, e.radius * 1.05, e.radius * 0.45, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (e.archetype === 'charger' && e.state === 'windup') {
-        const jitter = 1.5 + e.telegraphProgress * 3.2;
-        ctx.translate((Math.random() - 0.5) * jitter, (Math.random() - 0.5) * jitter);
-      }
-
-      // Draw bold cartoon insect (or 100% solid #FFFFFF flash for 75ms on hit!)
-      drawWithSolidWhiteFlash(ctx, this.tintCanvas, this.tintCtx, flash, (targetCtx) => {
-        drawCartoonEnemyLocal(targetCtx, e, time);
-      });
-
-      // Clean bold health bar on damaged Charger / Spitter
-      if (e.hp < e.maxHp && e.archetype !== 'swarmer') {
-        const bw = e.radius * 1.9;
-        const bh = 6;
-        const bx = -bw * 0.5;
-        const by = -e.radius - 16;
-        ctx.fillStyle = PALETTE.outline;
-        ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
-        ctx.fillStyle = '#332828';
-        ctx.fillRect(bx, by, bw, bh);
-        ctx.fillStyle = PALETTE.hpRed;
-        ctx.fillRect(bx, by, bw * clamp(e.hp / e.maxHp, 0, 1), bh);
-      }
-
-      ctx.restore();
+    if (e.archetype === 'charger' && e.state === 'windup') {
+      const jitter = 1.5 + e.telegraphProgress * 3.2;
+      ctx.translate((Math.random() - 0.5) * jitter, (Math.random() - 0.5) * jitter);
     }
+
+    // Draw real 2D cartoon insect sprite (or 100% solid #FFFFFF flash for 75ms on hit!)
+    drawWithSolidWhiteFlash(ctx, this.tintCanvas, this.tintCtx, flash, (targetCtx) => {
+      drawCartoonEnemyLocal(targetCtx, e, time);
+    });
+
+    // Clean bold Fungal Crimson health bar on damaged Charger / Spitter
+    if (e.hp < e.maxHp && e.archetype !== 'swarmer') {
+      const bw = e.radius * 1.9;
+      const bh = 6;
+      const bx = -bw * 0.5;
+      const by = -e.radius - 18;
+      ctx.fillStyle = PALETTE.outline;
+      ctx.beginPath();
+      ctx.roundRect(bx - 2, by - 2, bw + 4, bh + 4, 3);
+      ctx.fill();
+      ctx.fillStyle = PALETTE.charcoalPurple;
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.fillStyle = PALETTE.fungalCrimson;
+      ctx.fillRect(bx, by, bw * clamp(e.hp / e.maxHp, 0, 1), bh);
+    }
+
+    ctx.restore();
   }
 
   private drawPlayerAndWeapons(ctx: CanvasRenderingContext2D, player: Player, time: number): void {
@@ -432,7 +558,7 @@ export class RenderSystem {
     const invulnBlink =
       !player.isDashing && player.invulnTimer > 0 && Math.floor(time * 22) % 2 === 0;
 
-    // 1. Draw weapons positioned behind the player (slotY < player.y)
+    // 1. Weapons behind the player (slotY < player.y)
     for (let i = 0; i < player.weapons.length; i++) {
       const w = player.weapons[i];
       if (w.slotY < player.y - 2) {
@@ -440,19 +566,19 @@ export class RenderSystem {
       }
     }
 
-    // 2. Draw Grumpy Cave Shroom player
+    // 2. Grumpy Cave Shroom player (LOCKED art style reference)
     ctx.save();
     ctx.translate(player.x, player.y);
 
-    // Flat cartoon shadow beneath feet
+    // Flat cartoon contact shadow beneath feet
     ctx.fillStyle = 'rgba(11, 10, 12, 0.38)';
     ctx.beginPath();
     ctx.ellipse(0, 17.5, 19, 8.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle crisp white outline ring during dash i-frames
+    // Subtle crisp warm-bone dash ring during dash i-frames
     if (player.isDashing) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.strokeStyle = 'rgba(240, 230, 210, 0.8)';
       ctx.lineWidth = 3.2;
       ctx.beginPath();
       ctx.arc(0, 0, player.radius + 10, 0, Math.PI * 2);
@@ -469,7 +595,7 @@ export class RenderSystem {
 
     ctx.restore();
 
-    // 3. Draw weapons positioned at/in front of the player (slotY >= player.y)
+    // 3. Weapons at/in front of the player (slotY >= player.y)
     for (let i = 0; i < player.weapons.length; i++) {
       const w = player.weapons[i];
       if (w.slotY >= player.y - 2) {
@@ -478,30 +604,142 @@ export class RenderSystem {
     }
   }
 
+  /**
+   * Crisp Tapered Ink/Bone Slash Crescent (replaces old chunky gray donut semicircle!):
+   * - Sweeping Scythe: single sharp razor-pointed tapered bone crescent with bold black ink outline,
+   *   gleaming white cutting rim, and thin ink speed-lines tucked inside the curve.
+   * - Fast Claw: three sleek parallel razor-tapered claw-rake crescents snapping cleanly across the arc!
+   */
   private drawSlashArcs(ctx: CanvasRenderingContext2D, particles: ParticleSystem): void {
     for (let i = 0; i < particles.slashArcs.length; i++) {
       const sl = particles.slashArcs[i];
       const ratio = clamp(sl.lifetime / sl.maxLifetime, 0, 1);
-      const halfSpan = sl.arcSpan * 0.5;
-      const a0 = sl.angle - halfSpan;
-      const a1 = sl.angle + halfSpan;
+      const fade = Math.pow(ratio, 0.72);
+      const progress = 1 - ratio;
 
       ctx.save();
       ctx.translate(sl.x, sl.y);
-      ctx.globalAlpha = ratio * 0.82;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
 
-      ctx.beginPath();
-      ctx.arc(0, 0, sl.outerRadius, a0, a1);
-      ctx.arc(0, 0, sl.innerRadius + (1 - ratio) * 14, a1, a0, true);
-      ctx.closePath();
+      if (sl.style === 'slash') {
+        // 3 sleek parallel tapered claw-rake slashes
+        const offsets = [-11, 0, 11];
+        for (let c = 0; c < offsets.length; c++) {
+          const rOuter = sl.outerRadius + offsets[c] * 0.75 + progress * 7;
+          const maxThick = (c === 1 ? 11.5 : 8.0) * (0.28 + 0.72 * ratio);
+          const spanScale = c === 1 ? 1.0 : 0.86;
+          this.drawTaperedCrescent(
+            ctx,
+            sl,
+            rOuter,
+            maxThick,
+            sl.arcSpan * spanScale,
+            c === 1 ? '#ffffff' : '#ff99b0',
+            fade * (c === 1 ? 0.94 : 0.82),
+            2.2
+          );
+        }
+      } else {
+        // Bone Scythe: bold, razor-pointed tapered Bone/Ink Crescent!
+        const rOuter = sl.outerRadius + progress * 10;
+        const maxThick = Math.min(26, sl.outerRadius * 0.22) * (0.2 + 0.8 * ratio);
+        this.drawTaperedCrescent(
+          ctx,
+          sl,
+          rOuter,
+          maxThick,
+          sl.arcSpan,
+          PALETTE.warmBone,
+          fade * 0.94,
+          2.8
+        );
 
-      ctx.fillStyle = sl.color;
-      ctx.fill();
-      ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
+        // Bright gleaming white leading-edge inner razor highlight
+        this.drawTaperedCrescent(
+          ctx,
+          sl,
+          rOuter - 2.2,
+          maxThick * 0.36,
+          sl.arcSpan * 0.78,
+          '#ffffff',
+          fade * 0.9,
+          0
+        );
+
+        // Crisp subtle ink motion streak tucked cleanly behind the bone crescent
+        const trailSpan = sl.arcSpan * 0.72;
+        const half = trailSpan * 0.5;
+        const trailR = rOuter - maxThick * 1.15;
+        ctx.globalAlpha = fade * 0.42;
+        ctx.strokeStyle = PALETTE.outline;
+        ctx.lineWidth = 2.4 * ratio;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(18, trailR), sl.angle - half, sl.angle + half * 0.75);
+        ctx.stroke();
+      }
+
       ctx.restore();
     }
+  }
+
+  private drawTaperedCrescent(
+    ctx: CanvasRenderingContext2D,
+    sl: SlashArc,
+    outerRadius: number,
+    maxThickness: number,
+    arcSpan: number,
+    fillColor: string,
+    alpha: number,
+    outlineWidth: number
+  ): void {
+    const steps = 18;
+    const halfSpan = arcSpan * 0.5;
+    const startA = sl.angle - sl.dir * halfSpan;
+    const endA = sl.angle + sl.dir * halfSpan;
+
+    const outerPts: { x: number; y: number }[] = [];
+    const innerPts: { x: number; y: number }[] = [];
+
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps; // 0 = trailing needle tip, 1 = leading razor tip
+      const a = startA + (endA - startA) * t;
+      // Asymmetric blade taper: needle-sharp at both ends (sin=0), fullest near leading cutting edge (t ~ 0.68)
+      const envelope = Math.sin(t * Math.PI);
+      const leadBias = 0.25 + 0.75 * Math.pow(t, 0.58);
+      const thickness = maxThickness * Math.pow(envelope, 0.78) * leadBias;
+
+      // Outer edge curves slightly outward in the meat of the swing
+      const rOut = outerRadius - (1 - envelope) * 4.5;
+      const rIn = Math.max(14, rOut - thickness);
+
+      const cos = Math.cos(a);
+      const sin = Math.sin(a);
+      outerPts.push({ x: cos * rOut, y: sin * rOut });
+      innerPts.push({ x: cos * rIn, y: sin * rIn });
+    }
+
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.beginPath();
+    ctx.moveTo(outerPts[0].x, outerPts[0].y);
+    for (let s = 1; s <= steps; s++) {
+      ctx.lineTo(outerPts[s].x, outerPts[s].y);
+    }
+    for (let s = steps - 1; s >= 1; s--) {
+      ctx.lineTo(innerPts[s].x, innerPts[s].y);
+    }
+    ctx.closePath();
+
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+
+    if (outlineWidth > 0) {
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = outlineWidth;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private drawThrustLines(ctx: CanvasRenderingContext2D, particles: ParticleSystem): void {
@@ -512,14 +750,14 @@ export class RenderSystem {
       ctx.globalAlpha = ratio * 0.88;
       ctx.lineCap = 'round';
       ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = 9 * ratio;
+      ctx.lineWidth = 8.5 * ratio;
       ctx.beginPath();
       ctx.moveTo(tl.x1, tl.y1);
       ctx.lineTo(tl.x2, tl.y2);
       ctx.stroke();
 
-      ctx.strokeStyle = tl.color;
-      ctx.lineWidth = 4.5 * ratio;
+      ctx.strokeStyle = PALETTE.warmBone;
+      ctx.lineWidth = 4.2 * ratio;
       ctx.beginPath();
       ctx.moveTo(tl.x1, tl.y1);
       ctx.lineTo(tl.x2, tl.y2);
@@ -528,9 +766,14 @@ export class RenderSystem {
     }
   }
 
-  private drawShockwaves(ctx: CanvasRenderingContext2D, particles: ParticleSystem): void {
+  private drawShockwaves(
+    ctx: CanvasRenderingContext2D,
+    particles: ParticleSystem,
+    layer: ParticleLayer
+  ): void {
     for (let i = 0; i < particles.shockwaves.length; i++) {
       const s = particles.shockwaves[i];
+      if (s.layer !== layer) continue;
       const alpha = clamp(s.lifetime / s.maxLifetime, 0, 1);
       ctx.save();
       ctx.globalAlpha = alpha * 0.78;
@@ -552,15 +795,17 @@ export class RenderSystem {
   private drawParticles(
     ctx: CanvasRenderingContext2D,
     camera: Camera,
-    particles: ParticleSystem
+    particles: ParticleSystem,
+    layer: ParticleLayer
   ): void {
     for (let i = 0; i < particles.particles.length; i++) {
       const p = particles.particles[i];
+      if (p.layer !== layer) continue;
       if (!camera.isPointVisible(p.x, p.y, 18)) continue;
 
       ctx.save();
       ctx.globalAlpha = clamp(p.alpha, 0, 1);
-      const r = p.shape === 'dust' ? p.size * (0.6 + 0.55 * (1 - p.alpha)) : p.size;
+      const r = p.shape === 'dust' ? p.size * (0.62 + 0.55 * (1 - p.alpha)) : p.size;
 
       ctx.fillStyle = p.color;
       ctx.beginPath();
@@ -577,7 +822,7 @@ export class RenderSystem {
   }
 
   /**
-   * Bold white damage numbers with thick black outline, strictly formatted LTR so digits & minus signs never flip.
+   * Bold warm-bone/white damage numbers with thick black outline, strictly formatted LTR.
    */
   private drawFloatingTexts(ctx: CanvasRenderingContext2D, particles: ParticleSystem): void {
     ctx.save();
@@ -614,33 +859,35 @@ export class RenderSystem {
     const cy = height * 0.5;
     const outerR = Math.hypot(cx, cy);
     const dmgGrad = ctx.createRadialGradient(cx, cy, outerR * 0.45, cx, cy, outerR);
-    dmgGrad.addColorStop(0, 'rgba(217, 56, 56, 0)');
-    dmgGrad.addColorStop(1, `rgba(217, 56, 56, ${damageAlpha * 0.48})`);
+    dmgGrad.addColorStop(0, 'rgba(201, 42, 83, 0)');
+    dmgGrad.addColorStop(1, `rgba(201, 42, 83, ${damageAlpha * 0.5})`);
     ctx.fillStyle = dmgGrad;
     ctx.fillRect(0, 0, width, height);
   }
 
   /**
-   * Ultra-simple flat Brotato touch joystick:
-   * Just a semi-transparent outer circle and a clean inner dot following the thumb — zero carvings/ornaments.
+   * Minimal Fungal Depths virtual touch joystick:
+   * Clean charcoal-purple translucent pad + warm-bone ring & thumb dot.
    */
   private drawMinimalJoystick(ctx: CanvasRenderingContext2D, joy: TouchJoystickState): void {
     ctx.save();
 
-    // Flat semi-transparent outer ring
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
-    ctx.lineWidth = 2.5;
+    ctx.fillStyle = 'rgba(26, 22, 33, 0.34)';
+    ctx.strokeStyle = 'rgba(240, 230, 210, 0.44)';
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.arc(joy.originX, joy.originY, joy.maxRadius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Flat inner moving thumb dot
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+    // Inner moving thumb knob with subtle crimson-bone rim
+    ctx.fillStyle = 'rgba(240, 230, 210, 0.78)';
+    ctx.strokeStyle = 'rgba(201, 42, 83, 0.7)';
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.arc(joy.currentX, joy.currentY, 20, 0, Math.PI * 2);
+    ctx.arc(joy.currentX, joy.currentY, 19, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
 
     ctx.restore();
   }

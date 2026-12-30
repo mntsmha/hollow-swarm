@@ -14,7 +14,9 @@ import { UIManager } from '../ui/UIManager';
 import { Camera } from './Camera';
 import { GameLoop } from './GameLoop';
 import { InputManager } from './InputManager';
-import { GameState, RunStats, ShopOffer } from './types';
+import { EnemyArchetypeId, GameState, RunStats, ShopOffer, clamp, normalize, randRange } from './types';
+
+let nextAttractBurrowId = 90000;
 
 export class Game {
   private readonly canvas: HTMLCanvasElement;
@@ -40,6 +42,11 @@ export class Game {
   private dashesUsed = 0;
   private waveClearTimer = 0;
   private damageVignetteAlpha = 0;
+
+  // Live Start Screen Attract-Mode state
+  private attractSpawnTimer = 0.8;
+  private attractOrbitAngle = 0;
+  private attractWaveIdx = 0;
 
   private shopOffers: ShopOffer[] = [];
   private rerollCount = 0;
@@ -112,10 +119,61 @@ export class Game {
     window.addEventListener('resize', this.handleResize);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
-    // Showcase the Grumpy Cave Shroom cleanly on the open left half while menu sits on the right (RTL)
-    this.camera.snapTo(this.player.x + 125, this.player.y, ARENA_CONFIG);
+    // Launch live auto-battle attract mode in the arena background behind the Start Screen!
+    this.setupMenuAttractMode();
     this.setState('MENU');
     this.loop.start();
+  }
+
+  /**
+   * Initializes a lively, self-playing arena battle in the Start Screen background
+   * showcasing the Grumpy Cave Shroom, real 2D weapon sprites, tapered scythe slashes,
+   * and all 3 cartoon insect enemies!
+   */
+  private setupMenuAttractMode(): void {
+    const cx = ARENA_CONFIG.width * 0.5;
+    const cy = ARENA_CONFIG.height * 0.5;
+
+    this.player = new Player(cx, cy);
+    // Showcase a rich 4-weapon loadout (Bone Scythe, Ember Launcher, Mushroom Spear, Venom Wand)
+    this.player.weapons.length = 0;
+    this.player.addWeapon('bone_scythe', 2);
+    this.player.addWeapon('ember_launcher', 1);
+    this.player.addWeapon('mushroom_spear', 1);
+    this.player.addWeapon('venom_wand', 1);
+    this.player.updateWeaponSlots();
+
+    this.enemies = [];
+    this.projectiles = [];
+    this.acidPuddles = [];
+    this.xpGems = [];
+    this.particles.clear();
+    this.waves.clearBurrows();
+    this.attractSpawnTimer = 0.7;
+    this.attractOrbitAngle = 0.4;
+    this.attractWaveIdx = 0;
+
+    // Seed an immediate lively ring of cartoon insects so the very first frame is in motion
+    const initialSpawns: { arch: EnemyArchetypeId; angle: number; dist: number }[] = [
+      { arch: 'swarmer', angle: 2.3, dist: 210 },
+      { arch: 'swarmer', angle: 3.1, dist: 245 },
+      { arch: 'swarmer', angle: -2.2, dist: 225 },
+      { arch: 'spitter', angle: -1.4, dist: 290 },
+      { arch: 'charger', angle: 1.65, dist: 295 },
+    ];
+    for (const s of initialSpawns) {
+      this.enemies.push(
+        new Enemy(
+          s.arch,
+          cx + Math.cos(s.angle) * s.dist,
+          cy + Math.sin(s.angle) * s.dist,
+          0.95,
+          0.9
+        )
+      );
+    }
+
+    this.camera.snapTo(this.player.x + 120, this.player.y, ARENA_CONFIG);
   }
 
   public startNewRun(): void {
@@ -145,6 +203,7 @@ export class Game {
 
     this.setState('PLAYING');
     this.audio.playWaveStart();
+    this.ui.showWaveBanner(1);
     this.pushHudUpdate();
   }
 
@@ -152,6 +211,7 @@ export class Game {
     this.state = next;
     this.input.setGameplayActive(next === 'PLAYING' || next === 'WAVE_CLEAR');
     this.audio.setBgmDucked(next !== 'PLAYING');
+    this.audio.setSfxSilenced(next === 'MENU');
     this.ui.setState(next);
   }
 
@@ -267,7 +327,7 @@ export class Game {
 
     this.setState('PLAYING');
     this.audio.playWaveStart();
-    this.particles.spawnShockwave(this.player.x, this.player.y, 110, PALETTE.xpGreen, 4, 0.3);
+    this.particles.spawnShockwave(this.player.x, this.player.y, 110, PALETTE.sporeViolet, 4, 0.3, 'ground');
     this.ui.showWaveBanner(nextWave.wave);
     this.pushHudUpdate();
   }
@@ -278,7 +338,7 @@ export class Game {
     this.audio.playWaveClear();
     this.ui.showWaveClearBanner(this.waves.currentWave);
     this.camera.addTrauma(0.18);
-    this.particles.spawnShockwave(this.player.x, this.player.y, 380, PALETTE.white, 4, 0.45);
+    this.particles.spawnShockwave(this.player.x, this.player.y, 380, PALETTE.warmBone, 4, 0.45, 'top');
 
     this.waves.clearBurrows();
     for (let i = 0; i < this.enemies.length; i++) {
@@ -301,7 +361,7 @@ export class Game {
         new XpGem(
           e.x,
           e.y,
-          Math.max(4, Math.round(e.def.xpValue * 0.5)),
+          Math.max(2, Math.round(e.def.xpValue * 0.5)),
           Math.max(1, Math.round(e.def.shardValue * 0.6)),
           'small'
         )
@@ -319,7 +379,7 @@ export class Game {
   private triggerGameOver(): void {
     this.audio.playGameOver();
     this.camera.addTrauma(0.55);
-    this.particles.spawnExplosion(this.player.x, this.player.y, 110, PALETTE.hpRed, PALETTE.white);
+    this.particles.spawnExplosion(this.player.x, this.player.y, 110, PALETTE.fungalCrimson, PALETTE.warmBone);
 
     const stats: RunStats = {
       wave: this.waves.currentWave,
@@ -335,6 +395,171 @@ export class Game {
     this.setState('GAMEOVER');
   }
 
+  private updateMenuAttractMode(dt: number): void {
+    const cx = ARENA_CONFIG.width * 0.5;
+    const cy = ARENA_CONFIG.height * 0.5;
+    this.attractOrbitAngle += dt * 0.65;
+
+    // Gentle figure-8 patrol target around arena center
+    const targetX = cx + Math.cos(this.attractOrbitAngle) * 195;
+    const targetY = cy + Math.sin(this.attractOrbitAngle * 2) * 105;
+    let steerX = (targetX - this.player.x) * 0.012;
+    let steerY = (targetY - this.player.y) * 0.012;
+
+    // Smart kiting repulsion from nearby enemies & enemy acid projectiles
+    let closestThreatDist = Infinity;
+    let threatX = 0;
+    let threatY = 0;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (!e.alive) continue;
+      const dx = this.player.x - e.x;
+      const dy = this.player.y - e.y;
+      const d = Math.hypot(dx, dy);
+      if (d < closestThreatDist) {
+        closestThreatDist = d;
+        threatX = dx;
+        threatY = dy;
+      }
+      if (d < 155 && d > 1) {
+        const push = (1 - d / 155) * 2.4;
+        steerX += (dx / d) * push;
+        steerY += (dy / d) * push;
+      }
+    }
+
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const p = this.projectiles[i];
+      if (!p.alive || p.owner !== 'enemy') continue;
+      const dx = this.player.x - p.x;
+      const dy = this.player.y - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 105 && d > 1) {
+        steerX += (dx / d) * 2.6;
+        steerY += (dy / d) * 2.6;
+      }
+    }
+
+    const move = normalize(steerX, steerY);
+    if (closestThreatDist < 76 && this.player.dashCooldownTimer <= 0) {
+      const dashDir = normalize(threatX, threatY);
+      if (this.player.tryDash(dashDir.x, dashDir.y)) {
+        this.particles.spawnDashBurst(
+          this.player.x,
+          this.player.y,
+          this.player.dashDirX,
+          this.player.dashDirY
+        );
+      }
+    }
+
+    // Move at calm ~74% speed so the background combat feels graceful and pleasant to watch
+    const emitStepDust = this.player.update(dt, move.x * 0.74, move.y * 0.74);
+    if (emitStepDust) {
+      this.particles.spawnFootstepDust(this.player.x, this.player.y, this.player.vx, this.player.vy);
+    }
+
+    // Update pulsing red-X spawn markers in background battle
+    for (let i = this.waves.pendingBurrows.length - 1; i >= 0; i--) {
+      const b = this.waves.pendingBurrows[i];
+      b.elapsed += dt;
+      if (b.elapsed >= b.duration) {
+        const enemy = new Enemy(b.archetype, b.x, b.y, b.hpMultiplier, b.speedMultiplier);
+        this.enemies.push(enemy);
+        this.particles.spawnSpawnPop(b.x, b.y, enemy.def.accentColor, enemy.radius);
+        this.waves.pendingBurrows.splice(i, 1);
+      }
+    }
+
+    // Maintain a lively stream of 5–7 cartoon bugs in the showcase arena
+    this.attractSpawnTimer -= dt;
+    const totalActive = this.enemies.length + this.waves.pendingBurrows.length;
+    if (this.attractSpawnTimer <= 0 && totalActive < 7) {
+      this.attractSpawnTimer = 1.65;
+      const toSpawn = Math.min(2, 7 - totalActive);
+      const pad = ARENA_CONFIG.wallPadding + 48;
+      for (let s = 0; s < toSpawn; s++) {
+        this.attractWaveIdx += 1;
+        const arch: EnemyArchetypeId =
+          this.attractWaveIdx % 7 === 0
+            ? 'charger'
+            : this.attractWaveIdx % 4 === 0
+              ? 'spitter'
+              : 'swarmer';
+        const ang = Math.random() * Math.PI * 2;
+        const d = randRange(220, 320);
+        const sx = clamp(this.player.x + Math.cos(ang) * d, pad, ARENA_CONFIG.width - pad);
+        const sy = clamp(this.player.y + Math.sin(ang) * d, pad, ARENA_CONFIG.height - pad);
+        this.waves.pendingBurrows.push({
+          id: nextAttractBurrowId++,
+          archetype: arch,
+          x: sx,
+          y: sy,
+          elapsed: 0,
+          duration: GAME_FEEL_CONFIG.burrowTelegraphDuration,
+          hpMultiplier: 0.9,
+          speedMultiplier: 0.88,
+          seed: Math.random() * Math.PI * 2,
+        });
+      }
+    }
+
+    // Enemy AI
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (!e.alive) {
+        this.enemies.splice(i, 1);
+        continue;
+      }
+      const ev = e.update(dt, this.player.x, this.player.y, this.player.vx, this.player.vy);
+      if (ev) {
+        this.handleEnemyAction(ev);
+      }
+    }
+
+    // Real combat, projectiles & pickups in attract mode (no game over, no trauma spam)
+    const combatCtx: CombatContext = {
+      player: this.player,
+      enemies: this.enemies,
+      projectiles: this.projectiles,
+      acidPuddles: this.acidPuddles,
+      xpGems: this.xpGems,
+      particles: this.particles,
+      camera: this.camera,
+      loop: this.loop,
+      audio: this.audio,
+      onKill: () => undefined,
+      onDamageDealt: () => undefined,
+    };
+
+    this.combat.update(dt, combatCtx);
+
+    for (let i = 0; i < this.projectiles.length; i++) {
+      this.projectiles[i].update(dt);
+    }
+    for (let i = 0; i < this.xpGems.length; i++) {
+      this.xpGems[i].update(dt, this.player.x, this.player.y, 175);
+    }
+
+    this.collision.update(dt, combatCtx, this.combat, {
+      onPlayerDamaged: () => {
+        // Keep attract-mode mushroom healthy & zero red vignette on title screen
+        this.player.hp = this.player.maxHp;
+        this.damageVignetteAlpha = 0;
+      },
+      onPlayerLevelUp: () => undefined,
+    });
+    this.player.hp = this.player.maxHp;
+
+    // Keep gem count tidy in long menu idle sessions
+    if (this.xpGems.length > 18) {
+      this.xpGems.splice(0, this.xpGems.length - 18);
+    }
+
+    this.particles.update(dt);
+    this.camera.update(dt, this.player.x + 120, this.player.y, 0, 0, ARENA_CONFIG);
+  }
+
   private fixedUpdate(dt: number): void {
     this.elapsedTime += dt;
 
@@ -343,13 +568,7 @@ export class Game {
     }
 
     if (this.state === 'MENU') {
-      // Gentle living showcase of the Grumpy Cave Shroom idling & breathing with orbiting weapons
-      this.player.walkPhase += dt * 2.2;
-      this.player.strideAmount = 0.25;
-      this.player.isMoving = true;
-      this.player.lookAngle = Math.sin(this.elapsedTime * 1.1) * 0.45;
-      this.player.updateWeaponSlots();
-      this.camera.update(dt, this.player.x + 125, this.player.y, 0, 0, ARENA_CONFIG);
+      this.updateMenuAttractMode(dt);
       return;
     }
 
@@ -496,8 +715,10 @@ export class Game {
     if (event.type === 'charge_telegraph') {
       this.audio.playChargerTelegraph();
     } else if (event.type === 'charge_launch') {
-      this.camera.addTrauma(0.14);
-      this.particles.spawnShockwave(event.x, event.y, 44, PALETTE.crimson, 3, 0.22);
+      if (this.state === 'PLAYING') {
+        this.camera.addTrauma(0.14);
+      }
+      this.particles.spawnShockwave(event.x, event.y, 44, PALETTE.crimson, 3, 0.22, 'ground');
       this.particles.spawnDustPuff(event.x, event.y, -event.dirX, -event.dirY, true);
     } else if (event.type === 'charge_dust') {
       this.particles.spawnDustPuff(event.x, event.y, event.dirX, event.dirY, event.heavy);

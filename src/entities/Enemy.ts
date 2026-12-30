@@ -68,6 +68,7 @@ export class Enemy {
   public chargeBackstep = 0;
   public chargeBrakeTimer = 0;
   public chargeDustTimer = 0;
+  public stepDustTimer = 0.25;
 
   // Spitter sac inflation & recoil state
   public spitChargeRatio = 0;
@@ -215,6 +216,22 @@ export class Enemy {
 
     const gaitScale = this.archetype === 'charger' ? 0.16 : this.archetype === 'spitter' ? 0.22 : 0.32;
     this.animPhase += stepped * gaitScale + dt * 2.2;
+
+    if (!event && actualSpeed > 45) {
+      this.stepDustTimer -= dt;
+      if (this.stepDustTimer <= 0) {
+        this.stepDustTimer = this.archetype === 'charger' ? 0.26 : 0.55;
+        const inv = 1 / Math.max(1, actualSpeed);
+        event = {
+          type: 'charge_dust',
+          x: this.x,
+          y: this.y + this.radius * 0.45,
+          dirX: -(this.x - prevX) * inv,
+          dirY: -(this.y - prevY) * inv,
+          heavy: this.archetype === 'charger' && this.state === 'charge',
+        };
+      }
+    }
 
     return event;
   }

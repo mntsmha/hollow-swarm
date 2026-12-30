@@ -6,11 +6,11 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#24201d" />
+    <meta name="theme-color" content="#1a1621" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="description" content="سرب الأعماق — لعبة بقاء وموجات سريعة بتعدد الأسلحة." />
+    <meta name="description" content="سرب الأعماق — لعبة بقاء وموجات سريعة في الأعماق الفطرية." />
     <title>سرب الأعماق</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -24,66 +24,84 @@
     <main id="app-root" class="app-root">
       <canvas id="game-canvas" class="game-canvas" aria-label="ساحة اللعب"></canvas>
 
-      <!-- Naked Brotato-Style RTL HUD (Zero Frames / Zero Boxes) -->
+      <!-- Original "Fungal Depths" (الأعماق الفطرية) RTL HUD -->
       <header id="hud-overlay" class="hud hidden" dir="rtl" aria-label="الحالة">
         <div class="hud-top">
-          <!-- Top-Right (RTL Start): Solid Red HP Bar + Green XP Bar + Bare Shards/Kills Row -->
-          <div class="hud-bars-col">
-            <div class="brotato-bar hp-bar" aria-label="الصحة">
-              <div id="hud-hp-fill" class="bar-fill hp-fill"></div>
-              <span id="hud-hp-text" class="bar-text" dir="ltr">100 / 100</span>
-            </div>
-
-            <div class="brotato-bar xp-bar" aria-label="الخبرة">
-              <div id="hud-xp-fill" class="bar-fill xp-fill"></div>
-              <span id="hud-level-text" class="bar-text">مستوى 1</span>
-            </div>
-
-            <div class="hud-bare-stats">
-              <div class="bare-stat" title="الشظايا">
-                <svg class="bare-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <polygon
-                    points="12,2 21,12 12,22 3,12"
-                    fill="#5ee864"
-                    stroke="#000"
-                    stroke-width="2.5"
-                    stroke-linejoin="round"
-                  />
+          <!-- Top-Right (RTL Start): Circular Level Emblem with Glowing XP Ring + Organic Fungal-Crimson HP Bar + Dark Shards/Kills Badges -->
+          <div class="hud-vitals-col">
+            <div class="hud-vitals-unit">
+              <!-- Prominent Circular Level Badge whose outer circumference IS the glowing XP ring -->
+              <div id="hud-level-orb" class="level-orb" aria-label="المستوى والخبرة">
+                <svg class="xp-ring-svg" viewBox="0 0 64 64" aria-hidden="true">
+                  <circle class="xp-ring-bg" cx="32" cy="32" r="27" />
+                  <circle id="hud-xp-ring" class="xp-ring-fill" cx="32" cy="32" r="27" />
                 </svg>
-                <span id="hud-shards" class="bare-num" dir="ltr">0</span>
+                <div class="level-orb-core">
+                  <span class="level-orb-label">مستوى</span>
+                  <span id="hud-level-text" class="level-orb-num" dir="ltr">1</span>
+                </div>
               </div>
 
-              <div class="bare-stat" title="القتل">
-                <svg class="bare-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    d="M12 3C7.6 3 4.5 6 4.5 10.2c0 2.5 1.3 4.5 3.2 5.6L7.2 20h9.6l-.5-4.2c1.9-1.1 3.2-3.1 3.2-5.6C19.5 6 16.4 3 12 3z"
-                    fill="#ffffff"
-                    stroke="#000"
-                    stroke-width="2.2"
-                    stroke-linejoin="round"
-                  />
-                  <circle cx="9.2" cy="10.2" r="1.5" fill="#000" />
-                  <circle cx="14.8" cy="10.2" r="1.5" fill="#000" />
-                </svg>
-                <span id="hud-kills" class="bare-num" dir="ltr">0</span>
+              <!-- Slim Organic Curved Fungal-Crimson Health Bar extending from the circular Level badge -->
+              <div class="hp-branch-wrap">
+                <div class="fungal-hp-bar" aria-label="الصحة">
+                  <div id="hud-hp-fill" class="fungal-hp-fill">
+                    <span class="hp-cap-shine" aria-hidden="true"></span>
+                  </div>
+                  <span id="hud-hp-text" class="fungal-hp-text" dir="ltr">100 / 100</span>
+                </div>
+
+                <!-- Sleek Dark Shards & Kills Mini-Badges directly underneath -->
+                <div class="hud-mini-stats">
+                  <div class="mini-badge amber-badge" title="الشظايا">
+                    <svg class="mini-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <polygon
+                        points="12,2 20,11 12,22 4,11"
+                        fill="#f5a623"
+                        stroke="#0b0a0c"
+                        stroke-width="2.4"
+                        stroke-linejoin="round"
+                      />
+                      <polygon points="12,4.5 16.5,11 12,11" fill="#ffe28a" />
+                    </svg>
+                    <span id="hud-shards" class="mini-num" dir="ltr">0</span>
+                  </div>
+
+                  <div class="mini-badge" title="القتل">
+                    <svg class="mini-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M12 3C7.6 3 4.5 6 4.5 10.2c0 2.5 1.3 4.5 3.2 5.6L7.2 20h9.6l-.5-4.2c1.9-1.1 3.2-3.1 3.2-5.6C19.5 6 16.4 3 12 3z"
+                        fill="#f0e6d2"
+                        stroke="#0b0a0c"
+                        stroke-width="2.2"
+                        stroke-linejoin="round"
+                      />
+                      <circle cx="9.2" cy="10.2" r="1.5" fill="#0b0a0c" />
+                      <circle cx="14.8" cy="10.2" r="1.5" fill="#0b0a0c" />
+                    </svg>
+                    <span id="hud-kills" class="mini-num" dir="ltr">0</span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
-          <!-- Top-Center: Floating Wave Label + Giant Bold Countdown Timer (ZERO Box/Frame) -->
+          <!-- Top-Center: Compact Sculpted Charcoal-Purple Wave Shield/Badge (ZERO duplicate wave text!) -->
           <div class="hud-center">
-            <div id="hud-wave-label" class="hud-wave-text">الموجة 1</div>
-            <div id="hud-wave-timer" class="hud-timer-big" dir="ltr">28</div>
+            <div id="hud-wave-crest" class="wave-crest">
+              <span id="hud-wave-label" class="wave-crest-label">الموجة 1</span>
+              <span id="hud-wave-timer" class="wave-crest-timer" dir="ltr">28</span>
+            </div>
           </div>
 
-          <!-- Top-Left (RTL End): Small Flat Dark Utility Buttons -->
+          <!-- Top-Left (RTL End): Charcoal-Purple Ink-Outlined Utility Buttons -->
           <div class="hud-tools">
-            <button id="btn-pause" class="flat-tool-btn" type="button" aria-label="إيقاف مؤقت" title="إيقاف مؤقت">
+            <button id="btn-pause" class="fungal-tool-btn" type="button" aria-label="إيقاف مؤقت" title="إيقاف مؤقت">
               <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M6.5 5h3.5v14H6.5V5zm7.5 0h3.5v14H14V5z" fill="currentColor" />
               </svg>
             </button>
-            <button id="btn-mute" class="flat-tool-btn" type="button" aria-label="الصوت" title="الصوت">
+            <button id="btn-mute" class="fungal-tool-btn" type="button" aria-label="الصوت" title="الصوت">
               <svg id="icon-sound-on" class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
                 <path
                   d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4.03v8.06A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z"
@@ -97,7 +115,7 @@
                 />
               </svg>
             </button>
-            <button id="btn-fullscreen" class="flat-tool-btn" type="button" aria-label="ملء الشاشة" title="ملء الشاشة">
+            <button id="btn-fullscreen" class="fungal-tool-btn" type="button" aria-label="ملء الشاشة" title="ملء الشاشة">
               <svg id="icon-fs-enter" class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
                 <path
                   d="M4 9V4h5v2H6v3H4zm14-3h-3V4h5v5h-2V6zM6 18h3v2H4v-5h2v3zm12-3h2v5h-5v-2h3v-3z"
@@ -114,12 +132,12 @@
           </div>
         </div>
 
-        <!-- Simple Wave Toast (no frames) -->
-        <div id="wave-banner" class="wave-toast hidden" aria-live="polite">
-          <span id="wave-banner-text" class="wave-toast-text">الموجة 1</span>
+        <!-- Wave Clear Victory Pill (only appears briefly at bottom-center on wave clear, never duplicates top wave label!) -->
+        <div id="wave-banner" class="wave-clear-toast hidden" aria-live="polite">
+          <span id="wave-banner-text" class="wave-clear-toast-text">انتهت الموجة 1</span>
         </div>
 
-        <!-- Fixed LTR Touch Controls Layer (Joystick LEFT half, Flat Icon-Only Dash Button RIGHT) -->
+        <!-- Fixed LTR Touch Controls Layer (Joystick LEFT half, Icon-Only Fungal Dash Button RIGHT) -->
         <div id="controls-layer" class="controls-layer" dir="ltr">
           <button id="btn-dash" class="dash-btn" type="button" aria-label="اندفاع">
             <svg class="dash-ring-svg" viewBox="0 0 88 88" aria-hidden="true">
@@ -134,7 +152,7 @@
               <path
                 d="M15 9 L29 18 L15 27 L19.5 18 Z"
                 fill="currentColor"
-                stroke="#000"
+                stroke="#0b0a0c"
                 stroke-width="2"
                 stroke-linejoin="round"
               />
@@ -143,19 +161,43 @@
         </div>
       </header>
 
-      <!-- Brotato-Style Side-Aligned Start Screen over Living Arena -->
+      <!-- Original "Fungal Depths" Start Screen over Live Auto-Battle Arena -->
       <section id="screen-start" class="screen-overlay start-screen" dir="rtl" aria-label="البداية">
         <div class="start-menu-col">
-          <h1 id="start-title" class="game-title">سرب الأعماق</h1>
+          <div class="title-crest-wrap">
+            <div class="title-emblem-row" aria-hidden="true">
+              <svg class="title-shroom-crest" viewBox="0 0 88 52">
+                <!-- Stylized Fungal Cap Crest + Floating Glowing Spores -->
+                <circle cx="12" cy="14" r="3.2" fill="#f5a623" stroke="#0b0a0c" stroke-width="2" />
+                <circle cx="76" cy="16" r="2.8" fill="#c985ff" stroke="#0b0a0c" stroke-width="2" />
+                <circle cx="68" cy="7" r="2.2" fill="#f5a623" />
+                <path
+                  d="M 18 36 C 17 14, 34 6, 44 6 C 54 6, 71 14, 70 36 C 69 41, 56 44, 44 44 C 32 44, 19 41, 18 36 Z"
+                  fill="#c92a53"
+                  stroke="#0b0a0c"
+                  stroke-width="4.5"
+                  stroke-linejoin="round"
+                />
+                <ellipse cx="36" cy="18" rx="14" ry="7" transform="rotate(-14 36 18)" fill="#e84a74" />
+                <ellipse cx="31" cy="27" rx="5.2" ry="4" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
+                <ellipse cx="46" cy="17" rx="5.5" ry="3.8" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
+                <ellipse cx="58" cy="28" rx="4.5" ry="3.4" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
+              </svg>
+              <span class="title-kicker">الأعماق الفطرية</span>
+            </div>
+            <h1 id="start-title" class="game-title">سرب الأعماق</h1>
+            <div class="title-ink-underline" aria-hidden="true"></div>
+          </div>
+
           <div class="start-btn-stack">
-            <button id="btn-start" class="brotato-btn-white" type="button">ابدأ</button>
-            <button id="btn-start-mute" class="brotato-btn-dark" type="button">الصوت: شغال</button>
-            <button id="btn-start-fullscreen" class="brotato-btn-dark" type="button">ملء الشاشة</button>
+            <button id="btn-start" class="fungal-btn-primary" type="button">ابدأ</button>
+            <button id="btn-start-mute" class="fungal-btn-dark" type="button">الصوت: شغال</button>
+            <button id="btn-start-fullscreen" class="fungal-btn-dark" type="button">ملء الشاشة</button>
           </div>
         </div>
       </section>
 
-      <!-- Brotato-Style Between-Wave Weapon & Upgrade Shop -->
+      <!-- Original "Fungal Depths" Between-Wave Weapon & Upgrade Shop -->
       <section
         id="screen-upgrade"
         class="screen-overlay modal-screen hidden"
@@ -171,14 +213,15 @@
 
             <div class="shop-status-group">
               <div class="shop-shards-pill" title="الشظايا">
-                <svg class="bare-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <svg class="mini-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <polygon
-                    points="12,2 21,12 12,22 3,12"
-                    fill="#5ee864"
-                    stroke="#000"
-                    stroke-width="2.5"
+                    points="12,2 20,11 12,22 4,11"
+                    fill="#f5a623"
+                    stroke="#0b0a0c"
+                    stroke-width="2.4"
                     stroke-linejoin="round"
                   />
+                  <polygon points="12,4.5 16.5,11 12,11" fill="#ffe28a" />
                 </svg>
                 <span id="shop-shards" dir="ltr">0</span>
               </div>
@@ -192,36 +235,38 @@
           <div id="shop-cards" class="shop-cards" role="list"></div>
 
           <div class="shop-footer">
-            <button id="btn-reroll" class="brotato-btn-dark shop-action-btn" type="button">تبديل (5)</button>
-            <button id="btn-next-wave" class="brotato-btn-white shop-action-btn" type="button">الموجة 2</button>
+            <button id="btn-reroll" class="fungal-btn-dark shop-action-btn" type="button">تبديل (5)</button>
+            <button id="btn-next-wave" class="fungal-btn-primary shop-action-btn" type="button">الموجة 2</button>
           </div>
         </div>
       </section>
 
-      <!-- Clean Flat Charcoal Pause Overlay -->
+      <!-- Fungal Depths Charcoal-Purple Pause Overlay -->
       <section
         id="screen-pause"
         class="screen-overlay modal-screen hidden"
         dir="rtl"
         aria-label="إيقاف مؤقت"
       >
-        <div class="flat-modal compact-modal">
+        <div class="fungal-modal compact-modal">
+          <div class="modal-accent-bar" aria-hidden="true"></div>
           <h2 id="pause-title" class="modal-title">إيقاف مؤقت</h2>
           <div class="modal-actions">
-            <button id="btn-resume" class="brotato-btn-white" type="button">متابعة</button>
-            <button id="btn-pause-restart" class="brotato-btn-dark" type="button">إعادة</button>
+            <button id="btn-resume" class="fungal-btn-primary" type="button">متابعة</button>
+            <button id="btn-pause-restart" class="fungal-btn-dark" type="button">إعادة</button>
           </div>
         </div>
       </section>
 
-      <!-- Clean Flat Charcoal Game Over Overlay -->
+      <!-- Fungal Depths Charcoal-Purple Game Over Overlay -->
       <section
         id="screen-gameover"
         class="screen-overlay modal-screen hidden"
         dir="rtl"
         aria-label="انتهت الجولة"
       >
-        <div class="flat-modal gameover-modal">
+        <div class="fungal-modal gameover-modal">
+          <div class="modal-accent-bar" aria-hidden="true"></div>
           <h2 id="gameover-title" class="modal-title">انتهت الجولة</h2>
           <div class="gameover-stats">
             <div class="go-stat">
@@ -242,7 +287,7 @@
             </div>
           </div>
           <div id="gameover-weapons" class="go-weapons-row"></div>
-          <button id="btn-retry" class="brotato-btn-white" type="button">إعادة</button>
+          <button id="btn-retry" class="fungal-btn-primary" type="button">إعادة</button>
         </div>
       </section>
 

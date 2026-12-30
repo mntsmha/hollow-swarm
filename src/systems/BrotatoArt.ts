@@ -4,6 +4,7 @@ import { WEAPONS } from '../data/weapons';
 import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
 import { Projectile } from '../entities/Projectile';
+import { spriteAtlas } from './SpriteLoader';
 
 const OUTLINE = PALETTE.outline;
 
@@ -267,7 +268,9 @@ export function drawGrumpyShroomLocal(
 }
 
 /**
- * Draws the 3 simplified high-contrast Brotato cartoon insect enemies with clear eyes & thick 3.5-4px black outlines.
+ * Draws the 3 cartoon insect enemies using real high-craft 2D PNG sprites
+ * (from public/assets/sprites/) combined with lively procedural squash/stretch,
+ * hop-wobble, charge telegraphing, and acid-spit inflation.
  */
 export function drawCartoonEnemyLocal(
   ctx: CanvasRenderingContext2D,
@@ -276,8 +279,8 @@ export function drawCartoonEnemyLocal(
 ): void {
   const hitSquash = e.squashTimer > 0 ? (e.squashTimer / 0.11) * 0.18 : 0;
   const popScale = e.spawnPopTimer > 0 ? 1 - (e.spawnPopTimer / 0.16) * 0.45 : 1;
-  const wobble = Math.sin(e.animPhase * 1.1 + e.weaveSeed) * 0.12 * clamp(e.moveSpeedRatio + 0.25, 0.25, 1.2);
-  const bobY = -Math.abs(Math.sin(e.animPhase * 1.1 + e.weaveSeed)) * 2.5 * clamp(e.moveSpeedRatio, 0, 1);
+  const wobble = Math.sin(e.animPhase * 1.1 + e.weaveSeed) * 0.11 * clamp(e.moveSpeedRatio + 0.25, 0.25, 1.2);
+  const bobY = -Math.abs(Math.sin(e.animPhase * 1.1 + e.weaveSeed)) * 2.6 * clamp(e.moveSpeedRatio, 0, 1);
 
   let sx = (1 + hitSquash) * popScale;
   let sy = (1 - hitSquash * 0.8) * popScale;
@@ -286,308 +289,86 @@ export function drawCartoonEnemyLocal(
   if (e.archetype === 'charger') {
     if (e.state === 'windup') {
       const p = e.telegraphProgress;
-      sx *= 1 - 0.2 * p;
-      sy *= 1 + 0.22 * p;
+      sx *= 1 - 0.18 * p;
+      sy *= 1 + 0.2 * p;
       shiftX = -e.chargeBackstep * 5;
     } else if (e.state === 'charge') {
-      sx *= 1.2;
-      sy *= 0.84;
+      sx *= 1.18;
+      sy *= 0.85;
     }
-  } else if (e.archetype === 'spitter' && e.spitRecoilTimer > 0) {
-    const rec = Math.sin((e.spitRecoilTimer / 0.2) * Math.PI);
-    sx *= 1 - rec * 0.14;
-    sy *= 1 + rec * 0.15;
-    shiftX = -rec * 4;
+  } else if (e.archetype === 'spitter') {
+    if (e.spitChargeRatio > 0.05) {
+      const pulse = 1 + e.spitSacInflate * 0.14;
+      sx *= pulse;
+      sy *= pulse;
+    }
+    if (e.spitRecoilTimer > 0) {
+      const rec = Math.sin((e.spitRecoilTimer / 0.2) * Math.PI);
+      sx *= 1 - rec * 0.14;
+      sy *= 1 + rec * 0.15;
+      shiftX = -rec * 4;
+    }
   }
 
   ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
   ctx.translate(shiftX * e.facingSign, bobY);
   ctx.rotate(wobble);
   ctx.scale(sx * e.facingSign, sy);
 
-  if (e.archetype === 'swarmer') {
-    drawSwarmerBug(ctx, e);
-  } else if (e.archetype === 'charger') {
-    drawChargerBug(ctx, e, time);
+  const sprite = spriteAtlas.getEnemy(e.archetype);
+  if (sprite) {
+    let drawSize = 52;
+    let ox = 0;
+    let oy = -2;
+    if (e.archetype === 'charger') {
+      drawSize = 84;
+      ox = 3;
+      oy = -5;
+    } else if (e.archetype === 'spitter') {
+      drawSize = 64;
+      ox = 0;
+      oy = -3;
+    }
+
+    ctx.drawImage(sprite, -drawSize * 0.5 + ox, -drawSize * 0.5 + oy, drawSize, drawSize);
+
+    // Animated gameplay telegraph overlays synced to sprite anatomy
+    if (e.archetype === 'charger' && e.state === 'windup') {
+      const ragePulse = 0.5 + 0.5 * Math.sin(time * 36);
+      ctx.fillStyle = ragePulse > 0.5 ? '#fff2a6' : '#ff4d6d';
+      ctx.globalAlpha = 0.55 + e.telegraphProgress * 0.4;
+      ctx.beginPath();
+      ctx.arc(13, -6, 3.6 + e.telegraphProgress * 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    } else if (e.archetype === 'spitter' && e.spitChargeRatio > 0.08) {
+      const glowR = 2.6 + e.spitChargeRatio * 5.2;
+      ctx.fillStyle = PALETTE.venomBright;
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(22, 3.5, glowR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   } else {
-    drawSpitterBug(ctx, e, time);
-  }
-
-  ctx.restore();
-}
-
-function drawSwarmerBug(ctx: CanvasRenderingContext2D, e: Enemy): void {
-  const legKick = Math.sin(e.animPhase * 1.8) * 3.5;
-
-  // 4 stubby animated legs
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 3.8;
-  const legXs = [-8, -2, 4, 9];
-  for (let i = 0; i < legXs.length; i++) {
-    const dir = i % 2 === 0 ? legKick : -legKick;
-    ctx.beginPath();
-    ctx.moveTo(legXs[i], 7);
-    ctx.lineTo(legXs[i] + dir * 0.7, 13.5);
-    ctx.stroke();
-  }
-
-  // Two cute bouncy antennae
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 3.0;
-  ctx.beginPath();
-  ctx.moveTo(6, -10);
-  ctx.quadraticCurveTo(10, -18, 15, -16);
-  ctx.moveTo(1, -11);
-  ctx.quadraticCurveTo(3, -19, 8, -18);
-  ctx.stroke();
-
-  // Plump bright burnt-orange domed beetle body
-  const traceBody = () => {
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 15.5, 12.2, 0, 0, Math.PI * 2);
-  };
-  traceBody();
-  ctx.fillStyle = e.def.bodyColor;
-  ctx.fill();
-
-  // Flat cel top shine & bottom shade
-  ctx.save();
-  traceBody();
-  ctx.clip();
-  ctx.fillStyle = e.def.highlightColor;
-  ctx.beginPath();
-  ctx.ellipse(-3, -7, 11, 5.5, -0.15, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = e.def.shadeColor;
-  ctx.fillRect(-18, 6.5, 36, 8);
-  ctx.restore();
-
-  traceBody();
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 3.6;
-  ctx.stroke();
-
-  // Tiny nippy front mandibles
-  ctx.fillStyle = PALETTE.bone;
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.moveTo(13, 3);
-  ctx.lineTo(19, 5.5);
-  ctx.lineTo(13, 8);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Big readable cream-white angry cartoon eyes
-  const drawEye = (ex: number, ey: number, r: number) => {
-    ctx.fillStyle = '#fff9df';
+    // Ultra-brief fallback while PNG sprite decodes on first frame
+    ctx.fillStyle = e.def.bodyColor;
     ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 2.3;
+    ctx.lineWidth = 3.5;
     ctx.beginPath();
-    ctx.arc(ex, ey, r, 0, Math.PI * 2);
+    ctx.arc(0, 0, e.radius, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = OUTLINE;
-    ctx.beginPath();
-    ctx.arc(ex + 1.2, ey + 0.3, r * 0.48, 0, Math.PI * 2);
-    ctx.fill();
-  };
-  drawEye(4.2, -1.5, 3.8);
-  drawEye(11.4, -1.2, 3.4);
-
-  // Angry tiny slanted brow
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.8;
-  ctx.beginPath();
-  ctx.moveTo(1.2, -6.2);
-  ctx.lineTo(8.0, -3.8);
-  ctx.lineTo(14.5, -5.6);
-  ctx.stroke();
-}
-
-function drawChargerBug(ctx: CanvasRenderingContext2D, e: Enemy, time: number): void {
-  const stomp = Math.sin(e.animPhase * 1.4) * 4.2;
-
-  // 4 thick sturdy dark legs
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 5.4;
-  const legs = [-15, -5, 5, 14];
-  for (let i = 0; i < legs.length; i++) {
-    const k = i % 2 === 0 ? stomp : -stomp;
-    ctx.beginPath();
-    ctx.moveTo(legs[i], 13);
-    ctx.lineTo(legs[i] + k * 0.65, 22);
     ctx.stroke();
   }
 
-  // Heavy chunky armored crimson carapace
-  const traceShell = () => {
-    ctx.beginPath();
-    ctx.moveTo(-24, 12);
-    ctx.bezierCurveTo(-26, -16, -8, -23, 8, -21);
-    ctx.bezierCurveTo(22, -19, 26, -4, 24, 12);
-    ctx.quadraticCurveTo(0, 18, -24, 12);
-    ctx.closePath();
-  };
-  traceShell();
-  ctx.fillStyle = e.def.bodyColor;
-  ctx.fill();
-
-  // Flat cel shell highlight & bottom armor plate
-  ctx.save();
-  traceShell();
-  ctx.clip();
-  ctx.fillStyle = e.def.highlightColor;
-  ctx.beginPath();
-  ctx.ellipse(-4, -13, 18, 8, -0.1, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = e.def.shadeColor;
-  ctx.fillRect(-28, 7, 56, 14);
-  // Simple dorsal shell ridge line
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 3.0;
-  ctx.beginPath();
-  ctx.moveTo(-6, -22);
-  ctx.quadraticCurveTo(-10, -2, -6, 15);
-  ctx.stroke();
   ctx.restore();
-
-  traceShell();
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 4.2;
-  ctx.stroke();
-
-  // Iconic big ivory curved rhino horn
-  ctx.fillStyle = PALETTE.bone;
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 3.6;
-  ctx.beginPath();
-  ctx.moveTo(19, -2);
-  ctx.quadraticCurveTo(32, -5, 36, -16);
-  ctx.quadraticCurveTo(31, 3, 20, 9);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Fierce glowing yellow slanted eyes (flash brighter during windup!)
-  const rageGlow = e.state === 'windup' ? Math.sin(time * 36) > 0 : false;
-  ctx.fillStyle = rageGlow ? '#ffffff' : '#ffe24d';
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  ctx.ellipse(9, -3.5, 4.6, 4.4, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.ellipse(18.5, -2.5, 4.0, 4.0, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Pupils
-  ctx.fillStyle = OUTLINE;
-  ctx.beginPath();
-  ctx.arc(10.5, -3.2, 2.0, 0, Math.PI * 2);
-  ctx.arc(19.8, -2.2, 1.8, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Heavy furious eyebrows
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 3.8;
-  ctx.beginPath();
-  ctx.moveTo(4, -10);
-  ctx.lineTo(13.5, -6.5);
-  ctx.lineTo(22.5, -8.5);
-  ctx.stroke();
-}
-
-function drawSpitterBug(ctx: CanvasRenderingContext2D, e: Enemy, time: number): void {
-  const step = Math.sin(e.animPhase * 1.5) * 3.5;
-
-  // 4 slender stubby dark legs
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 3.6;
-  const xs = [-11, -3, 5, 11];
-  for (let i = 0; i < xs.length; i++) {
-    const k = i % 2 === 0 ? step : -step;
-    ctx.beginPath();
-    ctx.moveTo(xs[i], 8);
-    ctx.lineTo(xs[i] + k * 0.7, 16.5);
-    ctx.stroke();
-  }
-
-  // Big bulbous bright toxic lime-green rear acid sac (visibly inflates when aiming!)
-  const inflate = 1 + e.spitSacInflate * 0.28 + Math.sin(time * 5.5 + e.weaveSeed) * 0.035;
-  ctx.save();
-  ctx.translate(-7, -2);
-  ctx.scale(inflate, inflate);
-  ctx.fillStyle = e.def.bodyColor;
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 3.6;
-  ctx.beginPath();
-  ctx.arc(0, 0, 13.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Glossy cartoon bubble highlight on acid sac
-  ctx.fillStyle = e.def.highlightColor;
-  ctx.beginPath();
-  ctx.ellipse(-4, -5.5, 5.2, 3.2, -0.4, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 3.6;
-  ctx.beginPath();
-  ctx.arc(0, 0, 13.5, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-
-  // Dark slate-teal cartoon bug head in front
-  ctx.fillStyle = '#3c505c';
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 3.6;
-  ctx.beginPath();
-  ctx.ellipse(9, 1, 10.5, 9.8, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Wide bright yellow eyes
-  ctx.fillStyle = '#fff57d';
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.arc(7.5, -2.5, 4.1, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(15.2, -2.0, 3.7, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Pinpoint quirky pupils
-  ctx.fillStyle = OUTLINE;
-  ctx.beginPath();
-  ctx.arc(8.6, -2.3, 1.8, 0, Math.PI * 2);
-  ctx.arc(16.2, -1.8, 1.7, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Puckered spitter mouth (glows bright lime when charging spit!)
-  const mouthR = 2.5 + e.spitChargeRatio * 3.4;
-  ctx.fillStyle = e.spitChargeRatio > 0.1 ? PALETTE.venomBright : '#223020';
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.arc(17.5, 4.5, mouthR, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
 }
 
 /**
- * Draws an individual weapon in its orbiting slot around the Grumpy Cave Shroom,
- * handling thrust lunges, wide arc sweeps, fast close slashes, and ranged recoil cleanly!
+ * Draws an individual weapon in its orbiting slot around the Grumpy Cave Shroom
+ * using real high-craft 2D PNG sprites, handling thrust lunges, wide arc sweeps,
+ * fast close slashes, and ranged recoil cleanly!
  */
 export function drawCartoonWeapon(
   ctx: CanvasRenderingContext2D,
@@ -608,7 +389,7 @@ export function drawCartoonWeapon(
     const p = w.animDuration > 0.0001 ? clamp(w.animElapsed / w.animDuration, 0, 1) : 1;
 
     if (def.meleeStyle === 'thrust') {
-      // Brotato-style straight forward spear thrust from slot/player to max melee range, then retract
+      // Straight forward spear thrust from slot/player to max melee range, then retract
       let ext = 0;
       if (w.animPhase === 'windup') {
         ext = -10 * p;
@@ -616,7 +397,6 @@ export function drawCartoonWeapon(
         const easeOut = 1 - Math.pow(1 - p, 2.5);
         ext = (w.attackReach - 34) * easeOut;
       } else {
-        // smooth retract back to orbit slot
         const easeInOut = 1 - p * p * (3 - 2 * p);
         ext = (w.attackReach - 34) * easeInOut;
       }
@@ -665,189 +445,70 @@ export function drawCartoonWeapon(
   ctx.translate(drawX, drawY);
   ctx.rotate(drawAngle);
   ctx.scale(1, flipY);
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
 
-  // Subtle tier halo dot behind upgraded weapons (Tier 2+)
+  // Subtle rarity halo glow behind upgraded weapons (Tier 2+)
   if (w.tier >= 2) {
     ctx.fillStyle = tierColor;
-    ctx.globalAlpha = 0.28;
+    ctx.globalAlpha = 0.26;
     ctx.beginPath();
-    ctx.arc(4, 0, 15, 0, Math.PI * 2);
+    ctx.arc(4, 0, 16, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
   }
 
-  if (w.weaponId === 'mushroom_spear') {
-    // Wooden/fungal spear shaft + tiny crimson cap collar + sharp ivory spearhead
-    ctx.fillStyle = '#996740';
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.roundRect(-22, -3.2, 34, 6.4, 3);
-    ctx.fill();
-    ctx.stroke();
+  const sprite = spriteAtlas.getWeapon(w.weaponId);
+  if (sprite) {
+    let size = 56;
+    let ox = 4;
+    let oy = 0;
 
-    // Small crimson mushroom ring guard
-    ctx.fillStyle = PALETTE.shroomCap;
-    ctx.beginPath();
-    ctx.ellipse(9, 0, 4.5, 8.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (w.weaponId === 'mushroom_spear') {
+      size = 64;
+      ox = 6;
+      oy = 0;
+    } else if (w.weaponId === 'bone_scythe') {
+      size = 64;
+      ox = 4;
+      oy = 5;
+    } else if (w.weaponId === 'fast_claw') {
+      size = 48;
+      ox = 5;
+      oy = 0;
+    } else if (w.weaponId === 'ember_launcher') {
+      size = 54;
+      ox = 3;
+      oy = 2;
+    } else if (w.weaponId === 'spine_shooter') {
+      size = 54;
+      ox = 3;
+      oy = 1;
+    } else if (w.weaponId === 'venom_wand') {
+      size = 60;
+      ox = 4;
+      oy = 0;
+    }
 
-    // Pointed bone-ivory spear tip
-    ctx.fillStyle = PALETTE.bone;
-    ctx.beginPath();
-    ctx.moveTo(11, -6.2);
-    ctx.lineTo(31, 0);
-    ctx.lineTo(11, 6.2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (w.weaponId === 'bone_scythe') {
-    // Curved dark haft
-    ctx.fillStyle = '#73513c';
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.roundRect(-18, -3, 30, 6, 3);
-    ctx.fill();
-    ctx.stroke();
+    ctx.drawImage(sprite, -size * 0.5 + ox, -size * 0.5 + oy, size, size);
 
-    // Sweeping crescent bone scythe blade
-    ctx.fillStyle = PALETTE.bone;
-    ctx.beginPath();
-    ctx.moveTo(8, -4);
-    ctx.quadraticCurveTo(22, -16, 26, 2);
-    ctx.quadraticCurveTo(22, 19, 4, 24);
-    ctx.quadraticCurveTo(14, 11, 12, -1);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (w.weaponId === 'fast_claw') {
-    // Three sharp curved ivory claws mounted on a crimson knuckle
-    ctx.fillStyle = PALETTE.white;
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 3.0;
-    const clawYs = [-7.5, 0, 7.5];
-    for (let i = 0; i < clawYs.length; i++) {
-      const cy = clawYs[i];
-      const len = i === 1 ? 23 : 19;
+    // Live muzzle burst flash for Ember Launcher
+    if (w.weaponId === 'ember_launcher' && w.recoil > 0.55) {
+      ctx.fillStyle = PALETTE.emberBright;
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.moveTo(2, cy - 2.6);
-      ctx.quadraticCurveTo(14, cy - 1.5, len, cy + (i === 0 ? -1.5 : i === 2 ? 2.5 : 0.5));
-      ctx.lineTo(2, cy + 2.6);
-      ctx.closePath();
+      ctx.arc(28, 1, 7.5 * w.recoil, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-    }
-
-    ctx.fillStyle = '#c9384a';
-    ctx.beginPath();
-    ctx.roundRect(-8, -9.5, 13, 19, 5);
-    ctx.fill();
-    ctx.stroke();
-  } else if (w.weaponId === 'ember_launcher') {
-    // Chunky iron hand-cannon with glowing orange magma nozzle
-    ctx.fillStyle = '#484d59';
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 3.4;
-    ctx.beginPath();
-    ctx.roundRect(-13, -7.5, 25, 15, 5);
-    ctx.fill();
-    ctx.stroke();
-
-    // Flared cannon muzzle lip
-    ctx.fillStyle = '#636a78';
-    ctx.beginPath();
-    ctx.roundRect(9, -9.5, 9, 19, 3);
-    ctx.fill();
-    ctx.stroke();
-
-    // Glowing orange ember core inside nozzle
-    ctx.fillStyle = PALETTE.ember;
-    ctx.beginPath();
-    ctx.ellipse(17, 0, 3.8, 6.2, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = PALETTE.emberBright;
-    ctx.beginPath();
-    ctx.arc(17, 0, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Muzzle burst flash right on fire
-    if (w.recoil > 0.6) {
-      ctx.fillStyle = PALETTE.emberBright;
+    } else if (w.weaponId === 'venom_wand') {
+      // Gentle living shimmer on the emerald venom crystal
+      const shimmer = 0.22 + Math.sin(time * 7 + w.uid) * 0.14 + w.recoil * 0.35;
+      ctx.fillStyle = PALETTE.venomBright;
+      ctx.globalAlpha = clamp(shimmer, 0, 0.7);
       ctx.beginPath();
-      ctx.arc(23, 0, 7 * w.recoil, 0, Math.PI * 2);
+      ctx.arc(19, 0, 9.5 + w.recoil * 3, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = 1;
     }
-  } else if (w.weaponId === 'spine_shooter') {
-    // Compact cartoon crossbow with loaded bone spine
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 6.2;
-    ctx.beginPath();
-    ctx.moveTo(6, -13);
-    ctx.quadraticCurveTo(13, 0, 6, 13);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#c49d72';
-    ctx.lineWidth = 3.0;
-    ctx.beginPath();
-    ctx.moveTo(6, -13);
-    ctx.quadraticCurveTo(13, 0, 6, 13);
-    ctx.stroke();
-
-    // Bowstring
-    ctx.strokeStyle = '#e8dfc8';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(6, -12);
-    ctx.lineTo(-4, 0);
-    ctx.lineTo(6, 12);
-    ctx.stroke();
-
-    // Stock
-    ctx.fillStyle = '#755038';
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 3.0;
-    ctx.beginPath();
-    ctx.roundRect(-13, -3.5, 24, 7, 3);
-    ctx.fill();
-    ctx.stroke();
-
-    // Loaded spine dart tip
-    ctx.fillStyle = PALETTE.white;
-    ctx.beginPath();
-    ctx.moveTo(8, -3.5);
-    ctx.lineTo(20, 0);
-    ctx.lineTo(8, 3.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else {
-    // venom_wand: dark twisted staff + glowing lime poison orb
-    ctx.fillStyle = '#5e3f59';
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.roundRect(-16, -3.2, 24, 6.4, 3);
-    ctx.fill();
-    ctx.stroke();
-
-    // Glowing toxic lime orb tip
-    const pulse = 1 + Math.sin(time * 8 + w.uid) * 0.08 + w.recoil * 0.2;
-    ctx.fillStyle = PALETTE.venom;
-    ctx.beginPath();
-    ctx.arc(13, 0, 7.2 * pulse, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = PALETTE.venomBright;
-    ctx.beginPath();
-    ctx.arc(11.5, -2.2, 2.5, 0, Math.PI * 2);
-    ctx.fill();
   }
 
   ctx.restore();

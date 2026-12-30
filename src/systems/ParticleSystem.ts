@@ -2,6 +2,7 @@ import { randRange } from '../core/types';
 import { GAME_FEEL_CONFIG, PALETTE } from '../data/config';
 
 export type ParticleShape = 'droplet' | 'dust' | 'spark' | 'ring_pop';
+export type ParticleLayer = 'ground' | 'top';
 
 export interface Particle {
   x: number;
@@ -16,6 +17,7 @@ export interface Particle {
   maxLifetime: number;
   drag: number;
   shape: ParticleShape;
+  layer: ParticleLayer;
 }
 
 export interface Shockwave {
@@ -27,6 +29,7 @@ export interface Shockwave {
   lineWidth: number;
   lifetime: number;
   maxLifetime: number;
+  layer: ParticleLayer;
 }
 
 export interface SlashArc {
@@ -40,6 +43,7 @@ export interface SlashArc {
   lifetime: number;
   maxLifetime: number;
   dir: 1 | -1;
+  style: 'sweep' | 'slash';
 }
 
 export interface ThrustLine {
@@ -158,30 +162,38 @@ export class ParticleSystem {
 
   /**
    * Cute small cartoon dust puffs kicked up by the Grumpy Cave Shroom's wobbling feet.
+   * Strictly rendered on the 'ground' layer UNDERNEATH player and enemies!
    */
-  public spawnFootstepDust(x: number, y: number, moveVx: number, moveVy: number): void {
+  public spawnFootstepDust(
+    x: number,
+    y: number,
+    moveVx: number,
+    moveVy: number,
+    footOffsetY = 14
+  ): void {
     const count = 2;
     for (let i = 0; i < count; i++) {
-      const life = randRange(0.24, 0.38);
+      const life = randRange(0.24, 0.36);
       this.pushParticle({
         x: x + randRange(-7, 7),
-        y: y + 12 + randRange(-2, 3),
-        vx: -moveVx * 0.14 + randRange(-22, 22),
-        vy: -moveVy * 0.14 + randRange(-18, 6),
+        y: y + footOffsetY + randRange(-2, 3),
+        vx: -moveVx * 0.14 + randRange(-20, 20),
+        vy: -moveVy * 0.14 + randRange(-14, 6),
         size: randRange(3.2, 5.2),
-        color: '#dfd6c8',
+        color: '#d9cfc5',
         outlined: false,
         alpha: 0.72,
         lifetime: life,
         maxLifetime: life,
-        drag: 5.5,
+        drag: 5.8,
         shape: 'dust',
+        layer: 'ground',
       });
     }
   }
 
   /**
-   * Crisp melee-only sweep smear inside short melee range (zero projectiles!).
+   * Crisp melee-only tapered crescent slash inside short melee range (zero projectiles!).
    */
   public spawnSlashArc(
     x: number,
@@ -190,19 +202,22 @@ export class ParticleSystem {
     outerRadius: number,
     arcSpan: number,
     color: string,
-    dir: 1 | -1
+    dir: 1 | -1,
+    style: 'sweep' | 'slash' = 'sweep'
   ): void {
+    const duration = style === 'slash' ? 0.11 : 0.145;
     this.slashArcs.push({
       x,
       y,
       angle,
       arcSpan,
       outerRadius,
-      innerRadius: Math.max(20, outerRadius * 0.48),
+      innerRadius: Math.max(22, outerRadius * 0.56),
       color,
-      lifetime: 0.14,
-      maxLifetime: 0.14,
+      lifetime: duration,
+      maxLifetime: duration,
       dir,
+      style,
     });
   }
 
@@ -222,7 +237,7 @@ export class ParticleSystem {
   }
 
   /**
-   * Small crisp liquid / ink splash droplets on enemy impact.
+   * Small crisp liquid / ink splash droplets on enemy impact (top layer).
    */
   public spawnHitDroplets(
     x: number,
@@ -250,6 +265,7 @@ export class ParticleSystem {
         maxLifetime: life,
         drag: 7.2,
         shape: 'droplet',
+        layer: 'top',
       });
     }
   }
@@ -290,39 +306,41 @@ export class ParticleSystem {
         maxLifetime: life,
         drag: 6.2,
         shape: 'droplet',
+        layer: 'top',
       });
     }
 
-    this.spawnShockwave(x, y, radius * 1.9, PALETTE.white, 3.2, 0.18);
+    this.spawnShockwave(x, y, radius * 1.9, PALETTE.warmBone, 3.2, 0.18, 'top');
     this.spawnFloorDecal(x, y, radius * 0.85, ichorColor);
   }
 
   public spawnSpawnPop(x: number, y: number, color: string, radius: number): void {
-    this.spawnShockwave(x, y, radius * 1.7, color, 3, 0.22);
+    this.spawnShockwave(x, y, radius * 1.7, color, 3, 0.22, 'ground');
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + randRange(-0.2, 0.2);
       const sp = randRange(50, 120);
       const life = randRange(0.18, 0.32);
       this.pushParticle({
         x,
-        y,
+        y: y + 6,
         vx: Math.cos(a) * sp,
         vy: Math.sin(a) * sp,
         size: randRange(3, 4.8),
         color: '#c9bfb3',
         outlined: false,
-        alpha: 0.85,
+        alpha: 0.82,
         lifetime: life,
         maxLifetime: life,
         drag: 6,
         shape: 'dust',
+        layer: 'ground',
       });
     }
   }
 
   public spawnExplosion(x: number, y: number, radius: number, color: string, coreColor = '#fff0a8'): void {
-    this.spawnShockwave(x, y, radius, color, 4.5, 0.24);
-    this.spawnShockwave(x, y, radius * 0.62, coreColor, 3, 0.16);
+    this.spawnShockwave(x, y, radius, color, 4.5, 0.24, 'top');
+    this.spawnShockwave(x, y, radius * 0.62, coreColor, 3, 0.16, 'top');
     for (let i = 0; i < 12; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = randRange(70, radius * 2.6);
@@ -340,30 +358,32 @@ export class ParticleSystem {
         maxLifetime: life,
         drag: 5.8,
         shape: 'droplet',
+        layer: 'top',
       });
     }
   }
 
   public spawnDashBurst(x: number, y: number, dirX: number, dirY: number): void {
     const backAngle = Math.atan2(-dirY, -dirX);
-    this.spawnShockwave(x, y, 32, PALETTE.white, 3, 0.18);
+    this.spawnShockwave(x, y + 8, 32, PALETTE.warmBone, 3, 0.18, 'ground');
     for (let i = 0; i < 8; i++) {
       const a = backAngle + randRange(-0.85, 0.85);
       const sp = randRange(65, 175);
       const life = randRange(0.2, 0.34);
       this.pushParticle({
         x,
-        y: y + 8,
+        y: y + 12,
         vx: Math.cos(a) * sp,
         vy: Math.sin(a) * sp,
         size: randRange(4.2, 7.0),
-        color: '#e5ddd0',
+        color: '#dfd6cc',
         outlined: false,
-        alpha: 0.85,
+        alpha: 0.82,
         lifetime: life,
         maxLifetime: life,
         drag: 5.5,
         shape: 'dust',
+        layer: 'ground',
       });
     }
   }
@@ -377,17 +397,18 @@ export class ParticleSystem {
       const life = heavy ? randRange(0.25, 0.42) : randRange(0.18, 0.3);
       this.pushParticle({
         x: x + randRange(-5, 5),
-        y: y + 8 + randRange(-3, 3),
+        y: y + 12 + randRange(-3, 3),
         vx: Math.cos(a) * sp,
         vy: Math.sin(a) * sp,
         size: heavy ? randRange(4.5, 7.2) : randRange(3, 5),
-        color: '#d8cfc2',
+        color: '#d4cabf',
         outlined: false,
         alpha: 0.75,
         lifetime: life,
         maxLifetime: life,
         drag: 5.2,
         shape: 'dust',
+        layer: 'ground',
       });
     }
   }
@@ -410,6 +431,7 @@ export class ParticleSystem {
         maxLifetime: life,
         drag: 6.5,
         shape: 'droplet',
+        layer: 'top',
       });
     }
   }
@@ -420,7 +442,8 @@ export class ParticleSystem {
     maxRadius: number,
     color: string,
     lineWidth = 3,
-    duration = 0.22
+    duration = 0.22,
+    layer: ParticleLayer = 'top'
   ): void {
     this.shockwaves.push({
       x,
@@ -431,6 +454,7 @@ export class ParticleSystem {
       lineWidth,
       lifetime: duration,
       maxLifetime: duration,
+      layer,
     });
   }
 

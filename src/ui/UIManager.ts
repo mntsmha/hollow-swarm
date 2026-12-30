@@ -25,6 +25,7 @@ export interface UICallbacks {
 }
 
 const DASH_RING_CIRCUMFERENCE = 2 * Math.PI * 39;
+const XP_RING_CIRCUMFERENCE = 2 * Math.PI * 27;
 
 export class UIManager {
   private readonly hudEl: HTMLElement;
@@ -35,10 +36,12 @@ export class UIManager {
 
   private readonly hpFillEl: HTMLElement;
   private readonly hpTextEl: HTMLElement;
-  private readonly xpFillEl: HTMLElement;
+  private readonly xpRingEl: SVGCircleElement;
+  private readonly levelOrbEl: HTMLElement;
   private readonly levelTextEl: HTMLElement;
   private readonly shardsEl: HTMLElement;
   private readonly killsEl: HTMLElement;
+  private readonly waveCrestEl: HTMLElement;
   private readonly waveLabelEl: HTMLElement;
   private readonly waveTimerEl: HTMLElement;
 
@@ -73,6 +76,7 @@ export class UIManager {
   private readonly callbacks: UICallbacks;
   private currentOffers: ShopOffer[] = [];
   private bannerTimeoutId: number | null = null;
+  private levelPopTimeoutId: number | null = null;
 
   // Cached HUD state
   private lastHpText = '';
@@ -93,10 +97,12 @@ export class UIManager {
 
     this.hpFillEl = this.mustGet('hud-hp-fill');
     this.hpTextEl = this.mustGet('hud-hp-text');
-    this.xpFillEl = this.mustGet('hud-xp-fill');
+    this.xpRingEl = this.mustGet('hud-xp-ring') as unknown as SVGCircleElement;
+    this.levelOrbEl = this.mustGet('hud-level-orb');
     this.levelTextEl = this.mustGet('hud-level-text');
     this.shardsEl = this.mustGet('hud-shards');
     this.killsEl = this.mustGet('hud-kills');
+    this.waveCrestEl = this.mustGet('hud-wave-crest');
     this.waveLabelEl = this.mustGet('hud-wave-label');
     this.waveTimerEl = this.mustGet('hud-wave-timer');
 
@@ -128,6 +134,9 @@ export class UIManager {
 
     this.dashRingEl.style.strokeDasharray = `${DASH_RING_CIRCUMFERENCE}`;
     this.dashRingEl.style.strokeDashoffset = '0';
+
+    this.xpRingEl.style.strokeDasharray = `${XP_RING_CIRCUMFERENCE}`;
+    this.xpRingEl.style.strokeDashoffset = `${XP_RING_CIRCUMFERENCE}`;
 
     this.applyStaticStrings();
     this.bindButtons();
@@ -169,6 +178,7 @@ export class UIManager {
     this.lastTimerSecs = -1;
     this.lastKills = -1;
     this.lastShards = -1;
+    this.xpRingEl.style.strokeDashoffset = `${XP_RING_CIRCUMFERENCE}`;
   }
 
   private bindButtons(): void {
@@ -273,8 +283,21 @@ export class UIManager {
     }
   }
 
-  public showWaveBanner(waveNumber: number): void {
-    this.waveBannerTextEl.textContent = STRINGS.hud.wave(waveNumber);
+  /**
+   * Subtle pulse directly on the top Wave Shield badge on wave start — ZERO duplicate text below it!
+   */
+  public showWaveBanner(_waveNumber: number): void {
+    this.hideWaveBanner();
+    this.waveCrestEl.classList.remove('wave-pulse');
+    void this.waveCrestEl.offsetWidth;
+    this.waveCrestEl.classList.add('wave-pulse');
+  }
+
+  /**
+   * Brief victory pill far from the top counter while shards magnetize in during wave clear.
+   */
+  public showWaveClearBanner(waveNumber: number): void {
+    this.waveBannerTextEl.textContent = STRINGS.hud.waveCleared(waveNumber);
     this.waveBannerEl.classList.remove('hidden', 'fade-out');
     void this.waveBannerEl.offsetWidth;
     this.waveBannerEl.classList.add('show');
@@ -285,14 +308,7 @@ export class UIManager {
     this.bannerTimeoutId = window.setTimeout(() => {
       this.waveBannerEl.classList.remove('show');
       this.waveBannerEl.classList.add('fade-out');
-    }, 1600);
-  }
-
-  public showWaveClearBanner(waveNumber: number): void {
-    this.waveBannerTextEl.textContent = STRINGS.hud.waveCleared(waveNumber);
-    this.waveBannerEl.classList.remove('hidden', 'fade-out');
-    void this.waveBannerEl.offsetWidth;
-    this.waveBannerEl.classList.add('show');
+    }, 1100);
   }
 
   private hideWaveBanner(): void {
@@ -316,12 +332,24 @@ export class UIManager {
       this.lastHpText = hpText;
     }
 
+    // Update Circular Glowing XP Ring around the Level Orb
     const xpRatio = Math.max(0, Math.min(1, snapshot.xp / Math.max(1, snapshot.xpToNext)));
-    this.xpFillEl.style.width = `${(xpRatio * 100).toFixed(1)}%`;
+    const xpOffset = XP_RING_CIRCUMFERENCE * (1 - xpRatio);
+    this.xpRingEl.style.strokeDashoffset = `${xpOffset.toFixed(1)}`;
 
     if (snapshot.level !== this.lastLevel) {
-      this.levelTextEl.textContent = STRINGS.hud.level(snapshot.level);
+      const gained = this.lastLevel > 0 && snapshot.level > this.lastLevel;
+      this.levelTextEl.textContent = `${snapshot.level}`;
       this.lastLevel = snapshot.level;
+      if (gained) {
+        this.levelOrbEl.classList.add('level-pop');
+        if (this.levelPopTimeoutId !== null) {
+          window.clearTimeout(this.levelPopTimeoutId);
+        }
+        this.levelPopTimeoutId = window.setTimeout(() => {
+          this.levelOrbEl.classList.remove('level-pop');
+        }, 380);
+      }
     }
 
     if (snapshot.wave !== this.lastWave) {
@@ -353,9 +381,9 @@ export class UIManager {
   }
 
   /**
-   * Renders the Brotato-style Between-Wave Weapon & Upgrade Shop:
-   * Flat charcoal cards (#17171b), clear icon box, green positive stats (#5ce063),
-   * red negative stats (#ff5a5a), live 6-slot weapon strip, Reroll & Next Wave buttons.
+   * Renders the Fungal Depths Between-Wave Shop:
+   * Charcoal-purple cards (#1a1621), rarity top sheen, prominent dedicated 2D PNG icon box
+   * on EVERY weapon & upgrade card, equipped 6-slot real-sprite strip, and Reroll/Next Wave controls.
    */
   public renderShop(
     clearedWave: number,
@@ -376,7 +404,7 @@ export class UIManager {
     this.rerollBtnEl.disabled = shards < rerollCost;
     this.nextWaveBtnEl.textContent = STRINGS.shop.nextWave(clearedWave + 1);
 
-    // 1. Render 6-slot equipped weapon bar (tap an owned weapon when > 1 to sell for shards)
+    // 1. Render 6-slot equipped weapon bar using real 2D weapon sprites
     this.shopWeaponSlotsEl.innerHTML = '';
     for (let i = 0; i < PLAYER_CONFIG.maxWeapons; i++) {
       const w = weapons[i];
@@ -392,7 +420,7 @@ export class UIManager {
           weapons.length > 1
             ? `${def.name} (${STRINGS.shop.tierLabel(w.tier)}) — ${STRINGS.shop.sellHint(refund)}`
             : `${def.name} (${STRINGS.shop.tierLabel(w.tier)})`;
-        btn.innerHTML = `${getWeaponIconSvg(w.weaponId)}<span class="slot-tier-dot" dir="ltr">${w.tier}</span>`;
+        btn.innerHTML = `${getWeaponIconSvg(w.weaponId, 'slot')}<span class="slot-tier-dot" dir="ltr">${w.tier}</span>`;
         if (weapons.length > 1) {
           btn.addEventListener('click', () => {
             this.callbacks.onSellWeapon(w.uid);
@@ -406,7 +434,7 @@ export class UIManager {
       }
     }
 
-    // 2. Render 4 clean flat charcoal cards
+    // 2. Render 4 Fungal Depths shop cards with prominent real 2D sprite icon boxes
     const slotsFull = weapons.length >= PLAYER_CONFIG.maxWeapons;
     this.shopCardsEl.innerHTML = '';
 
@@ -449,7 +477,7 @@ export class UIManager {
         card.innerHTML = `
           <div>
             <div class="card-head">
-              <div class="card-icon-box">${getWeaponIconSvg(offer.weaponId)}</div>
+              <div class="card-icon-box">${getWeaponIconSvg(offer.weaponId, 'card')}</div>
               <div class="card-title-col">
                 <div class="card-name">${def.name}</div>
                 <div class="card-tag">${kindText} · ${STRINGS.shop.tierLabel(offer.tier)}</div>
@@ -525,7 +553,7 @@ export class UIManager {
       box.className = 'weapon-slot-box filled';
       box.style.setProperty('--tier-color', tierColor);
       box.title = `${WEAPONS[w.weaponId].name} (${STRINGS.shop.tierLabel(w.tier)})`;
-      box.innerHTML = `${getWeaponIconSvg(w.weaponId)}<span class="slot-tier-dot" dir="ltr">${w.tier}</span>`;
+      box.innerHTML = `${getWeaponIconSvg(w.weaponId, 'slot')}<span class="slot-tier-dot" dir="ltr">${w.tier}</span>`;
       this.gameOverWeaponsEl.appendChild(box);
     }
   }

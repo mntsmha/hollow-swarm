@@ -302,14 +302,16 @@ export class CombatSystem {
             PALETTE.white
           );
         } else {
+          const isClaw = def.meleeStyle === 'slash';
           ctx.particles.spawnSlashArc(
             player.x,
             player.y,
             w.attackAngle,
             w.attackReach,
             def.meleeArcSpan ?? Math.PI * 0.85,
-            def.meleeStyle === 'slash' ? '#ffe0e4' : '#f7f1e3',
-            w.sweepDir
+            isClaw ? '#ffdbe3' : PALETTE.warmBone,
+            w.sweepDir,
+            isClaw ? 'slash' : 'sweep'
           );
         }
 

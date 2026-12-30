@@ -29,7 +29,7 @@ export class XpGem {
     this.shardValue = shardValue;
     this.tier = tier;
     this.radius = tier === 'large' ? 8.5 : tier === 'medium' ? 7 : 5.8;
-    this.color = tier === 'large' ? PALETTE.shardGold : PALETTE.shardGreen;
+    this.color = tier === 'large' ? PALETTE.amberBright : PALETTE.amberGold;
     this.bobOffset = Math.random() * Math.PI * 2;
   }
 
