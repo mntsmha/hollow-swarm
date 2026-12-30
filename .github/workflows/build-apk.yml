@@ -99,16 +99,30 @@ jobs:
           set -euo pipefail
           gradle --project-dir android-app assembleRelease --no-daemon --stacktrace
 
-      - name: Verify APK Signature and Package Output
+      - name: Align, Sign (v1/v2/v3), and Verify APK
         run: |
           set -euo pipefail
+          BUILD_TOOLS="${ANDROID_HOME}/build-tools/35.0.0"
           RAW_APK="android-app/app/build/outputs/apk/release/app-release.apk"
+          ALIGNED_APK="${{ runner.temp }}/sarab-al-aamaq-aligned.apk"
           OUT_APK="${{ runner.temp }}/sarab-al-aamaq.apk"
           test -f "${RAW_APK}"
-          cp "${RAW_APK}" "${OUT_APK}"
 
-          APKSIGNER="${ANDROID_HOME}/build-tools/35.0.0/apksigner"
-          "${APKSIGNER}" verify --verbose --print-certs "${OUT_APK}"
+          "${BUILD_TOOLS}/zipalign" -p -f 4 "${RAW_APK}" "${ALIGNED_APK}"
+          "${BUILD_TOOLS}/apksigner" sign \
+            --ks "${ANDROID_KEYSTORE_PATH}" \
+            --ks-key-alias "${ANDROID_KEY_ALIAS}" \
+            --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
+            --key-pass "env:ANDROID_KEY_PASSWORD" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "${OUT_APK}" \
+            "${ALIGNED_APK}"
+
+          "${BUILD_TOOLS}/zipalign" -c 4 "${OUT_APK}"
+          "${BUILD_TOOLS}/apksigner" verify --verbose --min-sdk-version 21 --print-certs "${OUT_APK}"
+          "${BUILD_TOOLS}/aapt2" dump badging "${OUT_APK}" | head -n 30
           ls -lh "${OUT_APK}"
 
       - name: Upload APK Build Artifact

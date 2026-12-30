@@ -24,7 +24,7 @@ android {
     defaultConfig {
         applicationId "com.hollowswarm.game"
         minSdk 24
-        targetSdk 35
+        targetSdk 34
         versionCode resolvedVersionCode
         versionName resolvedVersionName
         buildConfigField "String", "GAME_URL", "\"https://mntsmha.github.io/hollow-swarm/\""
@@ -50,10 +50,9 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled true
-            shrinkResources true
+            minifyEnabled false
+            shrinkResources false
             debuggable false
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (!keystorePath.isEmpty()) {
                 signingConfig signingConfigs.release
             }
