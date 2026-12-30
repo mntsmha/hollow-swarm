@@ -1733,6 +1733,24 @@ body {
   transition: width 0.1s ease-out;
 }
 
+.boss-hp-fill.enraged {
+  background: #d92638;
+}
+
+.boss-hp-fill.armor-broken {
+  background: #d4922a;
+}
+
+.boss-phase-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--outline);
+  pointer-events: none;
+  z-index: 2;
+}
+
 .hud-fps-pill {
   height: 30px;
   padding: 0 9px;

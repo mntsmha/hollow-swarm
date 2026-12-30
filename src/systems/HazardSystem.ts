@@ -112,6 +112,64 @@ export class HazardSystem {
     this.beam.timer = 0;
   }
 
+  /**
+   * Drops falling cave rocks from the ceiling when the Brood Queen slams a wall!
+   */
+  public spawnBossCeilingRocks(
+    count: number,
+    targetX: number,
+    targetY: number,
+    bounds: ArenaBounds
+  ): void {
+    const pad = 64;
+    const minX = bounds.left + pad;
+    const maxX = Math.max(minX, bounds.right - pad);
+    const minY = bounds.top + pad;
+    const maxY = Math.max(minY, bounds.bottom - pad);
+    for (let i = 0; i < count; i++) {
+      const ang = randRange(0, Math.PI * 2);
+      const d = randRange(50, 210);
+      this.meteors.push({
+        id: nextMeteorId++,
+        x: clamp(targetX + Math.cos(ang) * d, minX, maxX),
+        y: clamp(targetY + Math.sin(ang) * d, minY, maxY),
+        radius: 44,
+        isFire: false,
+        damage: 20,
+        elapsed: 0,
+        duration: 1.25 + i * 0.12,
+        seed: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  /**
+   * Activates a tracking ceiling laser beam during Boss Phase 3 (Enraged)!
+   */
+  public enableBossLaser(): void {
+    if (this.config?.trackingBeam && this.beam.phase !== 'inactive') return;
+    this.config = {
+      ...this.config,
+      trackingBeam: {
+        initialDelay: 1.2,
+        cooldown: 5.5,
+        telegraphDuration: 0.9,
+        activeDuration: 3.2,
+        beamRadius: 24,
+        trackSpeed: 170,
+        tickDamage: 12,
+        tickInterval: 0.34,
+      },
+    };
+    this.beam.phase = 'cooldown';
+    this.beam.timer = 1.0;
+    this.beam.phaseDuration = 1.0;
+    this.beam.radius = 24;
+    this.beam.trackSpeed = 170;
+    this.beam.tickDamage = 12;
+    this.beam.tickInterval = 0.34;
+  }
+
   public clampToBounds(bounds: ArenaBounds): void {
     for (let i = 0; i < this.meteors.length; i++) {
       const m = this.meteors[i];

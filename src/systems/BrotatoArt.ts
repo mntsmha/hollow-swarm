@@ -639,13 +639,16 @@ export function drawCartoonEnemyLocal(
   time: number,
   isFlash = false
 ): void {
-  if (e.archetype === 'burrower' && (e.state === 'burrowed' || e.state === 'burrow_warn')) {
+  if (
+    (e.archetype === 'burrower' && (e.state === 'burrowed' || e.state === 'burrow_warn')) ||
+    (e.archetype === 'boss_brood_queen' && (e.state === 'boss_tunnel' || e.state === 'boss_tunnel_warn'))
+  ) {
     return;
   }
 
   const isBoss = e.archetype === 'boss_brood_queen';
   const hitSquash = e.squashTimer > 0 ? (e.squashTimer / 0.11) * (isBoss ? 0.1 : 0.18) : 0;
-  const popScale = e.spawnPopTimer > 0 ? 1 - (e.spawnPopTimer / (isBoss ? 0.28 : 0.16)) * 0.45 : 1;
+  const popScale = e.spawnPopTimer > 0 ? 1 - (e.spawnPopTimer / (isBoss ? 0.32 : 0.16)) * 0.45 : 1;
   const strideAmp = clamp(
     e.moveSpeedRatio,
     0,
@@ -660,8 +663,8 @@ export function drawCartoonEnemyLocal(
         : 1.45;
   const wobble = e.isFlying
     ? Math.sin(time * 8 + e.weaveSeed) * 0.08
-    : Math.sin(e.animPhase * phaseRate) * (isBoss ? 0.045 : 0.065) * strideAmp;
-  const hopAmp = isBoss ? 3.8 : e.archetype === 'charger' ? 2.4 : 2.9;
+    : Math.sin(e.animPhase * phaseRate) * (isBoss ? 0.055 : 0.065) * strideAmp;
+  const hopAmp = isBoss ? 5.2 : e.archetype === 'charger' ? 2.4 : 2.9;
 
   const hoverLift = e.isFlying ? -21 - Math.sin(time * 9.5 + e.weaveSeed) * 4.2 : 0;
   let bobY = e.isFlying
@@ -674,22 +677,35 @@ export function drawCartoonEnemyLocal(
   let diveSinkY = 0;
 
   if (isBoss) {
-    if (e.state === 'boss_charge_windup') {
+    if (e.state === 'boss_entrance' || e.state === 'boss_phase_transition') {
+      const pulse = Math.sin(time * 28) * 0.06;
+      sx *= 1.08 + pulse;
+      sy *= 1.08 - pulse;
+      bobY -= 8;
+    } else if (e.state === 'boss_tunnel_dive') {
+      const p = e.burrowDiveProgress;
+      diveSinkY = p * 38;
+      sx *= 1 - p * 0.34;
+      sy *= 1 - p * 0.42;
+    } else if (e.state === 'boss_charge_windup') {
       const p = e.telegraphProgress;
       sx *= 1 - 0.14 * p;
       sy *= 1 + 0.16 * p;
-      shiftX = -e.chargeBackstep * 10;
+      shiftX = -e.chargeBackstep * 12;
     } else if (e.state === 'boss_charge') {
-      sx *= 1.14;
-      sy *= 0.88;
+      sx *= 1.16;
+      sy *= 0.86;
     } else if (e.state === 'boss_volley_windup') {
-      const swell = 1 + e.bossVolleyProgress * 0.12;
+      const swell = 1 + e.bossVolleyProgress * 0.14;
+      sx *= swell;
+      sy *= swell;
+    } else if (e.state === 'boss_drone_windup') {
+      const swell = 1 + Math.sin(time * 24) * 0.06 + e.bossDroneProgress * 0.08;
       sx *= swell;
       sy *= swell;
     } else if (e.state === 'boss_slam_windup') {
       const p = e.bossSlamProgress;
-      // Rear up cleanly then coil down right before seismic slam impact!
-      bobY -= Math.sin(p * Math.PI) * 16;
+      bobY -= Math.sin(p * Math.PI) * 20;
       sx *= 1 + (p > 0.72 ? (p - 0.72) * 0.45 : -p * 0.08);
       sy *= 1 + (p > 0.72 ? -(p - 0.72) * 0.35 : p * 0.14);
     }
@@ -740,8 +756,9 @@ export function drawCartoonEnemyLocal(
   if (!e.isFlying) {
     ctx.save();
     ctx.translate(0, diveSinkY * 0.55);
-    ctx.scale(popScale, popScale);
-    drawAnimatedInsectLegs(ctx, e, time, bobY, shiftX, isFlash);
+    const legScale = isBoss ? popScale * 1.35 : popScale;
+    ctx.scale(legScale, legScale);
+    drawAnimatedInsectLegs(ctx, e, time, bobY / (isBoss ? 1.35 : 1), shiftX / (isBoss ? 1.35 : 1), isFlash);
     ctx.restore();
   }
 
@@ -764,9 +781,9 @@ export function drawCartoonEnemyLocal(
     let ox = 0;
     let oy = -2;
     if (isBoss) {
-      drawSize = 148;
-      ox = 4;
-      oy = -8;
+      drawSize = 200;
+      ox = 5;
+      oy = -10;
     } else if (e.archetype === 'charger') {
       drawSize = 84;
       ox = 3;
@@ -792,21 +809,51 @@ export function drawCartoonEnemyLocal(
     ctx.drawImage(sprite, -drawSize * 0.5 + ox, -drawSize * 0.5 + oy, drawSize, drawSize);
 
     if (!isFlash) {
+      if (isBoss && (e.state === 'boss_phase_transition' || e.bossPhase === 3 || e.state === 'boss_entrance')) {
+        // Flat matte crimson rage aura on shell (zero shadowBlur!)
+        const ragePulse = 0.22 + 0.14 * Math.sin(time * 16);
+        ctx.fillStyle = `rgba(219, 56, 66, ${e.state === 'boss_phase_transition' ? ragePulse + 0.16 : ragePulse * 0.65})`;
+        ctx.beginPath();
+        ctx.ellipse(2, -10, 56, 42, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (isBoss && e.bossArmorBrokenTimer > 0) {
+        // Crisp amber cracked armor indicator ring (zero shadowBlur!)
+        ctx.strokeStyle = PALETTE.outline;
+        ctx.lineWidth = 6.5;
+        ctx.beginPath();
+        ctx.ellipse(2, -6, 62, 48, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = PALETTE.amberBright;
+        ctx.lineWidth = 3.0;
+        ctx.setLineDash([12, 8]);
+        ctx.beginPath();
+        ctx.ellipse(2, -6, 62, 48, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
       if (isBoss && e.state === 'boss_volley_windup') {
         // Matte charging venom-ember orb in front of Brood Queen's mandibles (zero shadowBlur!)
-        const orbR = 6 + e.bossVolleyProgress * 10;
+        const orbR = 8 + e.bossVolleyProgress * 12;
         ctx.fillStyle = PALETTE.ember;
         ctx.strokeStyle = OUTLINE;
         ctx.lineWidth = 3.2;
         ctx.beginPath();
-        ctx.arc(46, 6, orbR, 0, Math.PI * 2);
+        ctx.arc(62, 6, orbR, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
         ctx.fillStyle = PALETTE.amberBright;
         ctx.beginPath();
-        ctx.arc(46, 6, orbR * 0.52, 0, Math.PI * 2);
+        ctx.arc(62, 6, orbR * 0.52, 0, Math.PI * 2);
         ctx.fill();
+      } else if (isBoss && e.state === 'boss_drone_windup') {
+        const ringR = 26 + e.bossDroneProgress * 34;
+        ctx.strokeStyle = PALETTE.spawnRed;
+        ctx.lineWidth = 3.4;
+        ctx.beginPath();
+        ctx.arc(0, -10, ringR, 0, Math.PI * 2);
+        ctx.stroke();
       } else if (e.archetype === 'charger' && e.state === 'windup') {
         const ragePulse = 0.5 + 0.5 * Math.sin(time * 36);
         ctx.fillStyle = ragePulse > 0.5 ? '#fff2a6' : '#e84338';

@@ -3022,14 +3022,31 @@ export class Game {
         spawnRefY = this.player2.y;
       }
 
-      // 1. Wave Director & Spawns (including Wave 5+ Brood Queen Boss entrance!)
+      // 1. Wave Director & Spawns (including Wave 5+ Apex Brood Queen Boss!)
+      const activePlayers = this.getActivePlayers();
+      let totalWeaponScore = 0;
+      let totalUpgradeStacks = 0;
+      for (let i = 0; i < activePlayers.length; i++) {
+        const pl = activePlayers[i];
+        for (let w = 0; w < pl.weapons.length; w++) {
+          totalWeaponScore += 0.14 + (pl.weapons[w].tier - 1) * 0.12;
+        }
+        pl.upgrades.forEach((cnt) => {
+          totalUpgradeStacks += cnt;
+        });
+      }
+      const avgWeaponScore = totalWeaponScore / Math.max(1, activePlayers.length);
+      const avgUpgradeScore = (totalUpgradeStacks / Math.max(1, activePlayers.length)) * 0.04;
+      const bossPowerScale = 0.85 + avgWeaponScore + avgUpgradeScore;
+
       const waveRes = this.waves.update(
         dt,
         spawnRefX,
         spawnRefY,
         this.enemies,
         this.particles,
-        this.arenaBounds
+        this.arenaBounds,
+        bossPowerScale
       );
       if (waveRes.bossSpawnedNow) {
         const b = waveRes.bossSpawnedNow;
@@ -3323,10 +3340,98 @@ export class Game {
       );
     } else if (event.type === 'boss_charge_telegraph') {
       this.audio.playChargerTelegraph();
+    } else if (event.type === 'boss_entrance_roar') {
+      this.audio.playBossIntro();
+      this.camera.addTrauma(0.45);
+      this.vibrate([50, 30, 80]);
+      this.particles.spawnShockwave(event.x, event.y, 170, PALETTE.crimsonBright, 5.5, 0.42, 'ground');
+    } else if (event.type === 'boss_phase_roar') {
+      this.audio.playBossIntro();
+      this.camera.addTrauma(0.55);
+      this.vibrate([60, 40, 90]);
+      this.particles.spawnShockwave(event.x, event.y, 240, PALETTE.spawnRed, 6.5, 0.48, 'ground');
+      this.particles.spawnShockwave(event.x, event.y, 165, PALETTE.amberBright, 4.0, 0.36, 'ground');
+      // Push players back cleanly during phase roar transition!
+      const players = this.getActivePlayers();
+      for (let p = 0; p < players.length; p++) {
+        const pl = players[p];
+        if (!pl.isAlive) continue;
+        const away = normalize(pl.x - event.x, pl.y - event.y);
+        pl.vx += away.x * 460;
+        pl.vy += away.y * 460;
+      }
+      // Phase 3 Rage: activate tracking ceiling laser simultaneously!
+      if (event.phase === 3) {
+        this.hazards.enableBossLaser();
+      }
+    } else if (event.type === 'boss_step_shake') {
+      if (this.state === 'PLAYING') {
+        this.camera.addTrauma(0.055);
+      }
+      this.particles.spawnDustPuff(event.x, event.y, 0, -1, true);
+    } else if (event.type === 'boss_wall_slam') {
+      this.audio.playBossSlam();
+      this.camera.addTrauma(0.38);
+      this.vibrate(45);
+      this.particles.spawnShockwave(event.x, event.y, 110, PALETTE.dirtLight, 4.5, 0.28, 'ground');
+      const refPlayer = this.getActivePlayers()[0];
+      this.hazards.spawnBossCeilingRocks(
+        event.rockCount,
+        refPlayer ? refPlayer.x : event.x,
+        refPlayer ? refPlayer.y : event.y,
+        this.arenaBounds
+      );
+    } else if (event.type === 'boss_tunnel_dive') {
+      this.audio.playBurrowDig();
+      this.camera.addTrauma(0.22);
+      this.particles.spawnDustPuff(event.x, event.y, 0, -1, true);
+      this.particles.spawnShockwave(event.x, event.y, 92, PALETTE.dirtMid, 4.0, 0.3, 'ground');
+    } else if (event.type === 'boss_tunnel_trail') {
+      this.particles.spawnBurrowFissure(event.x1, event.y1, event.x2, event.y2);
+    } else if (event.type === 'boss_tunnel_emerge') {
+      this.audio.playBossSlam();
+      this.camera.addTrauma(0.42);
+      this.vibrate([45, 25, 55]);
+      this.particles.spawnBossSlamBurst(event.x, event.y, event.radius);
+      const players = this.getActivePlayers();
+      for (let p = 0; p < players.length; p++) {
+        const pl = players[p];
+        if (!pl.isAlive || pl.isInvulnerable) continue;
+        const reach = event.radius + pl.radius * 0.5;
+        if (distSq(event.x, event.y, pl.x, pl.y) <= reach * reach) {
+          this.collision.applyDamageToPlayer(pl, event.damage, event.x, event.y, combatCtx, callbacks);
+        }
+      }
+      // Scatter 6 rock shards around the emerging Boss!
+      const pCount = event.pebbleCount;
+      for (let k = 0; k < pCount; k++) {
+        const ang = event.aimAngle + (k * Math.PI * 2) / pCount;
+        this.projectiles.push(
+          new Projectile({
+            owner: 'enemy',
+            style: 'enemy_pebble',
+            x: event.x + Math.cos(ang) * 26,
+            y: event.y + Math.sin(ang) * 26,
+            vx: Math.cos(ang) * event.pebbleSpeed,
+            vy: Math.sin(ang) * event.pebbleSpeed,
+            radius: 7.5,
+            damage: event.pebbleDamage,
+            knockback: 0,
+            lifetime: 1.4,
+            pierce: 0,
+            colorCore: PALETTE.dirtLight,
+            colorGlow: PALETTE.dirtMid,
+          })
+        );
+      }
+    } else if (event.type === 'boss_drone_summon') {
+      this.audio.playDroneBuzz();
+      this.particles.spawnShockwave(event.x, event.y, 120, PALETTE.spawnRed, 4.0, 0.3, 'ground');
+      this.waves.summonDronesAround(event.x, event.y, event.count, this.arenaBounds);
     } else if (event.type === 'boss_charge_launch') {
       this.audio.playBossCharge();
       this.camera.addTrauma(0.24);
-      this.particles.spawnShockwave(event.x, event.y, 76, '#e35d6b', 4.5, 0.24, 'ground');
+      this.particles.spawnShockwave(event.x, event.y, 88, '#e35d6b', 4.5, 0.24, 'ground');
       this.particles.spawnDustPuff(event.x, event.y, -event.dirX, -event.dirY, true);
       if (this.net.role === 'host' && this.net.isConnected && this.pendingNetEvents.length < 14) {
         this.pendingNetEvents.push([NET_EV_BOSS_CHARGE, Math.round(event.x), Math.round(event.y)]);
@@ -3335,21 +3440,25 @@ export class Game {
       this.audio.playBossVolley();
       const count = Math.max(3, event.count);
       for (let k = 0; k < count; k++) {
-        const frac = count > 1 ? k / (count - 1) - 0.5 : 0;
+        const frac = event.isSpiral
+          ? k / count
+          : count > 1
+            ? k / (count - 1) - 0.5
+            : 0;
         const ang = event.aimAngle + frac * event.spreadAngle;
-        const isVenom = k % 2 === 1;
+        const isVenom = !event.isSpiral && k % 2 === 1;
         this.projectiles.push(
           new Projectile({
             owner: 'enemy',
             style: isVenom ? 'enemy_acid' : 'enemy_ember',
-            x: event.x + Math.cos(ang) * 10,
-            y: event.y + Math.sin(ang) * 10,
+            x: event.x + Math.cos(ang) * 14,
+            y: event.y + Math.sin(ang) * 14,
             vx: Math.cos(ang) * event.speed,
             vy: Math.sin(ang) * event.speed,
             radius: 8.5,
             damage: event.damage,
             knockback: 0,
-            lifetime: 2.1,
+            lifetime: 2.2,
             pierce: 0,
             colorCore: isVenom ? PALETTE.venomBright : '#ffe566',
             colorGlow: isVenom ? PALETTE.venom : '#ff4b1f',
@@ -3415,7 +3524,14 @@ export class Game {
       waveDuration: waveDur,
       isBossWave,
       boss: activeBoss
-        ? { hp: activeBoss.hp, maxHp: activeBoss.maxHp, tier: activeBoss.bossTier }
+        ? {
+            hp: activeBoss.hp,
+            maxHp: activeBoss.maxHp,
+            tier: activeBoss.bossTier,
+            phase: activeBoss.bossPhase,
+            armorBroken: activeBoss.bossArmorBrokenTimer > 0,
+            enraged: activeBoss.bossPhase === 3 || activeBoss.state === 'boss_phase_transition',
+          }
         : null,
       kills: this.kills,
       shards: localPl.shards,

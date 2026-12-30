@@ -64,6 +64,12 @@ export const NET_ENEMY_STATES: readonly EnemyBehaviorState[] = [
   'boss_charge',
   'boss_volley_windup',
   'boss_slam_windup',
+  'boss_entrance',
+  'boss_phase_transition',
+  'boss_tunnel_dive',
+  'boss_tunnel',
+  'boss_tunnel_warn',
+  'boss_drone_windup',
 ];
 
 export const NET_HERO_IDS: readonly HeroId[] = ['classic', 'armored', 'swift'];

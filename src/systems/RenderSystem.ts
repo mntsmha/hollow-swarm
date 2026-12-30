@@ -896,30 +896,42 @@ export class RenderSystem {
   ): void {
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
-      if (!e.alive || e.archetype !== 'burrower') continue;
-      if (e.state !== 'burrowed' && e.state !== 'burrow_warn') continue;
-      if (!camera.isPointVisible(e.x, e.y, 64)) continue;
+      if (!e.alive) continue;
+      const isBurrowerSub =
+        e.archetype === 'burrower' && (e.state === 'burrowed' || e.state === 'burrow_warn');
+      const isBossSub =
+        e.archetype === 'boss_brood_queen' &&
+        (e.state === 'boss_tunnel' || e.state === 'boss_tunnel_warn');
+      if (!isBurrowerSub && !isBossSub) continue;
+      if (!camera.isPointVisible(e.x, e.y, isBossSub ? 150 : 64)) continue;
 
       ctx.save();
       ctx.translate(e.x, e.y);
 
-      if (e.state === 'burrow_warn') {
+      if (e.state === 'burrow_warn' || e.state === 'boss_tunnel_warn') {
         const prog = e.burrowWarnProgress;
-        const shake = 2.5 + prog * 4.2;
+        const shake = (isBossSub ? 4.5 : 2.5) + prog * (isBossSub ? 7.0 : 4.2);
         const sx = Math.sin(time * 74 + e.id) * shake * 0.6;
         const sy = Math.cos(time * 68 + e.id) * shake * 0.5;
-        const warnR = 36;
+        const warnR = isBossSub ? 132 : 36;
 
-        ctx.fillStyle = 'rgba(219, 56, 66, 0.16)';
+        ctx.fillStyle = isBossSub ? 'rgba(181, 52, 71, 0.24)' : 'rgba(219, 56, 66, 0.16)';
         ctx.beginPath();
         ctx.arc(0, 0, warnR, 0, Math.PI * 2);
         ctx.fill();
 
+        if (isBossSub) {
+          ctx.fillStyle = 'rgba(219, 56, 66, 0.32)';
+          ctx.beginPath();
+          ctx.arc(0, 0, Math.max(16, warnR * prog), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
         ctx.save();
-        ctx.setLineDash([8, 6]);
-        ctx.lineDashOffset = -time * 42;
+        ctx.setLineDash(isBossSub ? [14, 9] : [8, 6]);
+        ctx.lineDashOffset = -time * 52;
         ctx.strokeStyle = Math.floor(time * 22) % 2 === 0 ? PALETTE.amberBright : PALETTE.spawnRed;
-        ctx.lineWidth = 3.0;
+        ctx.lineWidth = isBossSub ? 4.0 : 3.0;
         ctx.beginPath();
         ctx.arc(0, 0, warnR, 0, Math.PI * 2);
         ctx.stroke();
@@ -927,13 +939,21 @@ export class RenderSystem {
 
         // Swelling vibrating jagged dirt clod about to burst!
         ctx.translate(sx, sy);
-        this.drawJaggedDirtMound(ctx, 18 + prog * 6, 12 + prog * 4);
+        if (isBossSub) {
+          this.drawJaggedDirtMound(ctx, 42 + prog * 14, 28 + prog * 10);
+        } else {
+          this.drawJaggedDirtMound(ctx, 18 + prog * 6, 12 + prog * 4);
+        }
       } else {
         // Rapidly vibrating subterranean dirt mound plowing forward!
-        const vibX = Math.sin(time * 54 + e.id * 3) * 2.2;
-        const vibY = Math.cos(time * 48 + e.id * 2) * 1.6;
+        const vibX = Math.sin(time * 54 + e.id * 3) * (isBossSub ? 4.2 : 2.2);
+        const vibY = Math.cos(time * 48 + e.id * 2) * (isBossSub ? 3.2 : 1.6);
         ctx.translate(vibX, vibY);
-        this.drawJaggedDirtMound(ctx, 15.5, 10);
+        if (isBossSub) {
+          this.drawJaggedDirtMound(ctx, 38, 24);
+        } else {
+          this.drawJaggedDirtMound(ctx, 15.5, 10);
+        }
       }
 
       ctx.restore();

@@ -84,7 +84,13 @@ export type EnemyBehaviorState =
   | 'boss_charge_windup'
   | 'boss_charge'
   | 'boss_volley_windup'
-  | 'boss_slam_windup';
+  | 'boss_slam_windup'
+  | 'boss_entrance'
+  | 'boss_phase_transition'
+  | 'boss_tunnel_dive'
+  | 'boss_tunnel'
+  | 'boss_tunnel_warn'
+  | 'boss_drone_windup';
 
 export type WeaponKind = 'melee' | 'ranged';
 
@@ -410,6 +416,9 @@ export interface BossHudSnapshot {
   hp: number;
   maxHp: number;
   tier: number;
+  phase?: number;
+  armorBroken?: boolean;
+  enraged?: boolean;
 }
 
 export interface RunStats {

@@ -1261,13 +1261,15 @@ export class UIManager {
     if (snapshot.boss) {
       const bHp = Math.max(0, Math.ceil(snapshot.boss.hp));
       const bMax = Math.max(1, Math.round(snapshot.boss.maxHp));
-      const bKey = `${snapshot.boss.tier}:${bHp}/${bMax}`;
+      const bKey = `${snapshot.boss.tier}:${bHp}/${bMax}:${snapshot.boss.enraged ? 1 : 0}:${snapshot.boss.armorBroken ? 1 : 0}`;
       if (bKey !== this.lastBossKey) {
         this.lastBossKey = bKey;
         this.bossBarEl.classList.remove('hidden');
         this.bossNameEl.textContent = tr.hud.bossTierLabel(snapshot.boss.tier);
         this.bossHpTextEl.textContent = `${bHp} / ${bMax}`;
         this.bossHpFillEl.style.width = `${((bHp / bMax) * 100).toFixed(1)}%`;
+        this.bossHpFillEl.classList.toggle('enraged', Boolean(snapshot.boss.enraged));
+        this.bossHpFillEl.classList.toggle('armor-broken', Boolean(snapshot.boss.armorBroken));
       }
     } else if (this.lastBossKey !== '') {
       this.lastBossKey = '';

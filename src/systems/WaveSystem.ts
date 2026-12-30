@@ -100,13 +100,44 @@ export class WaveSystem {
     }
   }
 
+  /**
+   * Telegraphs 2-3 red Kamikaze Drones around the Boss!
+   * Smart counterplay: dashing them into the Boss breaks its armor (+25% dmg for 3s)!
+   */
+  public summonDronesAround(x: number, y: number, count: number, bounds: ArenaBounds): void {
+    const pad = 42;
+    const minX = bounds.left + pad;
+    const maxX = Math.max(minX, bounds.right - pad);
+    const minY = bounds.top + pad;
+    const maxY = Math.max(minY, bounds.bottom - pad);
+    const hpMult = this.definition.hpMultiplier * 0.8 * (this.isCoop ? COOP_CONFIG.enemyHpMultiplier : 1.0);
+    const baseAngle = Math.random() * Math.PI * 2;
+
+    for (let i = 0; i < count; i++) {
+      const a = baseAngle + (i / Math.max(1, count)) * Math.PI * 2 + randRange(-0.2, 0.2);
+      const d = randRange(115, 165);
+      this.pendingBurrows.push({
+        id: nextBurrowId++,
+        archetype: 'drone',
+        x: clamp(x + Math.cos(a) * d, minX, maxX),
+        y: clamp(y + Math.sin(a) * d, minY, maxY),
+        elapsed: 0,
+        duration: 0.62,
+        hpMultiplier: hpMult,
+        speedMultiplier: this.definition.speedMultiplier,
+        seed: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
   public update(
     dt: number,
     playerX: number,
     playerY: number,
     enemies: Enemy[],
     particles: ParticleSystem,
-    bounds: ArenaBounds
+    bounds: ArenaBounds,
+    bossPowerScale = 1
   ): WaveUpdateResult {
     const isBossWave = Boolean(this.definition.isBossWave);
     if (!isBossWave) {
@@ -127,7 +158,7 @@ export class WaveSystem {
       this.bossIntroTimer -= dt;
       if (this.bossIntroTimer <= 0) {
         this.bossSpawned = true;
-        const pad = ENEMIES.boss_brood_queen.radius + 36;
+        const pad = ENEMIES.boss_brood_queen.radius + 44;
         const cx = (bounds.left + bounds.right) * 0.5;
         const cy = (bounds.top + bounds.bottom) * 0.5;
         // Spawn safely away from player near upper/opposite arena interior
@@ -151,10 +182,11 @@ export class WaveSystem {
           1,
           playerX,
           this.currentWave,
-          this.isCoop
+          this.isCoop,
+          bossPowerScale
         );
         enemies.push(boss);
-        particles.spawnBossSlamBurst(sx, sy, 118);
+        particles.spawnBossSlamBurst(sx, sy, 132);
         bossSpawnedNow = boss;
       }
     }

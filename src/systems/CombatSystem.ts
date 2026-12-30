@@ -251,9 +251,14 @@ export class CombatSystem {
       if (distSq(x, y, other.x, other.y) <= eReach * eReach) {
         const away = normalize(other.x - x, other.y - y);
         const dx = away.x === 0 && away.y === 0 ? 1 : away.x;
+        if (other.isBoss) {
+          other.triggerBossArmorBreak(3.0);
+          ctx.particles.spawnShockwave(other.x, other.y, other.radius + 38, PALETTE.amberBright, 4.5, 0.32, 'ground');
+          ctx.particles.spawnFloatingText(other.x, other.y - other.radius - 16, '-25% ARMOR', PALETTE.amberBright, 1.35);
+        }
         this.damageEnemy(
           other,
-          enemyDamage,
+          other.isBoss ? Math.round(enemyDamage * 1.45) : enemyDamage,
           dx,
           away.y,
           340,
