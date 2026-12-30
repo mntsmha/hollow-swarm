@@ -3141,7 +3141,24 @@ export class Game {
       // 5. Multi-Weapon Auto-Combat for all living players
       this.combat.update(dt, combatCtx);
 
-      // 6. Projectiles & Shards Kinematics (+ static rock pillar blocking!)
+      // 6a. Living Moving Arena dynamics (Shifting Walls, Pop-up Pillars, Splitting Fissures)
+      this.arena.updateDynamic(dt, this.arenaBounds, this.waves.currentWave);
+      if (this.arena.fissures.length > 0) {
+        this.arena.fissureTickTimer -= dt;
+        const doFissureTick = this.arena.fissureTickTimer <= 0;
+        if (doFissureTick) this.arena.fissureTickTimer = 0.42;
+        if (doFissureTick) {
+          for (let p = 0; p < players.length; p++) {
+            const pl = players[p];
+            if (!pl.isAlive || pl.isInvulnerable) continue;
+            if (this.arena.isPointInOpenFissure(pl.x, pl.y, pl.radius * 0.25)) {
+              this.collision.applyDamageToPlayer(pl, 12, pl.x, pl.y, combatCtx, collisionCallbacks);
+            }
+          }
+        }
+      }
+
+      // 6b. Projectiles & Shards Kinematics (+ static & pop-up rock pillar blocking!)
       for (let i = 0; i < this.projectiles.length; i++) {
         const proj = this.projectiles[i];
         proj.update(dt, this.arenaBounds);
@@ -3150,17 +3167,17 @@ export class Game {
           this.particles.spawnDustPuff(proj.x, proj.y, -proj.vx, -proj.vy, false);
         }
       }
-      // Resolve static arena rock pillars/corners for players & enemies
+      // Resolve static + dynamic arena constraints for players & enemies (never stuck!)
       for (let p = 0; p < players.length; p++) {
         const pl = players[p];
-        const res = this.arena.resolveStaticObstacles(pl.x, pl.y, pl.radius, this.arenaBounds);
+        const res = this.arena.resolveArenaConstraints(pl.x, pl.y, pl.radius, this.arenaBounds);
         pl.x = res.x;
         pl.y = res.y;
       }
       for (let i = 0; i < this.enemies.length; i++) {
         const e = this.enemies[i];
         if (!e.alive || e.isFlying || e.state === 'burrowed' || e.state === 'boss_tunnel') continue;
-        const res = this.arena.resolveStaticObstacles(e.x, e.y, e.radius, this.arenaBounds);
+        const res = this.arena.resolveArenaConstraints(e.x, e.y, e.radius, this.arenaBounds);
         e.x = res.x;
         e.y = res.y;
       }

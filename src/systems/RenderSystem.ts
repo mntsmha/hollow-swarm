@@ -328,6 +328,164 @@ export class RenderSystem {
     }
   }
 
+  private drawDynamicArenaLayer(
+    ctx: CanvasRenderingContext2D,
+    bounds: ArenaBounds,
+    arena: ArenaSystem,
+    time: number
+  ): void {
+    const pal = arena.getPalette();
+
+    // 1. Splitting Fissures (warning line -> open magma/venom split!)
+    for (let i = 0; i < arena.fissures.length; i++) {
+      const f = arena.fissures[i];
+      const isLava = arena.biome !== 'venom';
+      ctx.save();
+      if (f.phase === 'warn') {
+        const flash = Math.floor(time * 18) % 2 === 0;
+        ctx.strokeStyle = flash ? PALETTE.amberBright : PALETTE.spawnRed;
+        ctx.lineWidth = 4;
+        ctx.setLineDash([14, 10]);
+        ctx.lineDashOffset = -time * 50;
+        ctx.beginPath();
+        if (f.orientation === 'h') {
+          ctx.moveTo(bounds.left, f.pos);
+          ctx.lineTo(bounds.right, f.pos);
+        } else {
+          ctx.moveTo(f.pos, bounds.top);
+          ctx.lineTo(f.pos, bounds.bottom);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        const w = f.halfWidth * 2;
+        if (f.orientation === 'h') {
+          ctx.fillStyle = PALETTE.outline;
+          ctx.fillRect(bounds.left, f.pos - f.halfWidth - 4, bounds.width, w + 8);
+          ctx.fillStyle = isLava ? '#a83419' : '#2d6e35';
+          ctx.fillRect(bounds.left, f.pos - f.halfWidth, bounds.width, w);
+          ctx.fillStyle = isLava ? '#d96b27' : '#59a64c';
+          ctx.fillRect(bounds.left, f.pos - f.halfWidth * 0.45, bounds.width, f.halfWidth * 0.9);
+        } else {
+          ctx.fillStyle = PALETTE.outline;
+          ctx.fillRect(f.pos - f.halfWidth - 4, bounds.top, w + 8, bounds.height);
+          ctx.fillStyle = isLava ? '#a83419' : '#2d6e35';
+          ctx.fillRect(f.pos - f.halfWidth, bounds.top, w, bounds.height);
+          ctx.fillStyle = isLava ? '#d96b27' : '#59a64c';
+          ctx.fillRect(f.pos - f.halfWidth * 0.45, bounds.top, f.halfWidth * 0.9, bounds.height);
+        }
+      }
+      ctx.restore();
+    }
+
+    // 2. Pop-up Pillars (shaking crack warning -> rising rock pillar -> sinking!)
+    for (let i = 0; i < arena.popupPillars.length; i++) {
+      const pp = arena.popupPillars[i];
+      ctx.save();
+      ctx.translate(pp.x, pp.y);
+      if (pp.phase === 'warn') {
+        const prog = clamp(1 - pp.timer / pp.duration, 0, 1);
+        const vib = 2 + prog * 3;
+        ctx.translate(Math.sin(time * 60 + pp.id) * vib, Math.cos(time * 52 + pp.id) * vib * 0.6);
+        ctx.fillStyle = 'rgba(219, 56, 66, 0.16)';
+        ctx.beginPath();
+        ctx.arc(0, 0, pp.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = Math.floor(time * 18) % 2 === 0 ? PALETTE.amberBright : PALETTE.spawnRed;
+        ctx.lineWidth = 3.2;
+        ctx.setLineDash([9, 7]);
+        ctx.beginPath();
+        ctx.arc(0, 0, pp.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        const h = pp.heightFrac;
+        const r = pp.radius * (0.45 + 0.55 * h);
+        const lift = -14 * h;
+        ctx.fillStyle = 'rgba(11, 10, 12, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(0, 8, r + 4, r * 0.85, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = pal.rockShadow;
+        ctx.strokeStyle = PALETTE.outline;
+        ctx.lineWidth = 3.6;
+        ctx.beginPath();
+        ctx.arc(0, lift * 0.3, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = pal.rockFill;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(0, lift, r * 0.82, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = pal.rockHighlight;
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.2, lift - r * 0.2, r * 0.36, r * 0.24, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 3. Shifting Wall warning line & encroaching stone barrier!
+    const sw = arena.shiftingWall;
+    if (sw.phase === 'warn') {
+      const flash = Math.floor(time * 18) % 2 === 0;
+      ctx.save();
+      ctx.strokeStyle = flash ? PALETTE.amberBright : PALETTE.spawnRed;
+      ctx.lineWidth = 4;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      if (sw.side === 'left') {
+        ctx.moveTo(bounds.left + 68, bounds.top);
+        ctx.lineTo(bounds.left + 68, bounds.bottom);
+      } else if (sw.side === 'right') {
+        ctx.moveTo(bounds.right - 68, bounds.top);
+        ctx.lineTo(bounds.right - 68, bounds.bottom);
+      } else if (sw.side === 'top') {
+        ctx.moveTo(bounds.left, bounds.top + 68);
+        ctx.lineTo(bounds.right, bounds.top + 68);
+      } else {
+        ctx.moveTo(bounds.left, bounds.bottom - 68);
+        ctx.lineTo(bounds.right, bounds.bottom - 68);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    if (arena.wallShiftX > 1) {
+      ctx.fillStyle = pal.wallMid;
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 4;
+      ctx.fillRect(bounds.left, bounds.top, arena.wallShiftX, bounds.height);
+      ctx.strokeRect(bounds.left, bounds.top, arena.wallShiftX, bounds.height);
+    } else if (arena.wallShiftX < -1) {
+      const w = -arena.wallShiftX;
+      ctx.fillStyle = pal.wallMid;
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 4;
+      ctx.fillRect(bounds.right - w, bounds.top, w, bounds.height);
+      ctx.strokeRect(bounds.right - w, bounds.top, w, bounds.height);
+    }
+    if (arena.wallShiftY > 1) {
+      ctx.fillStyle = pal.wallMid;
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 4;
+      ctx.fillRect(bounds.left, bounds.top, bounds.width, arena.wallShiftY);
+      ctx.strokeRect(bounds.left, bounds.top, bounds.width, arena.wallShiftY);
+    } else if (arena.wallShiftY < -1) {
+      const h = -arena.wallShiftY;
+      ctx.fillStyle = pal.wallMid;
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 4;
+      ctx.fillRect(bounds.left, bounds.bottom - h, bounds.width, h);
+      ctx.strokeRect(bounds.left, bounds.bottom - h, bounds.width, h);
+    }
+  }
+
   public render(ctx: CanvasRenderingContext2D, camera: Camera, world: RenderWorldState): void {
     const w = camera.viewportWidth;
     const h = camera.viewportHeight;
@@ -346,6 +504,11 @@ export class RenderSystem {
 
     // ==================== LAYER 0+1a: SINGLE drawImage STATIC ARENA + WALLS CACHE ====================
     ctx.drawImage(this.arenaCacheCanvas, -CACHE_PAD_X, -CACHE_PAD_Y);
+
+    // ==================== LAYER 1a2: LIVING MOVING ARENA (ZERO RE-BAKE!) ====================
+    if (world.arena) {
+      this.drawDynamicArenaLayer(ctx, bounds, world.arena, world.time);
+    }
 
     // ==================== LAYER 1b: GROUND DECALS, BURROW FISSURES, HAZARDS & TELEGRAPHS ====================
     this.drawFloorDecals(ctx, camera, world.particles);
