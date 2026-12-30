@@ -142,9 +142,8 @@ export class RenderSystem {
   }
 
   /**
-   * Bakes a crisp, clean, matte Fungal Depths arena floor with ZERO blurry dark oval water-stains.
-   * Features defined cartoon pebbles, light angular hairline cracks, and subtle muted moss/micro-fungi
-   * tucked strictly near the outer perimeter edges, all harmonized with the game's thick ink outline.
+   * Bakes a crisp, clean, matte cavern floor framed around the ENTIRE perimeter by
+   * hand-inked cartoon rocky cave walls & boulders with bold black outlines (ZERO purple straight lines!).
    */
   private bakeArenaFloor(): HTMLCanvasElement {
     const canvas = document.createElement('canvas');
@@ -163,36 +162,19 @@ export class RenderSystem {
       return seed / 4294967296;
     };
 
-    // Deep charcoal-purple outer cavern void
+    // 1. Deep earthy dark cavern rock void outside the arena
     ctx.fillStyle = PALETTE.wallOuter;
     ctx.fillRect(0, 0, W, H);
 
-    // Chunky sculpted stone perimeter ledge outside the arena boundary
-    ctx.fillStyle = PALETTE.wallRim;
-    ctx.strokeStyle = PALETTE.outline;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.roundRect(pad - 16, pad - 16, W - (pad - 16) * 2, H - (pad - 16) * 2, 20);
-    ctx.fill();
-    ctx.stroke();
-
-    // Main walkable arena floor: clean uniform matte cavern earth-slate (NO dark blurry ovals!)
+    // 2. Main walkable matte cavern earth-stone floor
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(pad, pad, W - pad * 2, H - pad * 2, 14);
+    ctx.rect(pad - 6, pad - 6, W - (pad - 6) * 2, H - (pad - 6) * 2);
     ctx.fillStyle = PALETTE.floorBase;
     ctx.fill();
     ctx.clip();
 
-    // Ultra-subtle crisp edge shading band strictly hugging the inner border walls (gives grounded depth)
-    const wallShade = 32;
-    ctx.fillStyle = 'rgba(20, 15, 26, 0.22)';
-    ctx.fillRect(pad, pad, W - pad * 2, wallShade);
-    ctx.fillRect(pad, H - pad - wallShade * 0.65, W - pad * 2, wallShade * 0.65);
-    ctx.fillRect(pad, pad, wallShade * 0.65, H - pad * 2);
-    ctx.fillRect(W - pad - wallShade * 0.65, pad, wallShade * 0.65, H - pad * 2);
-
-    // 1. Clean crisp cartoon cracks (sparse, light angular ink lines — zero smudge/blur!)
+    // Clean crisp cartoon cracks (sparse angular ink lines)
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (let i = 0; i < 34; i++) {
@@ -208,7 +190,6 @@ export class RenderSystem {
       const ex = mx + Math.cos(ang + bend) * len2;
       const ey = my + Math.sin(ang + bend) * len2;
 
-      // Subtle light stone bevel beside crack
       ctx.strokeStyle = 'rgba(240, 230, 210, 0.08)';
       ctx.lineWidth = 2.2;
       ctx.beginPath();
@@ -217,7 +198,6 @@ export class RenderSystem {
       ctx.lineTo(ex, ey + 1.4);
       ctx.stroke();
 
-      // Crisp dark ink hairline crack
       ctx.strokeStyle = 'rgba(18, 14, 22, 0.44)';
       ctx.lineWidth = 2.0;
       ctx.beginPath();
@@ -232,7 +212,7 @@ export class RenderSystem {
       ctx.stroke();
     }
 
-    // 2. Clean well-defined cartoon pebbles (grouped sparingly in 1–2 stone clusters with crisp outlines)
+    // Well-defined cartoon pebbles
     for (let i = 0; i < 64; i++) {
       const px = pad + 34 + rand() * (W - pad * 2 - 68);
       const py = pad + 34 + rand() * (H - pad * 2 - 68);
@@ -249,7 +229,6 @@ export class RenderSystem {
         ctx.translate(px + ox, py + oy);
         ctx.rotate(rot);
 
-        // Flat cel pebble body
         ctx.fillStyle = (i + s) % 2 === 0 ? PALETTE.pebbleLight : PALETTE.pebbleDark;
         ctx.strokeStyle = 'rgba(11, 10, 12, 0.56)';
         ctx.lineWidth = 2.0;
@@ -258,9 +237,8 @@ export class RenderSystem {
         ctx.fill();
         ctx.stroke();
 
-        // Tiny crisp top highlight fleck on larger pebbles
         if (rx > 4.6) {
-          ctx.fillStyle = 'rgba(240, 230, 210, 0.16)';
+          ctx.fillStyle = 'rgba(240, 230, 210, 0.15)';
           ctx.beginPath();
           ctx.ellipse(-rx * 0.25, -ry * 0.28, rx * 0.36, ry * 0.24, 0, 0, Math.PI * 2);
           ctx.fill();
@@ -269,40 +247,30 @@ export class RenderSystem {
       }
     }
 
-    // 3. Subtle, tiny muted moss tufts & miniature fungi strictly along the outer perimeter edges!
-    const perimeterSpots: { x: number; y: number }[] = [];
-    for (let i = 0; i < 42; i++) {
+    // Subtle muted moss tufts & micro-fungi tucked along the rocky inner base
+    for (let i = 0; i < 38; i++) {
       const side = i % 4;
       let fx = pad + 40;
       let fy = pad + 40;
       if (side === 0) {
-        // Top edge
-        fx = pad + 44 + rand() * (W - pad * 2 - 88);
-        fy = pad + 18 + rand() * 44;
+        fx = pad + 42 + rand() * (W - pad * 2 - 84);
+        fy = pad + 14 + rand() * 34;
       } else if (side === 1) {
-        // Bottom edge
-        fx = pad + 44 + rand() * (W - pad * 2 - 88);
-        fy = H - pad - 18 - rand() * 44;
+        fx = pad + 42 + rand() * (W - pad * 2 - 84);
+        fy = H - pad - 14 - rand() * 34;
       } else if (side === 2) {
-        // Left edge
-        fx = pad + 18 + rand() * 48;
-        fy = pad + 44 + rand() * (H - pad * 2 - 88);
+        fx = pad + 14 + rand() * 36;
+        fy = pad + 42 + rand() * (H - pad * 2 - 84);
       } else {
-        // Right edge
-        fx = W - pad - 18 - rand() * 48;
-        fy = pad + 44 + rand() * (H - pad * 2 - 88);
+        fx = W - pad - 14 - rand() * 36;
+        fy = pad + 42 + rand() * (H - pad * 2 - 84);
       }
-      perimeterSpots.push({ x: fx, y: fy });
-    }
 
-    for (let i = 0; i < perimeterSpots.length; i++) {
-      const { x, y } = perimeterSpots[i];
       ctx.save();
-      ctx.translate(x, y);
-      ctx.globalAlpha = 0.58; // Soft muted background detail so foreground entities always pop!
+      ctx.translate(fx, fy);
+      ctx.globalAlpha = 0.62;
 
       if (i % 3 === 0) {
-        // Tiny muted perimeter mushroom bud cluster (2 micro-caps with crisp dark ink outline)
         const drawMicroShroom = (mx: number, my: number, r: number) => {
           ctx.fillStyle = '#a89b8d';
           ctx.strokeStyle = 'rgba(11, 10, 12, 0.72)';
@@ -324,9 +292,8 @@ export class RenderSystem {
         drawMicroShroom(0, 0, 5.2 + rand() * 2.2);
         drawMicroShroom(6.5, 2.5, 3.6 + rand() * 1.4);
       } else {
-        // Tiny crisp muted cave-moss cluster (3 overlapping cel tufts with ink rim)
         ctx.fillStyle = i % 2 === 0 ? PALETTE.edgeMoss : PALETTE.edgeMossHi;
-        ctx.strokeStyle = 'rgba(11, 10, 12, 0.65)';
+        ctx.strokeStyle = 'rgba(11, 10, 12, 0.68)';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.arc(-4.5, 1.5, 4.2, 0, Math.PI * 2);
@@ -340,19 +307,184 @@ export class RenderSystem {
 
     ctx.restore();
 
-    // Unmistakable thick black arena boundary border matching the cartoon outline language
-    ctx.strokeStyle = PALETTE.outline;
-    ctx.lineWidth = 6.5;
-    ctx.beginPath();
-    ctx.roundRect(pad, pad, W - pad * 2, H - pad * 2, 14);
-    ctx.stroke();
+    // 3. HAND-INKED CARTOON ROCKY CAVE WALLS AROUND ALL 4 SIDES + CORNERS!
+    const drawCartoonBoulder = (
+      cx: number,
+      cy: number,
+      rx: number,
+      ry: number,
+      baseFill: string,
+      hiFill: string,
+      shadeFill: string,
+      addMoss: boolean
+    ) => {
+      const verts = 7 + Math.floor(rand() * 3);
+      const pts: { x: number; y: number }[] = [];
+      const phase = rand() * Math.PI * 2;
+      for (let v = 0; v < verts; v++) {
+        const a = phase + (v / verts) * Math.PI * 2 + (rand() - 0.5) * 0.22;
+        const j = 0.8 + rand() * 0.3;
+        pts.push({
+          x: cx + Math.cos(a) * rx * j,
+          y: cy + Math.sin(a) * ry * j,
+        });
+      }
 
-    // Crisp subtle plum-bone corner accent rivets on the outer rim
-    ctx.strokeStyle = 'rgba(240, 230, 210, 0.1)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(pad - 9, pad - 9, W - (pad - 9) * 2, H - (pad - 9) * 2, 16);
-    ctx.stroke();
+      const tracePoly = () => {
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let v = 1; v < pts.length; v++) {
+          ctx.lineTo(pts[v].x, pts[v].y);
+        }
+        ctx.closePath();
+      };
+
+      // Ground contact drop shadow underneath boulder
+      ctx.save();
+      ctx.translate(0, 5);
+      tracePoly();
+      ctx.fillStyle = 'rgba(11, 10, 12, 0.32)';
+      ctx.fill();
+      ctx.restore();
+
+      // Main flat rock body
+      tracePoly();
+      ctx.fillStyle = baseFill;
+      ctx.fill();
+
+      // Flat cartoon rock bevel highlight & bottom rock shadow clipped cleanly inside boulder
+      ctx.save();
+      tracePoly();
+      ctx.clip();
+
+      ctx.fillStyle = hiFill;
+      ctx.beginPath();
+      ctx.ellipse(cx - rx * 0.22, cy - ry * 0.34, rx * 0.72, ry * 0.45, -0.18, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = shadeFill;
+      ctx.beginPath();
+      ctx.ellipse(cx + rx * 0.14, cy + ry * 0.46, rx * 0.92, ry * 0.48, 0.12, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crisp hand-drawn stone facet crack line on larger boulders
+      if (rx > 28) {
+        ctx.strokeStyle = 'rgba(11, 10, 12, 0.55)';
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx - rx * 0.28, cy - ry * 0.12);
+        ctx.lineTo(cx + rx * 0.04, cy + ry * 0.06);
+        ctx.lineTo(cx + rx * 0.26, cy - ry * 0.04);
+        ctx.stroke();
+      }
+
+      if (addMoss) {
+        ctx.fillStyle = PALETTE.edgeMoss;
+        ctx.strokeStyle = PALETTE.outline;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(cx - rx * 0.15, cy - ry * 0.52, rx * 0.42, ry * 0.22, -0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Bold, crisp 4px solid black cartoon outline around every boulder!
+      tracePoly();
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 4.2;
+      ctx.stroke();
+    };
+
+    // Layer A: Deep outer cliff wall slabs backing the entire border (ensures zero empty gaps)
+    const backStep = 66;
+    for (let x = 20; x <= W - 20; x += backStep) {
+      drawCartoonBoulder(x + (rand() - 0.5) * 18, pad * 0.26, 48 + rand() * 14, 34 + rand() * 10, '#2c272d', '#3a343b', '#1d191e', false);
+      drawCartoonBoulder(x + (rand() - 0.5) * 18, H - pad * 0.26, 48 + rand() * 14, 34 + rand() * 10, '#2c272d', '#3a343b', '#1d191e', false);
+    }
+    for (let y = 20; y <= H - 20; y += backStep) {
+      drawCartoonBoulder(pad * 0.26, y + (rand() - 0.5) * 18, 34 + rand() * 10, 48 + rand() * 14, '#2c272d', '#3a343b', '#1d191e', false);
+      drawCartoonBoulder(W - pad * 0.26, y + (rand() - 0.5) * 18, 34 + rand() * 10, 48 + rand() * 14, '#2c272d', '#3a343b', '#1d191e', false);
+    }
+
+    // Layer B: Chunky foreground sculpted cave boulders lining all 4 edges right along the arena boundary!
+    const rockShades = [
+      { base: '#403a40', hi: '#554e55', sh: '#282429' },
+      { base: '#383238', hi: '#4c454d', sh: '#242025' },
+      { base: '#463f44', hi: '#5c545a', sh: '#2d282c' },
+    ];
+
+    const frontStep = 58;
+    // Top cave cliff wall
+    for (let x = pad * 0.5; x <= W - pad * 0.5; x += frontStep) {
+      const st = rockShades[Math.floor(rand() * rockShades.length)];
+      drawCartoonBoulder(
+        x + (rand() - 0.5) * 14,
+        pad - 22 + (rand() - 0.5) * 8,
+        36 + rand() * 12,
+        24 + rand() * 8,
+        st.base,
+        st.hi,
+        st.sh,
+        rand() < 0.28
+      );
+    }
+    // Bottom cave cliff wall
+    for (let x = pad * 0.5; x <= W - pad * 0.5; x += frontStep) {
+      const st = rockShades[Math.floor(rand() * rockShades.length)];
+      drawCartoonBoulder(
+        x + (rand() - 0.5) * 14,
+        H - pad + 22 + (rand() - 0.5) * 8,
+        36 + rand() * 12,
+        24 + rand() * 8,
+        st.base,
+        st.hi,
+        st.sh,
+        rand() < 0.22
+      );
+    }
+    // Left cave cliff wall
+    for (let y = pad + 18; y <= H - pad - 18; y += frontStep) {
+      const st = rockShades[Math.floor(rand() * rockShades.length)];
+      drawCartoonBoulder(
+        pad - 22 + (rand() - 0.5) * 8,
+        y + (rand() - 0.5) * 14,
+        24 + rand() * 8,
+        36 + rand() * 12,
+        st.base,
+        st.hi,
+        st.sh,
+        rand() < 0.25
+      );
+    }
+    // Right cave cliff wall
+    for (let y = pad + 18; y <= H - pad - 18; y += frontStep) {
+      const st = rockShades[Math.floor(rand() * rockShades.length)];
+      drawCartoonBoulder(
+        W - pad + 22 + (rand() - 0.5) * 8,
+        y + (rand() - 0.5) * 14,
+        24 + rand() * 8,
+        36 + rand() * 12,
+        st.base,
+        st.hi,
+        st.sh,
+        rand() < 0.25
+      );
+    }
+
+    // Layer C: Anchoring oversized corner rock crags for unmistakable cavern framing
+    const corners = [
+      { x: pad - 14, y: pad - 14 },
+      { x: W - pad + 14, y: pad - 14 },
+      { x: pad - 14, y: H - pad + 14 },
+      { x: W - pad + 14, y: H - pad + 14 },
+    ];
+    for (let i = 0; i < corners.length; i++) {
+      const c = corners[i];
+      drawCartoonBoulder(c.x, c.y, 44, 38, '#463f45', '#5d555c', '#2a252a', true);
+    }
 
     return canvas;
   }
@@ -427,6 +559,10 @@ export class RenderSystem {
     }
   }
 
+  /**
+   * Sharp, clean hand-inked ground attack-lane telegraph starting accurately
+   * right in front of the Charger's horn (replaces blurry translucent pink box!).
+   */
   private drawChargerTelegraphs(
     ctx: CanvasRenderingContext2D,
     camera: Camera,
@@ -439,27 +575,85 @@ export class RenderSystem {
       if (!camera.isPointVisible(e.x, e.y, e.telegraphLength + 40)) continue;
 
       const angle = Math.atan2(e.telegraphDirY, e.telegraphDirX);
-      const laneW = e.radius * 1.55;
-      const len = e.telegraphLength;
+      // Start accurately right in front of the Horned Goliath's ivory horn!
+      const startX = e.radius + 14;
+      const laneLen = Math.max(96, e.telegraphLength - startX * 0.45);
+      const endX = startX + laneLen;
+      const halfW = e.radius * 0.6;
+      const tipLen = 28;
       const prog = e.telegraphProgress;
-      const blink = 0.72 + Math.sin(time * 28) * 0.28;
+      const fillEndX = startX + laneLen * prog;
+      const pulseFast = prog > 0.72 && Math.floor(time * 22) % 2 === 0;
 
       ctx.save();
       ctx.translate(e.x, e.y);
       ctx.rotate(angle);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
 
-      ctx.fillStyle = `rgba(201, 42, 83, ${0.18 + prog * 0.16})`;
-      ctx.strokeStyle = `rgba(11, 10, 12, ${0.58 * blink})`;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(0, -laneW * 0.5, len, laneW, 8);
+      const traceArrowCorridor = (toX: number) => {
+        const clampedTo = Math.max(startX + 10, toX);
+        const bodyEnd = Math.max(startX + 6, clampedTo - tipLen);
+        ctx.beginPath();
+        ctx.moveTo(startX, -halfW);
+        ctx.lineTo(bodyEnd, -halfW);
+        ctx.lineTo(clampedTo, 0);
+        ctx.lineTo(bodyEnd, halfW);
+        ctx.lineTo(startX, halfW);
+        ctx.lineTo(startX + 10, 0);
+        ctx.closePath();
+      };
+
+      // 1. Clean muted dark-danger corridor base on cavern ground
+      traceArrowCorridor(endX);
+      ctx.fillStyle = 'rgba(26, 16, 18, 0.34)';
       ctx.fill();
+
+      // 2. Crisp progressive danger fill advancing from horn tip to target point
+      ctx.save();
+      traceArrowCorridor(endX);
+      ctx.clip();
+
+      ctx.fillStyle = pulseFast ? 'rgba(218, 90, 44, 0.56)' : 'rgba(186, 46, 42, 0.42)';
+      ctx.fillRect(startX, -halfW - 2, Math.max(0, fillEndX - startX), halfW * 2 + 4);
+
+      // Sharp vertical leading charge bar
+      ctx.fillStyle = PALETTE.amberBright;
+      ctx.fillRect(fillEndX - 3.5, -halfW - 2, 4.5, halfW * 2 + 4);
+
+      // Animated crisp forward chevron arrows (>>>) marching along the attack lane
+      const spacing = 42;
+      const scroll = (time * 130) % spacing;
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 5.4;
+      for (let cx = startX + 14 + scroll; cx < endX - 18; cx += spacing) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 8, -halfW * 0.52);
+        ctx.lineTo(cx + 4, 0);
+        ctx.lineTo(cx - 8, halfW * 0.52);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = pulseFast ? PALETTE.warmBone : PALETTE.amberBright;
+      ctx.lineWidth = 2.4;
+      for (let cx = startX + 14 + scroll; cx < endX - 18; cx += spacing) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 8, -halfW * 0.52);
+        ctx.lineTo(cx + 4, 0);
+        ctx.lineTo(cx - 8, halfW * 0.52);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 3. Sharp ink-outlined outer perimeter border + inner crimson-amber rail
+      traceArrowCorridor(endX);
+      ctx.strokeStyle = PALETTE.outline;
+      ctx.lineWidth = 5.0;
       ctx.stroke();
 
-      ctx.fillStyle = `rgba(201, 42, 83, ${0.34 + prog * 0.36})`;
-      ctx.beginPath();
-      ctx.roundRect(0, -laneW * 0.5, len * prog, laneW, 8);
-      ctx.fill();
+      traceArrowCorridor(endX);
+      ctx.strokeStyle = pulseFast ? PALETTE.amberBright : '#d9483b';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
 
       ctx.restore();
     }
@@ -518,10 +712,11 @@ export class RenderSystem {
     ctx.save();
     ctx.translate(e.x, e.y);
 
-    // Ground contact shadow
-    ctx.fillStyle = 'rgba(11, 10, 12, 0.36)';
+    // Ground contact shadow positioned cleanly under the animated cartoon insect feet
+    const shadowY = e.archetype === 'charger' ? 26.5 : e.archetype === 'spitter' ? 20.5 : 17.2;
+    ctx.fillStyle = 'rgba(11, 10, 12, 0.34)';
     ctx.beginPath();
-    ctx.ellipse(0, e.radius * 0.82, e.radius * 1.08, e.radius * 0.46, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, shadowY, e.radius * 1.15, e.radius * 0.44, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (e.archetype === 'charger' && e.state === 'windup') {
@@ -529,7 +724,7 @@ export class RenderSystem {
       ctx.translate((Math.random() - 0.5) * jitter, (Math.random() - 0.5) * jitter);
     }
 
-    // Draw real 2D cartoon insect sprite (or 100% solid #FFFFFF flash for 75ms on hit!)
+    // Draw articulated animated legs + legless 2D insect sprite (or 100% solid #FFFFFF flash for 75ms on hit!)
     drawWithSolidWhiteFlash(ctx, this.tintCanvas, this.tintCtx, flash, (targetCtx) => {
       drawCartoonEnemyLocal(targetCtx, e, time);
     });
@@ -539,7 +734,7 @@ export class RenderSystem {
       const bw = e.radius * 1.9;
       const bh = 6;
       const bx = -bw * 0.5;
-      const by = -e.radius - 18;
+      const by = -e.radius - 20;
       ctx.fillStyle = PALETTE.outline;
       ctx.beginPath();
       ctx.roundRect(bx - 2, by - 2, bw + 4, bh + 4, 3);
@@ -872,18 +1067,18 @@ export class RenderSystem {
   private drawMinimalJoystick(ctx: CanvasRenderingContext2D, joy: TouchJoystickState): void {
     ctx.save();
 
-    ctx.fillStyle = 'rgba(26, 22, 33, 0.34)';
-    ctx.strokeStyle = 'rgba(240, 230, 210, 0.44)';
-    ctx.lineWidth = 2.6;
+    ctx.fillStyle = 'rgba(33, 29, 36, 0.42)';
+    ctx.strokeStyle = 'rgba(240, 230, 210, 0.48)';
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.arc(joy.originX, joy.originY, joy.maxRadius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Inner moving thumb knob with subtle crimson-bone rim
-    ctx.fillStyle = 'rgba(240, 230, 210, 0.78)';
-    ctx.strokeStyle = 'rgba(201, 42, 83, 0.7)';
-    ctx.lineWidth = 2.4;
+    // Inner moving thumb knob with crisp ink outline
+    ctx.fillStyle = 'rgba(240, 230, 210, 0.84)';
+    ctx.strokeStyle = PALETTE.outline;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.arc(joy.currentX, joy.currentY, 19, 0, Math.PI * 2);
     ctx.fill();

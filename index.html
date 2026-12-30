@@ -30,11 +30,12 @@
           <!-- Top-Right (RTL Start): Circular Level Emblem with Glowing XP Ring + Organic Fungal-Crimson HP Bar + Dark Shards/Kills Badges -->
           <div class="hud-vitals-col">
             <div class="hud-vitals-unit">
-              <!-- Prominent Circular Level Badge whose outer circumference IS the glowing XP ring -->
+              <!-- Circular Level Medallion framed by a Flat Matte Warm-Amber XP Ring w/ 3px Black Ink Border -->
               <div id="hud-level-orb" class="level-orb" aria-label="المستوى والخبرة">
-                <svg class="xp-ring-svg" viewBox="0 0 64 64" aria-hidden="true">
-                  <circle class="xp-ring-bg" cx="32" cy="32" r="27" />
-                  <circle id="hud-xp-ring" class="xp-ring-fill" cx="32" cy="32" r="27" />
+                <svg class="xp-ring-svg" viewBox="0 0 68 68" aria-hidden="true">
+                  <circle class="xp-ring-ink" cx="34" cy="34" r="28" />
+                  <circle class="xp-ring-bg" cx="34" cy="34" r="28" />
+                  <circle id="hud-xp-ring" class="xp-ring-fill" cx="34" cy="34" r="28" />
                 </svg>
                 <div class="level-orb-core">
                   <span class="level-orb-label">مستوى</span>
@@ -42,27 +43,25 @@
                 </div>
               </div>
 
-              <!-- Slim Organic Curved Fungal-Crimson Health Bar extending from the circular Level badge -->
+              <!-- Flat Matte Organic Health Bar extending from the circular Level badge -->
               <div class="hp-branch-wrap">
                 <div class="fungal-hp-bar" aria-label="الصحة">
-                  <div id="hud-hp-fill" class="fungal-hp-fill">
-                    <span class="hp-cap-shine" aria-hidden="true"></span>
-                  </div>
+                  <div id="hud-hp-fill" class="fungal-hp-fill"></div>
                   <span id="hud-hp-text" class="fungal-hp-text" dir="ltr">100 / 100</span>
                 </div>
 
-                <!-- Sleek Dark Shards & Kills Mini-Badges directly underneath -->
+                <!-- Flat Matte Ink-Outlined Shards & Kills Mini-Badges directly underneath -->
                 <div class="hud-mini-stats">
                   <div class="mini-badge amber-badge" title="الشظايا">
                     <svg class="mini-icon" viewBox="0 0 24 24" aria-hidden="true">
                       <polygon
                         points="12,2 20,11 12,22 4,11"
-                        fill="#f5a623"
+                        fill="#e09c2b"
                         stroke="#0b0a0c"
                         stroke-width="2.4"
                         stroke-linejoin="round"
                       />
-                      <polygon points="12,4.5 16.5,11 12,11" fill="#ffe28a" />
+                      <polygon points="12,4.5 16.5,11 12,11" fill="#f7d27a" />
                     </svg>
                     <span id="hud-shards" class="mini-num" dir="ltr">0</span>
                   </div>
@@ -86,7 +85,7 @@
             </div>
           </div>
 
-          <!-- Top-Center: Compact Sculpted Charcoal-Purple Wave Shield/Badge (ZERO duplicate wave text!) -->
+          <!-- Top-Center: Compact Sculpted Flat-Matte Wave Crest/Shield -->
           <div class="hud-center">
             <div id="hud-wave-crest" class="wave-crest">
               <span id="hud-wave-label" class="wave-crest-label">الموجة 1</span>
@@ -94,7 +93,7 @@
             </div>
           </div>
 
-          <!-- Top-Left (RTL End): Charcoal-Purple Ink-Outlined Utility Buttons -->
+          <!-- Top-Left (RTL End): Flat Matte Ink-Outlined Utility Buttons -->
           <div class="hud-tools">
             <button id="btn-pause" class="fungal-tool-btn" type="button" aria-label="إيقاف مؤقت" title="إيقاف مؤقت">
               <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
@@ -132,12 +131,7 @@
           </div>
         </div>
 
-        <!-- Wave Clear Victory Pill (only appears briefly at bottom-center on wave clear, never duplicates top wave label!) -->
-        <div id="wave-banner" class="wave-clear-toast hidden" aria-live="polite">
-          <span id="wave-banner-text" class="wave-clear-toast-text">انتهت الموجة 1</span>
-        </div>
-
-        <!-- Fixed LTR Touch Controls Layer (Joystick LEFT half, Icon-Only Fungal Dash Button RIGHT) -->
+        <!-- Fixed LTR Touch Controls Layer (Joystick LEFT half, Icon-Only Flat Dash Button RIGHT) -->
         <div id="controls-layer" class="controls-layer" dir="ltr">
           <button id="btn-dash" class="dash-btn" type="button" aria-label="اندفاع">
             <svg class="dash-ring-svg" viewBox="0 0 88 88" aria-hidden="true">
@@ -161,24 +155,24 @@
         </div>
       </header>
 
-      <!-- Original "Fungal Depths" Start Screen over Live Auto-Battle Arena -->
+      <!-- Flat Matte Ink Start Screen over Live Auto-Battle Arena -->
       <section id="screen-start" class="screen-overlay start-screen" dir="rtl" aria-label="البداية">
         <div class="start-menu-col">
           <div class="title-crest-wrap">
             <div class="title-emblem-row" aria-hidden="true">
               <svg class="title-shroom-crest" viewBox="0 0 88 52">
-                <!-- Stylized Fungal Cap Crest + Floating Glowing Spores -->
-                <circle cx="12" cy="14" r="3.2" fill="#f5a623" stroke="#0b0a0c" stroke-width="2" />
-                <circle cx="76" cy="16" r="2.8" fill="#c985ff" stroke="#0b0a0c" stroke-width="2" />
-                <circle cx="68" cy="7" r="2.2" fill="#f5a623" />
+                <!-- Hand-Inked Fungal Cap Crest + Warm Bone/Amber Spores -->
+                <circle cx="12" cy="14" r="3.2" fill="#e09c2b" stroke="#0b0a0c" stroke-width="2.2" />
+                <circle cx="76" cy="16" r="2.8" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.2" />
+                <circle cx="68" cy="7" r="2.2" fill="#e09c2b" stroke="#0b0a0c" stroke-width="1.6" />
                 <path
                   d="M 18 36 C 17 14, 34 6, 44 6 C 54 6, 71 14, 70 36 C 69 41, 56 44, 44 44 C 32 44, 19 41, 18 36 Z"
-                  fill="#c92a53"
+                  fill="#9e2b52"
                   stroke="#0b0a0c"
                   stroke-width="4.5"
                   stroke-linejoin="round"
                 />
-                <ellipse cx="36" cy="18" rx="14" ry="7" transform="rotate(-14 36 18)" fill="#e84a74" />
+                <ellipse cx="36" cy="18" rx="14" ry="7" transform="rotate(-14 36 18)" fill="#bf3d67" />
                 <ellipse cx="31" cy="27" rx="5.2" ry="4" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
                 <ellipse cx="46" cy="17" rx="5.5" ry="3.8" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
                 <ellipse cx="58" cy="28" rx="4.5" ry="3.4" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
@@ -197,7 +191,7 @@
         </div>
       </section>
 
-      <!-- Original "Fungal Depths" Between-Wave Weapon & Upgrade Shop -->
+      <!-- Flat Matte Ink Between-Wave Weapon & Upgrade Shop -->
       <section
         id="screen-upgrade"
         class="screen-overlay modal-screen hidden"
@@ -208,7 +202,6 @@
           <div class="shop-header">
             <div class="shop-title-group">
               <h2 id="shop-title" class="shop-title">اختر سلاح أو ترقية</h2>
-              <span id="shop-subtitle" class="shop-sub">انتهت الموجة 1</span>
             </div>
 
             <div class="shop-status-group">
@@ -216,17 +209,17 @@
                 <svg class="mini-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <polygon
                     points="12,2 20,11 12,22 4,11"
-                    fill="#f5a623"
+                    fill="#e09c2b"
                     stroke="#0b0a0c"
                     stroke-width="2.4"
                     stroke-linejoin="round"
                   />
-                  <polygon points="12,4.5 16.5,11 12,11" fill="#ffe28a" />
+                  <polygon points="12,4.5 16.5,11 12,11" fill="#f7d27a" />
                 </svg>
                 <span id="shop-shards" dir="ltr">0</span>
               </div>
               <div class="shop-weapons-bar">
-                <span id="shop-weapons-label" class="shop-weapons-label">الأسلحة 2/6</span>
+                <span id="shop-weapons-label" class="shop-weapons-label">الأسلحة 1/6</span>
                 <div id="shop-weapon-slots" class="weapon-slots-strip"></div>
               </div>
             </div>
@@ -241,16 +234,49 @@
         </div>
       </section>
 
-      <!-- Fungal Depths Charcoal-Purple Pause Overlay -->
+      <!-- Hand-Inked Cartoon Cavern Stone Pause Plaque -->
       <section
         id="screen-pause"
         class="screen-overlay modal-screen hidden"
         dir="rtl"
         aria-label="إيقاف مؤقت"
       >
-        <div class="fungal-modal compact-modal">
-          <div class="modal-accent-bar" aria-hidden="true"></div>
+        <div class="cartoon-plaque pause-plaque">
+          <div class="plaque-crest" aria-hidden="true">
+            <svg viewBox="0 0 92 52">
+              <path
+                d="M 10 42 C 9 18, 28 6, 46 6 C 64 6, 83 18, 82 42 C 81 47, 64 49, 46 49 C 28 49, 11 47, 10 42 Z"
+                fill="#9e2b52"
+                stroke="#0b0a0c"
+                stroke-width="4.5"
+                stroke-linejoin="round"
+              />
+              <ellipse cx="32" cy="24" rx="5.5" ry="4.2" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
+              <ellipse cx="52" cy="18" rx="6" ry="4.2" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
+              <ellipse cx="66" cy="29" rx="4.5" ry="3.5" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.6" />
+              <!-- Carved pause bars on emblem -->
+              <rect x="37" y="27" width="6" height="14" rx="2" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.5" />
+              <rect x="49" y="27" width="6" height="14" rx="2" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.5" />
+            </svg>
+          </div>
+          <svg class="plaque-corner tl" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 16 L3 5 L15 3" fill="none" stroke="#4c4452" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="8" cy="8" r="2.6" fill="#18141c" stroke="#0b0a0c" stroke-width="1.8" />
+          </svg>
+          <svg class="plaque-corner tr" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 16 L21 5 L9 3" fill="none" stroke="#4c4452" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="16" cy="8" r="2.6" fill="#18141c" stroke="#0b0a0c" stroke-width="1.8" />
+          </svg>
+          <svg class="plaque-corner bl" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 8 L3 19 L15 21" fill="none" stroke="#1b171f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="8" cy="16" r="2.6" fill="#18141c" stroke="#0b0a0c" stroke-width="1.8" />
+          </svg>
+          <svg class="plaque-corner br" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 8 L21 19 L9 21" fill="none" stroke="#1b171f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="16" cy="16" r="2.6" fill="#18141c" stroke="#0b0a0c" stroke-width="1.8" />
+          </svg>
           <h2 id="pause-title" class="modal-title">إيقاف مؤقت</h2>
+          <div class="plaque-divider" aria-hidden="true"></div>
           <div class="modal-actions">
             <button id="btn-resume" class="fungal-btn-primary" type="button">متابعة</button>
             <button id="btn-pause-restart" class="fungal-btn-dark" type="button">إعادة</button>
@@ -258,16 +284,16 @@
         </div>
       </section>
 
-      <!-- Fungal Depths Charcoal-Purple Game Over Overlay -->
+      <!-- Hand-Inked Cartoon Cavern Stone Game Over Plaque -->
       <section
         id="screen-gameover"
         class="screen-overlay modal-screen hidden"
         dir="rtl"
         aria-label="انتهت الجولة"
       >
-        <div class="fungal-modal gameover-modal">
-          <div class="modal-accent-bar" aria-hidden="true"></div>
+        <div class="cartoon-plaque gameover-modal">
           <h2 id="gameover-title" class="modal-title">انتهت الجولة</h2>
+          <div class="plaque-divider" aria-hidden="true"></div>
           <div class="gameover-stats">
             <div class="go-stat">
               <span id="stat-wave-label" class="go-stat-label">الموجة</span>

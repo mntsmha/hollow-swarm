@@ -267,10 +267,142 @@ export function drawGrumpyShroomLocal(
   ctx.restore();
 }
 
+interface BugLegSpec {
+  hipX: number;
+  hipY: number;
+  footX: number;
+  footY: number;
+  kneeBiasX: number;
+  kneeLift: number;
+  phaseOffset: number;
+  strideX: number;
+  liftY: number;
+  far: boolean;
+}
+
+const SWARMER_LEGS: readonly BugLegSpec[] = [
+  // Far-side tripod legs (darker shade, drawn behind near legs)
+  { hipX: -11, hipY: 7.5, footX: -15.5, footY: 16.5, kneeBiasX: -2.2, kneeLift: 2.2, phaseOffset: Math.PI, strideX: 6.5, liftY: 4.8, far: true },
+  { hipX: -2, hipY: 8.5, footX: -2.5, footY: 17.0, kneeBiasX: 0.4, kneeLift: 2.4, phaseOffset: 0, strideX: 6.5, liftY: 4.8, far: true },
+  { hipX: 7, hipY: 7.5, footX: 11.5, footY: 16.5, kneeBiasX: 2.4, kneeLift: 2.2, phaseOffset: Math.PI, strideX: 6.5, liftY: 4.8, far: true },
+  // Near-side tripod legs (warm rust-orange, cleanly alternating)
+  { hipX: -12, hipY: 8.5, footX: -17.5, footY: 18.0, kneeBiasX: -2.6, kneeLift: 2.4, phaseOffset: 0, strideX: 7.2, liftY: 5.4, far: false },
+  { hipX: -2, hipY: 9.0, footX: -1.5, footY: 18.5, kneeBiasX: 0.6, kneeLift: 2.5, phaseOffset: Math.PI, strideX: 7.2, liftY: 5.4, far: false },
+  { hipX: 8, hipY: 8.0, footX: 13.5, footY: 18.0, kneeBiasX: 2.8, kneeLift: 2.4, phaseOffset: 0, strideX: 7.2, liftY: 5.4, far: false },
+];
+
+const CHARGER_LEGS: readonly BugLegSpec[] = [
+  // Far-side heavy rhino-beetle legs
+  { hipX: -20, hipY: 12, footX: -25.5, footY: 25.0, kneeBiasX: -3.2, kneeLift: 2.8, phaseOffset: Math.PI, strideX: 9.0, liftY: 6.2, far: true },
+  { hipX: 10, hipY: 12, footX: 15.5, footY: 25.0, kneeBiasX: 3.2, kneeLift: 2.8, phaseOffset: 0, strideX: 9.0, liftY: 6.2, far: true },
+  // Near-side heavy rhino-beetle legs
+  { hipX: -13, hipY: 13.5, footX: -17.0, footY: 27.0, kneeBiasX: -2.8, kneeLift: 3.0, phaseOffset: 0, strideX: 10.0, liftY: 6.8, far: false },
+  { hipX: 15, hipY: 13.0, footX: 22.0, footY: 27.0, kneeBiasX: 3.6, kneeLift: 3.0, phaseOffset: Math.PI, strideX: 10.0, liftY: 6.8, far: false },
+];
+
+const SPITTER_LEGS: readonly BugLegSpec[] = [
+  // Far-side agile slate-chitin legs
+  { hipX: -17, hipY: 8.5, footX: -21.5, footY: 19.0, kneeBiasX: -2.8, kneeLift: 2.6, phaseOffset: Math.PI, strideX: 6.5, liftY: 4.8, far: true },
+  { hipX: -5, hipY: 9.5, footX: -6.0, footY: 19.5, kneeBiasX: -0.5, kneeLift: 2.6, phaseOffset: 0, strideX: 6.5, liftY: 4.8, far: true },
+  { hipX: 9, hipY: 9.0, footX: 14.5, footY: 19.0, kneeBiasX: 2.8, kneeLift: 2.6, phaseOffset: Math.PI, strideX: 6.5, liftY: 4.8, far: true },
+  // Near-side agile slate-chitin legs
+  { hipX: -13, hipY: 9.5, footX: -17.5, footY: 21.0, kneeBiasX: -2.8, kneeLift: 2.8, phaseOffset: 0, strideX: 7.2, liftY: 5.4, far: false },
+  { hipX: -1, hipY: 10.0, footX: -1.5, footY: 21.5, kneeBiasX: 0.4, kneeLift: 2.8, phaseOffset: Math.PI, strideX: 7.2, liftY: 5.4, far: false },
+  { hipX: 12, hipY: 9.5, footX: 18.5, footY: 21.0, kneeBiasX: 3.2, kneeLift: 2.8, phaseOffset: 0, strideX: 7.2, liftY: 5.4, far: false },
+];
+
 /**
- * Draws the 3 cartoon insect enemies using real high-craft 2D PNG sprites
- * (from public/assets/sprites/) combined with lively procedural squash/stretch,
- * hop-wobble, charge telegraphing, and acid-spit inflation.
+ * Draws articulated cartoon insect legs with an exact 3px solid black ink outline (#0b0a0c)
+ * synced smoothly at 60 FPS to enemy locomotion speed.
+ */
+function drawAnimatedInsectLegs(
+  ctx: CanvasRenderingContext2D,
+  e: Enemy,
+  time: number,
+  bodyHopY: number,
+  shiftX: number
+): void {
+  const legs =
+    e.archetype === 'charger'
+      ? CHARGER_LEGS
+      : e.archetype === 'spitter'
+        ? SPITTER_LEGS
+        : SWARMER_LEGS;
+
+  const farColor =
+    e.archetype === 'charger'
+      ? '#5c1120'
+      : e.archetype === 'spitter'
+        ? '#26343e'
+        : '#59230b';
+  const nearColor =
+    e.archetype === 'charger'
+      ? '#a8223a'
+      : e.archetype === 'spitter'
+        ? '#4a6273'
+        : '#bf4d19';
+
+  const innerWidth = e.archetype === 'charger' ? 4.8 : e.archetype === 'spitter' ? 3.5 : 3.2;
+  // Exact 3px solid black border around each side of the leg: innerWidth + 2 * 3px
+  const outlineWidth = innerWidth + 6;
+  const strideAmp = clamp(e.moveSpeedRatio, 0, e.state === 'charge' ? 1.45 : 1.25);
+  const phaseRate = e.archetype === 'charger' ? 1.25 : e.archetype === 'spitter' ? 1.35 : 1.45;
+  const braceSpread = e.archetype === 'spitter' ? e.spitChargeRatio * 3.2 : 0;
+
+  ctx.save();
+  ctx.scale(e.facingSign, 1);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  for (let i = 0; i < legs.length; i++) {
+    const leg = legs[i];
+    let swingX = 0;
+    let liftY = 0;
+
+    if (e.archetype === 'charger' && e.state === 'windup' && i === legs.length - 1) {
+      // Front-near leg angrily scrapes/paws the cavern floor before charging!
+      const paw = Math.sin(time * 22);
+      swingX = paw * 6.5;
+      liftY = Math.max(0, -Math.cos(time * 22)) * 4.5;
+    } else {
+      const cycle = e.animPhase * phaseRate + leg.phaseOffset;
+      swingX = Math.sin(cycle) * leg.strideX * strideAmp;
+      liftY = Math.max(0, Math.cos(cycle)) * leg.liftY * strideAmp;
+    }
+
+    const hipX = leg.hipX + shiftX;
+    const hipY = leg.hipY + bodyHopY * 0.72;
+    const braceDir = leg.footX >= 0 ? 1 : -1;
+    const footX = leg.footX + shiftX * 0.35 + swingX + braceDir * braceSpread;
+    const footY = leg.footY - liftY;
+    const kneeX = (hipX + footX) * 0.5 + leg.kneeBiasX;
+    const kneeY = (hipY + footY) * 0.5 - leg.kneeLift - liftY * 0.3;
+
+    // 1. Thick 3px solid black ink outline pass
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = outlineWidth;
+    ctx.beginPath();
+    ctx.moveTo(hipX, hipY);
+    ctx.quadraticCurveTo(kneeX, kneeY, footX, footY);
+    ctx.stroke();
+
+    // 2. Crisp flat matte insect chitin fill pass
+    ctx.strokeStyle = leg.far ? farColor : nearColor;
+    ctx.lineWidth = innerWidth;
+    ctx.beginPath();
+    ctx.moveTo(hipX, hipY);
+    ctx.quadraticCurveTo(kneeX, kneeY, footX, footY);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draws the 3 cartoon insect enemies:
+ * - Animated procedural legs with thick 3px black outline striding underneath at 60 FPS
+ * - Clean legless 2D PNG carapace/eyes sprite bouncing naturally on top
+ * - Guaranteed horizontal facing toward target (zero moonwalk!)
  */
 export function drawCartoonEnemyLocal(
   ctx: CanvasRenderingContext2D,
@@ -279,8 +411,11 @@ export function drawCartoonEnemyLocal(
 ): void {
   const hitSquash = e.squashTimer > 0 ? (e.squashTimer / 0.11) * 0.18 : 0;
   const popScale = e.spawnPopTimer > 0 ? 1 - (e.spawnPopTimer / 0.16) * 0.45 : 1;
-  const wobble = Math.sin(e.animPhase * 1.1 + e.weaveSeed) * 0.11 * clamp(e.moveSpeedRatio + 0.25, 0.25, 1.2);
-  const bobY = -Math.abs(Math.sin(e.animPhase * 1.1 + e.weaveSeed)) * 2.6 * clamp(e.moveSpeedRatio, 0, 1);
+  const strideAmp = clamp(e.moveSpeedRatio, 0, e.state === 'charge' ? 1.4 : 1.2);
+  const phaseRate = e.archetype === 'charger' ? 1.25 : e.archetype === 'spitter' ? 1.35 : 1.45;
+  const wobble = Math.sin(e.animPhase * phaseRate) * 0.065 * strideAmp;
+  const hopAmp = e.archetype === 'charger' ? 2.4 : 2.9;
+  const bobY = -Math.abs(Math.sin(e.animPhase * phaseRate)) * hopAmp * strideAmp;
 
   let sx = (1 + hitSquash) * popScale;
   let sy = (1 - hitSquash * 0.8) * popScale;
@@ -289,12 +424,12 @@ export function drawCartoonEnemyLocal(
   if (e.archetype === 'charger') {
     if (e.state === 'windup') {
       const p = e.telegraphProgress;
-      sx *= 1 - 0.18 * p;
-      sy *= 1 + 0.2 * p;
+      sx *= 1 - 0.16 * p;
+      sy *= 1 + 0.18 * p;
       shiftX = -e.chargeBackstep * 5;
     } else if (e.state === 'charge') {
-      sx *= 1.18;
-      sy *= 0.85;
+      sx *= 1.15;
+      sy *= 0.88;
     }
   } else if (e.archetype === 'spitter') {
     if (e.spitChargeRatio > 0.05) {
@@ -310,24 +445,31 @@ export function drawCartoonEnemyLocal(
     }
   }
 
+  // 1. Articulated cartoon insect legs rendered underneath the carapace (scaled with popScale)
+  ctx.save();
+  ctx.scale(popScale, popScale);
+  drawAnimatedInsectLegs(ctx, e, time, bobY, shiftX);
+  ctx.restore();
+
+  // 2. Legless insect carapace, shell & eyes sprite hopping cleanly atop the legs
   ctx.save();
   ctx.translate(shiftX * e.facingSign, bobY);
-  ctx.rotate(wobble);
+  ctx.rotate(wobble * e.facingSign);
   ctx.scale(sx * e.facingSign, sy);
 
   const sprite = spriteAtlas.getEnemy(e.archetype);
   if (sprite) {
     let drawSize = 52;
     let ox = 0;
-    let oy = -2;
+    let oy = -4;
     if (e.archetype === 'charger') {
       drawSize = 84;
       ox = 3;
-      oy = -5;
+      oy = -7;
     } else if (e.archetype === 'spitter') {
       drawSize = 64;
       ox = 0;
-      oy = -3;
+      oy = -5;
     }
 
     ctx.drawImage(sprite, -drawSize * 0.5 + ox, -drawSize * 0.5 + oy, drawSize, drawSize);
@@ -335,10 +477,10 @@ export function drawCartoonEnemyLocal(
     // Animated gameplay telegraph overlays synced to sprite anatomy
     if (e.archetype === 'charger' && e.state === 'windup') {
       const ragePulse = 0.5 + 0.5 * Math.sin(time * 36);
-      ctx.fillStyle = ragePulse > 0.5 ? '#fff2a6' : '#ff4d6d';
-      ctx.globalAlpha = 0.55 + e.telegraphProgress * 0.4;
+      ctx.fillStyle = ragePulse > 0.5 ? '#fff2a6' : '#e84338';
+      ctx.globalAlpha = 0.6 + e.telegraphProgress * 0.35;
       ctx.beginPath();
-      ctx.arc(13, -6, 3.6 + e.telegraphProgress * 3.2, 0, Math.PI * 2);
+      ctx.arc(13, -8, 3.4 + e.telegraphProgress * 3.0, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
     } else if (e.archetype === 'spitter' && e.spitChargeRatio > 0.08) {
@@ -347,7 +489,7 @@ export function drawCartoonEnemyLocal(
       ctx.strokeStyle = OUTLINE;
       ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(22, 3.5, glowR, 0, Math.PI * 2);
+      ctx.arc(22, 1.5, glowR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
@@ -365,10 +507,42 @@ export function drawCartoonEnemyLocal(
   ctx.restore();
 }
 
+const RANGED_MUZZLE_LOCAL: Record<'spine_shooter' | 'venom_wand' | 'ember_launcher', { lx: number; ly: number }> = {
+  spine_shooter: { lx: 28.5, ly: 0.9 },
+  venom_wand: { lx: 30.5, ly: 0.2 },
+  ember_launcher: { lx: 28.0, ly: 1.5 },
+};
+
+/**
+ * Computes the exact world-space muzzle/barrel tip of a ranged weapon,
+ * matching drawCartoonWeapon's orbit bob, aim rotation, and horizontal flip identically.
+ */
+export function getRangedWeaponMuzzle(
+  w: WeaponInstance,
+  time: number,
+  angle: number = w.aimAngle
+): { x: number; y: number } {
+  const bob = Math.sin(time * 4.2 + w.uid * 1.7) * 2.2;
+  const spec =
+    w.weaponId === 'ember_launcher'
+      ? RANGED_MUZZLE_LOCAL.ember_launcher
+      : w.weaponId === 'venom_wand'
+        ? RANGED_MUZZLE_LOCAL.venom_wand
+        : RANGED_MUZZLE_LOCAL.spine_shooter;
+  const flipY = Math.cos(angle) < 0 ? -1 : 1;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const ly = spec.ly * flipY;
+  return {
+    x: w.slotX + cos * spec.lx - sin * ly,
+    y: w.slotY + bob + sin * spec.lx + cos * ly,
+  };
+}
+
 /**
  * Draws an individual weapon in its orbiting slot around the Grumpy Cave Shroom
  * using real high-craft 2D PNG sprites, handling thrust lunges, wide arc sweeps,
- * fast close slashes, and ranged recoil cleanly!
+ * fast close slashes, and ranged recoil + barrel muzzle flashes cleanly!
  */
 export function drawCartoonWeapon(
   ctx: CanvasRenderingContext2D,
@@ -436,7 +610,7 @@ export function drawCartoonWeapon(
     }
   } else if (def.kind === 'ranged' && w.recoil > 0.01) {
     // Crisp backward recoil kick when firing ranged weapons
-    const kick = w.recoil * 11;
+    const kick = w.recoil * 12;
     drawX -= Math.cos(drawAngle) * kick;
     drawY -= Math.sin(drawAngle) * kick;
   }
@@ -446,14 +620,15 @@ export function drawCartoonWeapon(
   ctx.rotate(drawAngle);
   ctx.scale(1, flipY);
 
-  // Subtle rarity halo glow behind upgraded weapons (Tier 2+)
+  // Subtle flat rarity indicator dot for upgraded weapons (Tier 2+)
   if (w.tier >= 2) {
     ctx.fillStyle = tierColor;
-    ctx.globalAlpha = 0.26;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(4, 0, 16, 0, Math.PI * 2);
+    ctx.arc(-8, 12, 4.2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.globalAlpha = 1;
+    ctx.stroke();
   }
 
   const sprite = spriteAtlas.getWeapon(w.weaponId);
@@ -490,24 +665,42 @@ export function drawCartoonWeapon(
 
     ctx.drawImage(sprite, -size * 0.5 + ox, -size * 0.5 + oy, size, size);
 
-    // Live muzzle burst flash for Ember Launcher
-    if (w.weaponId === 'ember_launcher' && w.recoil > 0.55) {
-      ctx.fillStyle = PALETTE.emberBright;
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(28, 1, 7.5 * w.recoil, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    } else if (w.weaponId === 'venom_wand') {
-      // Gentle living shimmer on the emerald venom crystal
-      const shimmer = 0.22 + Math.sin(time * 7 + w.uid) * 0.14 + w.recoil * 0.35;
-      ctx.fillStyle = PALETTE.venomBright;
-      ctx.globalAlpha = clamp(shimmer, 0, 0.7);
-      ctx.beginPath();
-      ctx.arc(19, 0, 9.5 + w.recoil * 3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
+    // Crisp cartoon muzzle flash right at the barrel tip on shot recoil
+    if (def.kind === 'ranged' && w.recoil > 0.52) {
+      const flashScale = (w.recoil - 0.52) / 0.48;
+      if (w.weaponId === 'ember_launcher') {
+        const m = RANGED_MUZZLE_LOCAL.ember_launcher;
+        ctx.fillStyle = PALETTE.emberBright;
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(m.lx + 2, m.ly, 4.5 + 4.5 * flashScale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (w.weaponId === 'venom_wand') {
+        const m = RANGED_MUZZLE_LOCAL.venom_wand;
+        ctx.fillStyle = PALETTE.venomBright;
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(m.lx, m.ly, 3.8 + 3.6 * flashScale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (w.weaponId === 'spine_shooter') {
+        const m = RANGED_MUZZLE_LOCAL.spine_shooter;
+        const r = 3.2 + 3.4 * flashScale;
+        ctx.fillStyle = PALETTE.warmBone;
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(m.lx + r * 1.45, m.ly);
+        ctx.lineTo(m.lx - r * 0.2, m.ly - r * 0.85);
+        ctx.lineTo(m.lx + r * 0.2, m.ly);
+        ctx.lineTo(m.lx - r * 0.2, m.ly + r * 0.85);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
     }
   }
 

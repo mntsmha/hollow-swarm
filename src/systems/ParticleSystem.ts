@@ -436,6 +436,86 @@ export class ParticleSystem {
     }
   }
 
+  public spawnMuzzleFlash(
+    x: number,
+    y: number,
+    dirX: number,
+    dirY: number,
+    style: 'ember' | 'spine' | 'venom'
+  ): void {
+    const baseAngle = Math.atan2(dirY, dirX);
+    const coreColor =
+      style === 'ember'
+        ? PALETTE.emberBright
+        : style === 'venom'
+          ? PALETTE.venomBright
+          : PALETTE.warmBone;
+    const accentColor =
+      style === 'ember' ? PALETTE.ember : style === 'venom' ? PALETTE.venom : '#ffffff';
+    const count = style === 'ember' ? 5 : 3;
+
+    // Brief central muzzle pop right at barrel tip
+    this.pushParticle({
+      x,
+      y,
+      vx: dirX * 24,
+      vy: dirY * 24,
+      size: style === 'ember' ? 6.2 : style === 'venom' ? 5.2 : 4.4,
+      color: coreColor,
+      outlined: true,
+      alpha: 1,
+      lifetime: 0.085,
+      maxLifetime: 0.085,
+      drag: 9,
+      shape: 'droplet',
+      layer: 'top',
+    });
+
+    for (let i = 0; i < count; i++) {
+      const a = baseAngle + randRange(-0.55, 0.55);
+      const sp = randRange(75, style === 'ember' ? 165 : 130);
+      const life = randRange(0.09, 0.16);
+      this.pushParticle({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        size: randRange(2.4, style === 'ember' ? 4.4 : 3.5),
+        color: i % 2 === 0 ? coreColor : accentColor,
+        outlined: true,
+        alpha: 1,
+        lifetime: life,
+        maxLifetime: life,
+        drag: 8.5,
+        shape: 'droplet',
+        layer: 'top',
+      });
+    }
+  }
+
+  public spawnLevelUpSparks(x: number, y: number): void {
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + randRange(-0.15, 0.15);
+      const sp = randRange(75, 155);
+      const life = randRange(0.24, 0.38);
+      this.pushParticle({
+        x: x + Math.cos(a) * 10,
+        y: y + Math.sin(a) * 10,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 24,
+        size: randRange(3.2, 5.2),
+        color: i % 2 === 0 ? PALETTE.amberBright : PALETTE.amberGold,
+        outlined: true,
+        alpha: 1,
+        lifetime: life,
+        maxLifetime: life,
+        drag: 5.5,
+        shape: 'droplet',
+        layer: 'top',
+      });
+    }
+  }
+
   public spawnShockwave(
     x: number,
     y: number,

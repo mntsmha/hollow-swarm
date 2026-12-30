@@ -25,7 +25,7 @@ export interface UICallbacks {
 }
 
 const DASH_RING_CIRCUMFERENCE = 2 * Math.PI * 39;
-const XP_RING_CIRCUMFERENCE = 2 * Math.PI * 27;
+const XP_RING_CIRCUMFERENCE = 2 * Math.PI * 28;
 
 export class UIManager {
   private readonly hudEl: HTMLElement;
@@ -53,12 +53,8 @@ export class UIManager {
   private readonly fsEnterIconEl: HTMLElement;
   private readonly fsExitIconEl: HTMLElement;
 
-  private readonly waveBannerEl: HTMLElement;
-  private readonly waveBannerTextEl: HTMLElement;
-
   // Shop elements
   private readonly shopTitleEl: HTMLElement;
-  private readonly shopSubtitleEl: HTMLElement;
   private readonly shopShardsEl: HTMLElement;
   private readonly shopWeaponsLabelEl: HTMLElement;
   private readonly shopWeaponSlotsEl: HTMLElement;
@@ -75,7 +71,6 @@ export class UIManager {
 
   private readonly callbacks: UICallbacks;
   private currentOffers: ShopOffer[] = [];
-  private bannerTimeoutId: number | null = null;
   private levelPopTimeoutId: number | null = null;
 
   // Cached HUD state
@@ -114,11 +109,7 @@ export class UIManager {
     this.fsEnterIconEl = this.mustGet('icon-fs-enter');
     this.fsExitIconEl = this.mustGet('icon-fs-exit');
 
-    this.waveBannerEl = this.mustGet('wave-banner');
-    this.waveBannerTextEl = this.mustGet('wave-banner-text');
-
     this.shopTitleEl = this.mustGet('shop-title');
-    this.shopSubtitleEl = this.mustGet('shop-subtitle');
     this.shopShardsEl = this.mustGet('shop-shards');
     this.shopWeaponsLabelEl = this.mustGet('shop-weapons-label');
     this.shopWeaponSlotsEl = this.mustGet('shop-weapon-slots');
@@ -277,47 +268,15 @@ export class UIManager {
     this.upgradeScreenEl.classList.toggle('hidden', state !== 'UPGRADE');
     this.pauseScreenEl.classList.toggle('hidden', state !== 'PAUSED');
     this.gameOverScreenEl.classList.toggle('hidden', state !== 'GAMEOVER');
-
-    if (state !== 'PLAYING' && state !== 'WAVE_CLEAR') {
-      this.hideWaveBanner();
-    }
   }
 
   /**
-   * Subtle pulse directly on the top Wave Shield badge on wave start — ZERO duplicate text below it!
+   * Subtle pulse directly on the top Wave Shield badge on wave start/clear — ZERO floating text banners!
    */
-  public showWaveBanner(_waveNumber: number): void {
-    this.hideWaveBanner();
+  public pulseWaveCrest(): void {
     this.waveCrestEl.classList.remove('wave-pulse');
     void this.waveCrestEl.offsetWidth;
     this.waveCrestEl.classList.add('wave-pulse');
-  }
-
-  /**
-   * Brief victory pill far from the top counter while shards magnetize in during wave clear.
-   */
-  public showWaveClearBanner(waveNumber: number): void {
-    this.waveBannerTextEl.textContent = STRINGS.hud.waveCleared(waveNumber);
-    this.waveBannerEl.classList.remove('hidden', 'fade-out');
-    void this.waveBannerEl.offsetWidth;
-    this.waveBannerEl.classList.add('show');
-
-    if (this.bannerTimeoutId !== null) {
-      window.clearTimeout(this.bannerTimeoutId);
-    }
-    this.bannerTimeoutId = window.setTimeout(() => {
-      this.waveBannerEl.classList.remove('show');
-      this.waveBannerEl.classList.add('fade-out');
-    }, 1100);
-  }
-
-  private hideWaveBanner(): void {
-    if (this.bannerTimeoutId !== null) {
-      window.clearTimeout(this.bannerTimeoutId);
-      this.bannerTimeoutId = null;
-    }
-    this.waveBannerEl.classList.add('hidden');
-    this.waveBannerEl.classList.remove('show', 'fade-out');
   }
 
   public updateHud(snapshot: HudSnapshot): void {
@@ -332,7 +291,7 @@ export class UIManager {
       this.lastHpText = hpText;
     }
 
-    // Update Circular Glowing XP Ring around the Level Orb
+    // Update Circular Flat-Matte Warm-Amber XP Ring around the Level Medallion
     const xpRatio = Math.max(0, Math.min(1, snapshot.xp / Math.max(1, snapshot.xpToNext)));
     const xpOffset = XP_RING_CIRCUMFERENCE * (1 - xpRatio);
     this.xpRingEl.style.strokeDashoffset = `${xpOffset.toFixed(1)}`;
@@ -381,9 +340,9 @@ export class UIManager {
   }
 
   /**
-   * Renders the Fungal Depths Between-Wave Shop:
-   * Charcoal-purple cards (#1a1621), rarity top sheen, prominent dedicated 2D PNG icon box
-   * on EVERY weapon & upgrade card, equipped 6-slot real-sprite strip, and Reroll/Next Wave controls.
+   * Renders the Flat-Matte Between-Wave Shop:
+   * Crisp ink-outlined cards, prominent 2D PNG icon box on every weapon & upgrade card,
+   * equipped 6-slot real-sprite strip, and Reroll/Next Wave controls.
    */
   public renderShop(
     clearedWave: number,
@@ -393,7 +352,6 @@ export class UIManager {
     offers: ShopOffer[]
   ): void {
     this.currentOffers = offers;
-    this.shopSubtitleEl.textContent = STRINGS.shop.waveCleared(clearedWave);
     this.shopShardsEl.textContent = `${shards}`;
     this.shopWeaponsLabelEl.textContent = STRINGS.shop.weaponsCount(
       weapons.length,

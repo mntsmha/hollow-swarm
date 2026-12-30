@@ -17,9 +17,11 @@ import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
 import { AcidPuddle, Projectile } from '../entities/Projectile';
 import { XpGem } from '../entities/XpGem';
+import { getRangedWeaponMuzzle } from './BrotatoArt';
 import { ParticleSystem } from './ParticleSystem';
 
 export interface CombatContext {
+  time: number;
   player: Player;
   enemies: Enemy[];
   projectiles: Projectile[];
@@ -198,10 +200,15 @@ export class CombatSystem {
 
       if (nearest) {
         w.hasTarget = true;
-        const desiredAngle =
-          distSq(player.x, player.y, nearest.x, nearest.y) < 1
-            ? player.facingAngle
-            : angleBetween(player.x, player.y, nearest.x, nearest.y);
+        let desiredAngle: number;
+        if (def.kind === 'ranged' && distSq(w.slotX, w.slotY, nearest.x, nearest.y) > 36 * 36) {
+          desiredAngle = angleBetween(w.slotX, w.slotY, nearest.x, nearest.y);
+        } else {
+          desiredAngle =
+            distSq(player.x, player.y, nearest.x, nearest.y) < 1
+              ? player.facingAngle
+              : angleBetween(player.x, player.y, nearest.x, nearest.y);
+        }
         w.aimAngle += wrapAngleDiff(desiredAngle, w.aimAngle) * (1 - Math.exp(-22 * dt));
       } else {
         w.hasTarget = false;
@@ -428,9 +435,9 @@ export class CombatSystem {
 
   /**
    * Pure Ranged Weapon Handler (Ember Launcher, Spine Shooter, Venom Wand):
-   * - Applies crisp visual recoil.
-   * - Launches projectiles whose collision sweep strictly begins at player center (offset = 0)
-   *   so point-blank enemies overlapping the player are hit IMMEDIATELY on frame 1!
+   * - Computes exact world-space barrel muzzle from orbital slot + aim angle + bob.
+   * - Spawns projectiles directly from the weapon muzzle with crisp muzzle flash & recoil.
+   * - Passes player center for Frame-1 Player->Muzzle collision sweep so hugging enemies NEVER miss!
    */
   private updateRangedWeapon(
     w: WeaponInstance,
@@ -446,9 +453,14 @@ export class CombatSystem {
     w.cooldown = player.getWeaponCooldown(w);
     w.recoil = 1;
 
-    const dSq = distSq(player.x, player.y, nearest.x, nearest.y);
-    const fireAngle =
-      dSq < 1 ? player.facingAngle : angleBetween(player.x, player.y, nearest.x, nearest.y);
+    let fireAngle: number;
+    if (distSq(w.slotX, w.slotY, nearest.x, nearest.y) > 36 * 36) {
+      fireAngle = angleBetween(w.slotX, w.slotY, nearest.x, nearest.y);
+    } else {
+      const dSq = distSq(player.x, player.y, nearest.x, nearest.y);
+      fireAngle =
+        dSq < 1 ? player.facingAngle : angleBetween(player.x, player.y, nearest.x, nearest.y);
+    }
     w.aimAngle = fireAngle;
 
     const cos = Math.cos(fireAngle);
@@ -457,19 +469,17 @@ export class CombatSystem {
     const damage = player.getWeaponDamage(w);
     const style = def.projectileStyle ?? 'spine';
 
-    // Visual barrel tip for smooth visual appearance while collision starts strictly at player center!
-    const muzzleX = w.slotX + cos * 14;
-    const muzzleY = w.slotY + sin * 14;
+    // Exact barrel tip of the orbiting ranged weapon!
+    const muzzle = getRangedWeaponMuzzle(w, ctx.time, fireAngle);
 
     projectiles.push(
       new Projectile({
         owner: 'player',
         style,
-        // STRICT POINT-BLANK FIX: logical sweep starts at player center (offset = 0)!
-        x: player.x,
-        y: player.y,
-        visualOriginX: muzzleX,
-        visualOriginY: muzzleY,
+        x: muzzle.x,
+        y: muzzle.y,
+        pointBlankStartX: player.x,
+        pointBlankStartY: player.y,
         vx: cos * speed,
         vy: sin * speed,
         radius: def.projectileRadius ?? 7,
@@ -482,6 +492,10 @@ export class CombatSystem {
         colorGlow: def.colorGlow ?? def.accentColor,
       })
     );
+
+    if (style === 'ember' || style === 'spine' || style === 'venom') {
+      ctx.particles.spawnMuzzleFlash(muzzle.x, muzzle.y, cos, sin, style);
+    }
 
     ctx.audio.playRangedShot(style);
     ctx.camera.addTrauma(style === 'ember' ? 0.032 : 0.015, -cos, -sin);

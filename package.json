@@ -1,7 +1,7 @@
 {
   "name": "hollow-swarm",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Fungal Depths Multi-Weapon Wave Survival Game",
   "type": "module",
   "scripts": {

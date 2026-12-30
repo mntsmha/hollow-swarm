@@ -53,9 +53,7 @@ export class Player {
     this.x = startX;
     this.y = startY;
 
-    // Start with 2 contrasting starter weapons (1 pure melee thrust + 1 ranged shooter)
-    // so multi-weapon orbit and melee/ranged contrast shine from second 1!
-    this.addWeapon('mushroom_spear', 1);
+    // Start Wave 1 with 1 weapon so shopping for new weapons delivers a genuine power jump!
     this.addWeapon('spine_shooter', 1);
     this.updateWeaponSlots();
   }

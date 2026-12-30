@@ -153,15 +153,37 @@ export class CollisionSystem {
       }
 
       if (proj.owner === 'player') {
-        // Collect all swept-segment hits on this tick and sort by earliest parametric t along path
+        // Collect all swept-segment hits on this tick and sort by earliest parametric progress along path.
+        // On frame 1, also sweep Player -> Muzzle so enemies hugging the player NEVER slip inside the barrel!
         const hits: { enemy: (typeof enemies)[number]; t: number }[] = [];
-        const firstFramePad = proj.age <= 0.03 ? 4 : 0;
+        const doPointBlankSweep =
+          !proj.checkedPointBlank &&
+          proj.pointBlankStartX !== null &&
+          proj.pointBlankStartY !== null;
+        const firstFramePad = doPointBlankSweep ? 6 : 0;
 
         for (let j = 0; j < enemies.length; j++) {
           const enemy = enemies[j];
           if (!enemy.alive || proj.hitEnemyIds.has(enemy.id)) continue;
 
           const reach = proj.radius + enemy.radius + firstFramePad;
+          const reachSq = reach * reach;
+          let bestT = Infinity;
+
+          if (doPointBlankSweep) {
+            const pbSeg = pointToSegmentDistSq(
+              enemy.x,
+              enemy.y,
+              proj.pointBlankStartX!,
+              proj.pointBlankStartY!,
+              proj.prevX,
+              proj.prevY
+            );
+            if (pbSeg.distSq <= reachSq) {
+              bestT = pbSeg.t; // [0, 1]: strictly before muzzle!
+            }
+          }
+
           const seg = pointToSegmentDistSq(
             enemy.x,
             enemy.y,
@@ -170,10 +192,20 @@ export class CollisionSystem {
             proj.x,
             proj.y
           );
-
-          if (seg.distSq <= reach * reach) {
-            hits.push({ enemy, t: seg.t });
+          if (seg.distSq <= reachSq) {
+            const flightT = 1 + seg.t; // [1, 2]: muzzle -> current position
+            if (flightT < bestT) {
+              bestT = flightT;
+            }
           }
+
+          if (bestT < Infinity) {
+            hits.push({ enemy, t: bestT });
+          }
+        }
+
+        if (doPointBlankSweep) {
+          proj.checkedPointBlank = true;
         }
 
         if (hits.length > 1) {
@@ -362,7 +394,7 @@ export class CollisionSystem {
 
         if (levelResult.leveledUp) {
           ctx.audio.playLevelUp();
-          ctx.particles.spawnShockwave(player.x, player.y, 76, PALETTE.sporeViolet, 3.6, 0.32, 'top');
+          ctx.particles.spawnLevelUpSparks(player.x, player.y);
           callbacks.onPlayerLevelUp(player.level);
         }
       }

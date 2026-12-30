@@ -168,7 +168,8 @@ export class Game {
           cx + Math.cos(s.angle) * s.dist,
           cy + Math.sin(s.angle) * s.dist,
           0.95,
-          0.9
+          0.9,
+          cx
         )
       );
     }
@@ -203,7 +204,7 @@ export class Game {
 
     this.setState('PLAYING');
     this.audio.playWaveStart();
-    this.ui.showWaveBanner(1);
+    this.ui.pulseWaveCrest();
     this.pushHudUpdate();
   }
 
@@ -322,13 +323,12 @@ export class Game {
     this.player.vy = 0;
     this.player.updateWeaponSlots();
 
-    const nextWave = this.waves.startWave(this.waves.currentWave + 1);
+    this.waves.startWave(this.waves.currentWave + 1);
     this.camera.snapTo(this.player.x, this.player.y, ARENA_CONFIG);
 
     this.setState('PLAYING');
     this.audio.playWaveStart();
-    this.particles.spawnShockwave(this.player.x, this.player.y, 110, PALETTE.sporeViolet, 4, 0.3, 'ground');
-    this.ui.showWaveBanner(nextWave.wave);
+    this.ui.pulseWaveCrest();
     this.pushHudUpdate();
   }
 
@@ -336,9 +336,8 @@ export class Game {
     this.setState('WAVE_CLEAR');
     this.waveClearTimer = GAME_FEEL_CONFIG.waveClearDelay;
     this.audio.playWaveClear();
-    this.ui.showWaveClearBanner(this.waves.currentWave);
-    this.camera.addTrauma(0.18);
-    this.particles.spawnShockwave(this.player.x, this.player.y, 380, PALETTE.warmBone, 4, 0.45, 'top');
+    this.ui.pulseWaveCrest();
+    this.camera.addTrauma(0.14);
 
     this.waves.clearBurrows();
     for (let i = 0; i < this.enemies.length; i++) {
@@ -464,7 +463,7 @@ export class Game {
       const b = this.waves.pendingBurrows[i];
       b.elapsed += dt;
       if (b.elapsed >= b.duration) {
-        const enemy = new Enemy(b.archetype, b.x, b.y, b.hpMultiplier, b.speedMultiplier);
+        const enemy = new Enemy(b.archetype, b.x, b.y, b.hpMultiplier, b.speedMultiplier, this.player.x);
         this.enemies.push(enemy);
         this.particles.spawnSpawnPop(b.x, b.y, enemy.def.accentColor, enemy.radius);
         this.waves.pendingBurrows.splice(i, 1);
@@ -519,6 +518,7 @@ export class Game {
 
     // Real combat, projectiles & pickups in attract mode (no game over, no trauma spam)
     const combatCtx: CombatContext = {
+      time: this.elapsedTime,
       player: this.player,
       enemies: this.enemies,
       projectiles: this.projectiles,
@@ -602,6 +602,7 @@ export class Game {
     }
 
     const combatCtx: CombatContext = {
+      time: this.elapsedTime,
       player: this.player,
       enemies: this.enemies,
       projectiles: this.projectiles,

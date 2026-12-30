@@ -75,7 +75,8 @@ export class WaveSystem {
           burrow.x,
           burrow.y,
           burrow.hpMultiplier,
-          burrow.speedMultiplier
+          burrow.speedMultiplier,
+          playerX
         );
         enemies.push(enemy);
         particles.spawnSpawnPop(burrow.x, burrow.y, enemy.def.accentColor, enemy.radius);

@@ -6,13 +6,12 @@ export type ProjectileOwner = 'player' | 'enemy';
 export interface ProjectileInit {
   owner: ProjectileOwner;
   style: ProjectileStyle;
-  /** Logical collision start X (for player shots, strictly player.x so point-blank enemies NEVER miss!) */
+  /** True spawn position (exact weapon barrel muzzle for player shots) */
   x: number;
-  /** Logical collision start Y */
   y: number;
-  /** Optional visual muzzle origin so projectile visually emerges from the orbiting ranged weapon */
-  visualOriginX?: number;
-  visualOriginY?: number;
+  /** Optional player center for frame-1 point-blank collision sweep (Player -> Muzzle) */
+  pointBlankStartX?: number;
+  pointBlankStartY?: number;
   vx: number;
   vy: number;
   radius: number;
@@ -32,8 +31,9 @@ export class Projectile {
   public y: number;
   public prevX: number;
   public prevY: number;
-  public readonly visualOriginX: number;
-  public readonly visualOriginY: number;
+  public readonly pointBlankStartX: number | null;
+  public readonly pointBlankStartY: number | null;
+  public checkedPointBlank = false;
   public age = 0;
   public vx: number;
   public vy: number;
@@ -58,8 +58,8 @@ export class Projectile {
     this.y = init.y;
     this.prevX = init.x;
     this.prevY = init.y;
-    this.visualOriginX = init.visualOriginX ?? init.x;
-    this.visualOriginY = init.visualOriginY ?? init.y;
+    this.pointBlankStartX = init.pointBlankStartX ?? null;
+    this.pointBlankStartY = init.pointBlankStartY ?? null;
     this.vx = init.vx;
     this.vy = init.vy;
     this.radius = init.radius;
@@ -96,18 +96,10 @@ export class Projectile {
   }
 
   /**
-   * Returns smooth render position (blending from weapon barrel over first 40ms
-   * while collision strictly sweeps from player center).
+   * Returns true world render position directly along the barrel-to-target trajectory.
    */
   public getRenderPos(): { x: number; y: number } {
-    if (this.age >= 0.045) {
-      return { x: this.x, y: this.y };
-    }
-    const t = this.age / 0.045;
-    return {
-      x: this.visualOriginX + (this.x - this.visualOriginX) * t,
-      y: this.visualOriginY + (this.y - this.visualOriginY) * t,
-    };
+    return { x: this.x, y: this.y };
   }
 }
 

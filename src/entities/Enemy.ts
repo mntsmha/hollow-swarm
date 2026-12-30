@@ -80,7 +80,8 @@ export class Enemy {
     x: number,
     y: number,
     hpMultiplier = 1,
-    speedMultiplier = 1
+    speedMultiplier = 1,
+    targetX?: number
   ) {
     this.id = nextEnemyId++;
     this.archetype = archetype;
@@ -92,6 +93,14 @@ export class Enemy {
     this.hp = this.maxHp;
     this.radius = this.def.radius;
     this.speed = this.def.speed * speedMultiplier;
+
+    if (targetX !== undefined) {
+      const dx = targetX - x;
+      if (Math.abs(dx) > 1) {
+        this.facingSign = dx >= 0 ? 1 : -1;
+        this.facingAngle = dx >= 0 ? 0 : Math.PI;
+      }
+    }
 
     this.animPhase = Math.random() * Math.PI * 2;
     this.weaveSeed = Math.random() * Math.PI * 2;
@@ -203,29 +212,47 @@ export class Enemy {
       this.vy = 0;
     }
 
-    // Horizontal facing flip for 2.5D Brotato cartoon silhouettes
-    const cosFace = Math.cos(this.facingAngle);
-    if (Math.abs(cosFace) > 0.12) {
-      this.facingSign = cosFace >= 0 ? 1 : -1;
+    // Moonwalk Fix: face horizontally toward the player while pursuing/aiming,
+    // or strictly along charge direction during Charger windup/charge.
+    const dxToPlayer = playerX - this.x;
+    if (this.archetype === 'charger' && (this.state === 'windup' || this.state === 'charge')) {
+      if (Math.abs(this.telegraphDirX) > 0.04) {
+        this.facingSign = this.telegraphDirX >= 0 ? 1 : -1;
+      }
+    } else if (this.archetype === 'spitter' && this.state === 'retreat') {
+      if (Math.abs(this.vx) > 15) {
+        this.facingSign = this.vx >= 0 ? 1 : -1;
+      } else if (Math.abs(dxToPlayer) > 3) {
+        this.facingSign = dxToPlayer >= 0 ? 1 : -1;
+      }
+    } else {
+      if (Math.abs(dxToPlayer) > 3) {
+        this.facingSign = dxToPlayer >= 0 ? 1 : -1;
+      } else if (Math.abs(this.vx) > 10) {
+        this.facingSign = this.vx >= 0 ? 1 : -1;
+      }
     }
 
+    // Sync leg gait cleanly to voluntary walking movement (never spinning backwards during knockback!)
     const stepped = Math.hypot(this.x - prevX, this.y - prevY);
-    const actualSpeed = dt > 0.0001 ? stepped / dt : 0;
-    const targetSpeedRatio = clamp(actualSpeed / Math.max(1, this.speed), 0, 1.8);
-    this.moveSpeedRatio += (targetSpeedRatio - this.moveSpeedRatio) * (1 - Math.exp(-12 * dt));
+    const voluntaryStep = Math.hypot(this.vx, this.vy) * dt;
+    const walkStep = Math.min(stepped, voluntaryStep);
+    const walkSpeed = dt > 0.0001 ? walkStep / dt : 0;
+    const targetSpeedRatio = clamp(walkSpeed / Math.max(1, this.speed), 0, 1.5);
+    this.moveSpeedRatio += (targetSpeedRatio - this.moveSpeedRatio) * (1 - Math.exp(-14 * dt));
 
-    const gaitScale = this.archetype === 'charger' ? 0.16 : this.archetype === 'spitter' ? 0.22 : 0.32;
-    this.animPhase += stepped * gaitScale + dt * 2.2;
+    const gaitScale = this.archetype === 'charger' ? 0.14 : this.archetype === 'spitter' ? 0.19 : 0.23;
+    this.animPhase += walkStep * gaitScale;
 
-    if (!event && actualSpeed > 45) {
+    if (!event && walkSpeed > 45) {
       this.stepDustTimer -= dt;
       if (this.stepDustTimer <= 0) {
         this.stepDustTimer = this.archetype === 'charger' ? 0.26 : 0.55;
-        const inv = 1 / Math.max(1, actualSpeed);
+        const inv = 1 / Math.max(1, walkSpeed);
         event = {
           type: 'charge_dust',
           x: this.x,
-          y: this.y + this.radius * 0.45,
+          y: this.y + this.radius * 0.55,
           dirX: -(this.x - prevX) * inv,
           dirY: -(this.y - prevY) * inv,
           heavy: this.archetype === 'charger' && this.state === 'charge',
@@ -246,12 +273,7 @@ export class Enemy {
     const smooth = 1 - Math.exp(-9.5 * dt);
     this.vx += (steer.x * this.speed - this.vx) * smooth;
     this.vy += (steer.y * this.speed - this.vy) * smooth;
-
-    const faceVx = this.vx + this.sepVx * 0.4;
-    const faceVy = this.vy + this.sepVy * 0.4;
-    if (Math.hypot(faceVx, faceVy) > 10) {
-      this.facingAngle = Math.atan2(faceVy, faceVx);
-    }
+    this.facingAngle = Math.atan2(dir.y, dir.x);
   }
 
   private updateCharger(dt: number, playerX: number, playerY: number): EnemyActionEvent | null {

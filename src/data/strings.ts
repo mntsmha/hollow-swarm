@@ -20,7 +20,6 @@ export const STRINGS = {
     statusAria: 'الحالة',
     level: (lvl: number) => `مستوى ${lvl}`,
     wave: (w: number) => `الموجة ${w}`,
-    waveCleared: (w: number) => `انتهت الموجة ${w}`,
     pauseAria: 'إيقاف مؤقت',
     muteAria: 'الصوت',
     fullscreenAria: 'ملء الشاشة',
@@ -29,7 +28,6 @@ export const STRINGS = {
   shop: {
     aria: 'اختيار سلاح أو ترقية',
     title: 'اختر سلاح أو ترقية',
-    waveCleared: (w: number) => `انتهت الموجة ${w}`,
     weaponsCount: (cur: number, max: number) => `الأسلحة ${cur}/${max}`,
     meleeTag: 'سلاح قريب',
     rangedTag: 'سلاح بعيد',

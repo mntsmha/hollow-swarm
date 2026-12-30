@@ -1,7 +1,7 @@
 export const ARENA_CONFIG = {
   width: 1760,
   height: 1120,
-  wallPadding: 54,
+  wallPadding: 70,
 } as const;
 
 export const PLAYER_CONFIG = {
@@ -37,24 +37,26 @@ export const GAME_FEEL_CONFIG = {
 } as const;
 
 /**
- * Original "Fungal Depths" (الأعماق الفطرية) High-Contrast 2D Cartoon Palette:
- * Harmonized around the Grumpy Cave Shroom (fungal crimson #c92a53, charcoal purple #1a1621,
- * warm bone #f0e6d2, amber shards #f5a623) over a clean matte cavern-stone floor.
+ * Original "Fungal Depths" (الأعماق الفطرية) High-Contrast Flat-Matte 2D Cartoon Palette:
+ * Harmonized around the Grumpy Cave Shroom over clean matte cavern stone & rocky cave walls.
  */
 export const PALETTE = {
   outline: '#0b0a0c',
-  voidBg: '#16121d',
-  wallOuter: '#1c1724',
-  wallRim: '#2e2638',
-  floorBase: '#4c4448',
-  floorLight: '#584f54',
-  floorDark: '#3f383d',
-  pebbleLight: '#655b60',
-  pebbleDark: '#373035',
-  crackDark: '#2c252b',
-  edgeMoss: '#4a5d48',
-  edgeMossHi: '#627a5d',
-  edgeFungus: '#7a2e49',
+  voidBg: '#19161b',
+  wallOuter: '#1c181d',
+  wallRim: '#3a343b',
+  rockBase: '#3c363c',
+  rockHighlight: '#504950',
+  rockShadow: '#262227',
+  floorBase: '#4c4548',
+  floorLight: '#585053',
+  floorDark: '#3f393c',
+  pebbleLight: '#665d61',
+  pebbleDark: '#383236',
+  crackDark: '#2c262a',
+  edgeMoss: '#4b5e47',
+  edgeMossHi: '#627a5c',
+  edgeFungus: '#7a3145',
 
   // Player: Grumpy Cave Shroom (LOCKED style reference — untouched!)
   shroomCap: '#9e2b52',
@@ -65,40 +67,40 @@ export const PALETTE = {
   shroomStalkShade: '#d9ccb2',
   shroomFoot: '#d6c5a9',
 
-  // Fungal Depths Signature Identity Colors
-  fungalCrimson: '#c92a53',
-  fungalCrimsonHi: '#e64770',
-  charcoalPurple: '#1a1621',
+  // Fungal Depths Signature Identity Colors (Flat Matte)
+  fungalCrimson: '#b53447',
+  fungalCrimsonHi: '#d44b5e',
+  charcoalPurple: '#211d24',
   warmBone: '#f0e6d2',
-  amberGold: '#f5a623',
-  amberBright: '#ffd76a',
-  sporeViolet: '#b478ff',
-  sporeGlow: '#e1c4ff',
+  amberGold: '#d4922a',
+  amberBright: '#f2cf7e',
+  sporeViolet: '#d4922a',
+  sporeGlow: '#f2cf7e',
 
   // Core UI & Combat Colors
   white: '#ffffff',
-  hpRed: '#c92a53',
-  xpGreen: '#b478ff',
-  shardGreen: '#f5a623',
-  shardGold: '#ffe066',
-  spawnRed: '#e8354a',
+  hpRed: '#b53447',
+  xpGreen: '#d4922a',
+  shardGreen: '#d4922a',
+  shardGold: '#f2cf7e',
+  spawnRed: '#db3842',
 
   // Combat VFX
-  ember: '#ff7b29',
-  emberBright: '#ffd24d',
-  emberDeep: '#c73e16',
-  crimson: '#c92a53',
-  crimsonBright: '#ff5e7e',
-  venom: '#76db42',
-  venomBright: '#b5ff6e',
-  venomDark: '#3b7d22',
+  ember: '#e87028',
+  emberBright: '#f7c948',
+  emberDeep: '#b83c18',
+  crimson: '#b53447',
+  crimsonBright: '#e35d6b',
+  venom: '#6dc43b',
+  venomBright: '#a5e862',
+  venomDark: '#397321',
   bone: '#f0e6d2',
   boneShade: '#cfc3ab',
 } as const;
 
 export const TIER_COLORS: readonly string[] = [
   '#e6dbc6', // Tier 1 - Warm Bone
-  '#56c2eb', // Tier 2 - Spore Cyan
-  '#b874ff', // Tier 3 - Abyssal Violet
-  '#ff5478', // Tier 4 - Fungal Crimson
+  '#63a89a', // Tier 2 - Matte Cave Teal
+  '#d4922a', // Tier 3 - Matte Ochre Gold
+  '#c4464b', // Tier 4 - Matte Terracotta Crimson
 ];

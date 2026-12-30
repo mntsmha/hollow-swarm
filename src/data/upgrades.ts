@@ -74,7 +74,7 @@ export const UPGRADES: readonly UpgradeDefinition[] = [
     name: 'اختراق الطلقات',
     maxStacks: 4,
     cost: 24,
-    accentColor: '#b478ff',
+    accentColor: '#d4922a',
     stats: [
       { text: '+1 اختراق للطلقات', kind: 'pos' },
       { text: '+12% سرعة طلقات', kind: 'pos' },
