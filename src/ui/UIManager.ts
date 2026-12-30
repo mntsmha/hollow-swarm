@@ -626,7 +626,7 @@ export class UIManager {
         </div>
         ${
           unlocked
-            ? `<div class="hero-state-bar">${selected ? tr.loadout.selected : ''}</div>`
+            ? `<div class="hero-state-bar">${selected ? tr.loadout.selected : tr.loadout.select}</div>`
             : `<button type="button" class="hero-unlock-btn" ${!canUnlock ? 'disabled' : ''}>
                 ${UI_SVG.lock}
                 ${getGoldenSporeImg('spore-coin-img sm')}
@@ -708,7 +708,7 @@ export class UIManager {
         btn.title = unlocked ? tr.heroes[hId].name : `${tr.heroes[hId].name} (${tr.loadout.locked})`;
         btn.innerHTML = `
           <div class="coop-chip-art">${getHeroPortraitMarkup(hId)}</div>
-          <span class="coop-chip-name">${tr.heroes[hId].name}</span>
+          <span class="coop-chip-name">${tr.heroes[hId].shortName}</span>
           ${!unlocked ? `<span class="coop-lock-badge">${UI_SVG.lock}</span>` : ''}
         `;
         btn.addEventListener('click', () => {

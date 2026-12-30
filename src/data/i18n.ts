@@ -10,6 +10,7 @@ import {
 
 export interface HeroStrings {
   name: string;
+  shortName: string;
   tagline: string;
   perks: readonly StatLine[];
 }
@@ -73,6 +74,7 @@ export interface TranslationBundle {
     back: string;
     locked: string;
     unlockBtn: (cost: number) => string;
+    select: string;
     selected: string;
     p1Label: string;
     p2Label: string;
@@ -247,6 +249,7 @@ const AR: TranslationBundle = {
     back: 'رجوع',
     locked: 'مغلق',
     unlockBtn: (cost) => `فتح (${cost})`,
+    select: 'اختيار',
     selected: 'مختار',
     p1Label: 'لاعب 1',
     p2Label: 'لاعب 2',
@@ -450,6 +453,7 @@ const AR: TranslationBundle = {
   heroes: {
     classic: {
       name: 'فُطر الأعماق الكلاسيكي',
+      shortName: 'الفُطر الكلاسيكي',
       tagline: 'متوازن وثابت في كل الموجات',
       perks: [
         { text: 'صحة وسرعة متوازنة', kind: 'neutral' },
@@ -458,6 +462,7 @@ const AR: TranslationBundle = {
     },
     armored: {
       name: 'الفُطر المدرّع',
+      shortName: 'الفُطر المدرّع',
       tagline: 'قشرة صخرية تتحمل الضربات',
       perks: [
         { text: '+35 صحة قصوى · 20% درع', kind: 'pos' },
@@ -466,6 +471,7 @@ const AR: TranslationBundle = {
     },
     swift: {
       name: 'فُطر الظل السريع',
+      shortName: 'فُطر الظل السريع',
       tagline: 'حركة خاطفة وأبواغ سامة بالداش',
       perks: [
         { text: '+16% سرعة · -22% داش · أبواغ سامة', kind: 'pos' },
@@ -560,6 +566,7 @@ const EN: TranslationBundle = {
     back: 'Back',
     locked: 'Locked',
     unlockBtn: (cost) => `Unlock (${cost})`,
+    select: 'Select',
     selected: 'Selected',
     p1Label: 'P1',
     p2Label: 'P2',
@@ -763,6 +770,7 @@ const EN: TranslationBundle = {
   heroes: {
     classic: {
       name: 'Classic Cave Shroom',
+      shortName: 'Classic Shroom',
       tagline: 'Balanced & reliable in every wave',
       perks: [
         { text: 'Balanced HP & speed', kind: 'neutral' },
@@ -771,6 +779,7 @@ const EN: TranslationBundle = {
     },
     armored: {
       name: 'Armored Shroom',
+      shortName: 'Armored Shroom',
       tagline: 'Thick stone cap that shrugs off hits',
       perks: [
         { text: '+35 Max HP · 20% Armor', kind: 'pos' },
@@ -779,6 +788,7 @@ const EN: TranslationBundle = {
     },
     swift: {
       name: 'Swift Spore',
+      shortName: 'Swift Spore',
       tagline: 'Rapid dashes leaving toxic spores',
       perks: [
         { text: '+16% Speed · -22% Dash · Toxic Trail', kind: 'pos' },

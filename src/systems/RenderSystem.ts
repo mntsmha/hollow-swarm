@@ -2212,9 +2212,10 @@ export class RenderSystem {
     for (let i = 0; i < particles.slashArcs.length; i++) {
       const sl = particles.slashArcs[i];
       const ratio = clamp(sl.lifetime / sl.maxLifetime, 0, 1);
-      if (ratio <= 0.24) continue;
-      const cleanRatio = (ratio - 0.24) / 0.76;
-      const fade = Math.pow(cleanRatio, 0.72);
+      const cutoff = sl.style === 'slash' ? 0.24 : 0.32;
+      if (ratio <= cutoff) continue;
+      const cleanRatio = (ratio - cutoff) / (1 - cutoff);
+      const fade = Math.pow(cleanRatio, 0.58);
       const progress = 1 - ratio;
 
       ctx.save();
@@ -2242,7 +2243,7 @@ export class RenderSystem {
       } else {
         // Single crisp pure-white cutting crescent locked tightly to actual Bone Scythe blade reach (ZERO lingering thin gray line!)
         const rOuter = sl.outerRadius;
-        const maxThick = Math.min(20, sl.outerRadius * 0.2) * (0.38 + 0.62 * cleanRatio);
+        const maxThick = Math.min(20, sl.outerRadius * 0.2) * (0.45 + 0.55 * cleanRatio);
         this.drawTaperedCrescent(
           ctx,
           sl,
@@ -2250,7 +2251,7 @@ export class RenderSystem {
           maxThick,
           sl.arcSpan,
           '#ffffff',
-          fade * 0.94,
+          fade * 0.96,
           0
         );
       }

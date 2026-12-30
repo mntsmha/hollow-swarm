@@ -1611,8 +1611,8 @@ body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 9px;
-  width: 358px;
-  max-width: 100%;
+  width: 100%;
+  min-width: 320px;
 }
 
 .start-menu-btn {
@@ -2328,21 +2328,21 @@ body {
 }
 
 .hero-state-bar {
-  height: 22px;
-  border-radius: 6px;
+  height: 28px;
+  border-radius: 7px;
   background: var(--stone-deep);
   border: 2px solid var(--outline);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 900;
-  color: var(--bone-muted);
+  color: var(--bone);
 }
 
 .hero-card.selected .hero-state-bar {
-  background: var(--amber);
-  color: var(--outline);
+  background: var(--olive);
+  color: var(--bone-bright);
 }
 
 .hero-unlock-btn {
@@ -2768,6 +2768,7 @@ body {
   flex: 1;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
 }
 
 .go-spores-label {
@@ -2827,7 +2828,8 @@ body {
   }
 
   .start-btn-grid {
-    width: 318px;
+    width: 100%;
+    min-width: 300px;
     gap: 7px;
   }
 
