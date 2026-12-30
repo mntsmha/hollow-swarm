@@ -22,11 +22,11 @@ type SoundCategory =
   | 'ui';
 
 const THROTTLE_SECONDS: Record<SoundCategory, number> = {
-  melee: 0.085,
-  ranged: 0.085,
-  hit: 0.065,
-  death: 0.075,
-  xp: 0.13,
+  melee: 0.09,
+  ranged: 0.095,
+  hit: 0.085,
+  death: 0.085,
+  xp: 0.14,
   dash: 0.16,
   spit: 0.14,
   telegraph: 0.35,
@@ -46,116 +46,168 @@ const THROTTLE_SECONDS: Record<SoundCategory, number> = {
 const MAX_CONCURRENT_SFX = 5;
 const MASTER_VOLUME = 0.74;
 const BGM_COMBAT_GAIN = 0.22;
-const BGM_SHOP_GAIN = 0.135;
-const BGM_MENU_GAIN = 0.105;
-const BPM = 128;
-const STEP_SECONDS = 60 / BPM / 4; // 0.1171875s per 16th-note step
-const TOTAL_STEPS = 512; // 32 full bars = 60.0-second deep cavern-action loop!
+const BGM_SHOP_GAIN = 0.115;
+const BGM_MENU_GAIN = 0.095;
+const BPM = 114;
+const STEP_SECONDS = 60 / BPM / 4; // 0.1315789s per 16th-note step
+const TOTAL_STEPS = 768; // 48 full bars = ~101-second deep evolving cavern score!
 
 // ============================================================================
-// 32-BAR (512-STEP, 60-SECOND) DEEP SUBTERRANEAN CAVERN-ACTION SCORE (v0.7)
-// Key: D Minor / D Phrygian — 4 genuinely distinct 8-bar sections (zero 2-note repetition!):
-//   Bars 1-8   (Section A): Driving cavern bass riff + tribal stone-drum groove + dark low brass pulse
-//   Bars 9-16  (Section B): Evolving cavern lute/cello counter-theme & melodic hook
-//   Bars 17-24 (Section C): Atmospheric deep cavern bridge (evolving chords, suspenseful pulse, buildup)
-//   Bars 25-32 (Section D): Intense cave-swarm action climax -> seamless dark cadence to Bar 1
+// 48-BAR (~101-SECOND) DEEP ATMOSPHERIC CAVERN-ADVENTURE SCORE (v0.8.1)
+// 6 truly distinct 8-bar movements with key modulation & breathing room (zero short-loop fatigue!):
+//   Bars 0-7   (Mvt 1 — Descent):  Deep warm D-minor pulse, spacious bass & echoing cavern chimes
+//   Bars 8-15  (Mvt 2 — Stride):   Expressive dark-cello theme + warm stone groove
+//   Bars 16-23 (Mvt 3 — Amber):    Warm harmonic lift into F Major / Bb — fresh emotional color!
+//   Bars 24-31 (Mvt 4 — Abyss):    Atmospheric deep cavern breather (lush pads, sparse echoes)
+//   Bars 32-39 (Mvt 5 — Rising):   A-minor -> D-minor ascending adventure theme
+//   Bars 40-47 (Mvt 6 — Depths):   Full warm climax with rich chords -> smooth cadence to Bar 0
 // ============================================================================
 
 const BASS_BARS: readonly (readonly (number | null)[])[] = [
-  // ---- SECTION A: Bars 1-8 (Dm -> Eb -> C -> Dm | F -> Gm -> Eb -> A) ----
-  [38, null, null, 38, null, null, 41, null, 45, null, null, 41, 38, null, 36, null], // Bar 1: Dm
-  [39, null, null, 39, null, null, 43, null, 46, null, null, 43, 39, null, 38, null], // Bar 2: Eb (Phrygian!)
-  [36, null, null, 36, null, null, 40, null, 43, null, null, 40, 38, null, 36, null], // Bar 3: C
-  [38, null, null, 45, null, null, 43, null, 41, null, 38, null, 36, null, 33, null], // Bar 4: Dm turn
-  [41, null, null, 41, null, null, 45, null, 48, null, null, 45, 43, null, 41, null], // Bar 5: F
-  [43, null, null, 43, null, null, 46, null, 50, null, null, 46, 45, null, 43, null], // Bar 6: Gm
-  [39, null, null, 39, null, null, 43, null, 46, null, null, 43, 41, null, 39, null], // Bar 7: Eb
-  [33, null, null, 33, null, null, 37, null, 40, null, 43, null, 40, null, 37, null], // Bar 8: A7 tension
+  // ---- MVT 1: Bars 0-7 (Deep Cavern Descent: Dm -> Dm/C -> Bb -> Asus4 | Dm -> F -> C -> A) ----
+  [38, null, null, null, null, null, 45, null, null, null, 41, null, 38, null, null, null],
+  [36, null, null, null, null, null, 43, null, null, null, 40, null, 36, null, null, null],
+  [34, null, null, null, null, null, 41, null, null, null, 38, null, 34, null, null, null],
+  [33, null, null, null, null, null, 40, null, null, null, 38, null, 33, null, 36, null],
+  [38, null, null, null, 45, null, null, null, 41, null, null, null, 38, null, 40, null],
+  [41, null, null, null, 48, null, null, null, 45, null, null, null, 41, null, 40, null],
+  [36, null, null, null, 43, null, null, null, 40, null, null, null, 36, null, 34, null],
+  [33, null, null, null, 40, null, null, null, 37, null, 40, null, 45, null, null, null],
 
-  // ---- SECTION B: Bars 9-16 (Driving Melodic Action: Dm -> Bb -> Gm -> A | Bb -> C -> Dm -> A) ----
-  [38, null, 38, null, 45, null, 38, null, 41, null, 38, null, 43, null, 41, null], // Bar 9: Dm
-  [34, null, 34, null, 41, null, 34, null, 38, null, 34, null, 41, null, 38, null], // Bar 10: Bb
-  [43, null, 43, null, 46, null, 43, null, 50, null, 46, null, 43, null, 41, null], // Bar 11: Gm
-  [45, null, 45, null, 40, null, 45, null, 43, null, 40, null, 37, null, 40, null], // Bar 12: A
-  [34, null, null, 34, 41, null, 38, null, 34, null, null, 38, 41, null, 38, null], // Bar 13: Bb
-  [36, null, null, 36, 43, null, 40, null, 36, null, null, 40, 43, null, 40, null], // Bar 14: C
-  [38, null, null, 38, 45, null, 41, null, 43, null, null, 41, 38, null, 36, null], // Bar 15: Dm
-  [33, null, 36, null, 40, null, 37, null, 40, null, 43, null, 45, null, 40, null], // Bar 16: A cadence
+  // ---- MVT 2: Bars 8-15 (Fungal Stride: Dm -> C -> Bb -> Am | Gm -> F -> Eb -> A7) ----
+  [38, null, null, 38, null, null, 45, null, 41, null, null, 38, 43, null, 41, null],
+  [36, null, null, 36, null, null, 43, null, 40, null, null, 36, 40, null, 38, null],
+  [34, null, null, 34, null, null, 41, null, 38, null, null, 34, 41, null, 38, null],
+  [33, null, null, 33, null, null, 40, null, 36, null, null, 33, 36, null, 40, null],
+  [43, null, null, 43, null, null, 50, null, 46, null, null, 43, 45, null, 43, null],
+  [41, null, null, 41, null, null, 48, null, 45, null, null, 41, 43, null, 41, null],
+  [39, null, null, 39, null, null, 46, null, 43, null, null, 39, 41, null, 39, null],
+  [33, null, null, 37, null, null, 40, null, 45, null, null, 40, 37, null, 36, null],
 
-  // ---- SECTION C: Bars 17-24 (Deep Subterranean Suspense Bridge: Bb -> C -> Dm -> F -> Gm -> Eb -> A -> A) ----
-  [34, null, null, null, null, null, null, null, 41, null, null, null, 38, null, null, null], // Bar 17: Bb
-  [36, null, null, null, null, null, null, null, 43, null, null, null, 40, null, null, null], // Bar 18: C
-  [38, null, null, null, null, null, 41, null, 45, null, null, null, 41, null, null, null], // Bar 19: Dm
-  [41, null, null, null, null, null, 45, null, 48, null, null, null, 45, null, 43, null], // Bar 20: F
-  [43, null, null, null, 46, null, null, null, 50, null, null, null, 46, null, 43, null], // Bar 21: Gm
-  [39, null, null, null, 43, null, null, null, 46, null, null, null, 43, null, 39, null], // Bar 22: Eb
-  [33, null, null, 33, null, null, 37, null, 40, null, null, 40, 43, null, 40, null], // Bar 23: A build
-  [45, null, 45, null, 43, null, 40, null, 37, null, 40, null, 43, null, 45, null], // Bar 24: A rise!
+  // ---- MVT 3: Bars 16-23 (Amber Glow — F Major Lift: F -> C/E -> Dm -> Bb | Gm -> C -> Bb -> C7) ----
+  [41, null, null, null, 45, null, 48, null, null, null, 45, null, 41, null, null, null],
+  [40, null, null, null, 43, null, 48, null, null, null, 43, null, 40, null, null, null],
+  [38, null, null, null, 41, null, 45, null, null, null, 41, null, 38, null, null, null],
+  [34, null, null, null, 38, null, 41, null, null, null, 38, null, 34, null, 36, null],
+  [43, null, null, null, 46, null, 50, null, null, null, 46, null, 43, null, null, null],
+  [36, null, null, null, 40, null, 43, null, null, null, 40, null, 36, null, 38, null],
+  [34, null, null, null, 41, null, null, null, 38, null, null, null, 34, null, null, null],
+  [36, null, null, null, 43, null, null, null, 40, null, 43, null, 46, null, 43, null],
 
-  // ---- SECTION D: Bars 25-32 (Full Cavern-Swarm Climax!) ----
-  [38, null, 38, 41, 38, null, 45, null, 38, null, 38, 43, 41, null, 38, null], // Bar 25: Dm
-  [34, null, 34, 38, 34, null, 41, null, 34, null, 34, 41, 38, null, 34, null], // Bar 26: Bb
-  [36, null, 36, 40, 36, null, 43, null, 36, null, 36, 43, 40, null, 36, null], // Bar 27: C
-  [38, null, 38, 41, 45, null, 43, null, 41, null, 38, null, 36, null, 33, null], // Bar 28: Dm
-  [43, null, 43, 46, 43, null, 50, null, 46, null, 43, null, 41, null, 39, null], // Bar 29: Gm -> Eb
-  [39, null, 39, 43, 46, null, 43, null, 39, null, 39, 41, 43, null, 39, null], // Bar 30: Eb
-  [41, null, 41, 45, 48, null, 45, null, 43, null, 43, 46, 45, null, 43, null], // Bar 31: F -> Gm
-  [45, null, 40, 45, 43, null, 40, null, 37, null, 40, 43, 40, null, 36, null], // Bar 32: A turnaround -> D2
+  // ---- MVT 4: Bars 24-31 (Abyssal Breather — Spacious Deep Chords) ----
+  [34, null, null, null, null, null, null, null, null, null, 41, null, null, null, null, null],
+  [36, null, null, null, null, null, null, null, null, null, 43, null, null, null, null, null],
+  [38, null, null, null, null, null, null, null, null, null, 45, null, null, null, null, null],
+  [33, null, null, null, null, null, null, null, null, null, 40, null, null, null, null, null],
+  [43, null, null, null, null, null, null, null, 46, null, null, null, null, null, null, null],
+  [45, null, null, null, null, null, null, null, 40, null, null, null, null, null, null, null],
+  [34, null, null, null, null, null, 38, null, 41, null, null, null, 38, null, null, null],
+  [33, null, null, null, 37, null, null, null, 40, null, null, null, 43, null, 40, null],
+
+  // ---- MVT 5: Bars 32-39 (Swarm Momentum — Am -> F -> C -> G | Dm -> Bb -> Gm -> A) ----
+  [45, null, null, 45, null, null, 48, null, 52, null, null, 48, 45, null, 43, null],
+  [41, null, null, 41, null, null, 45, null, 48, null, null, 45, 41, null, 40, null],
+  [36, null, null, 36, null, null, 40, null, 43, null, null, 40, 36, null, 38, null],
+  [43, null, null, 43, null, null, 47, null, 50, null, null, 47, 43, null, 41, null],
+  [38, null, null, 38, null, null, 41, null, 45, null, null, 41, 38, null, 36, null],
+  [34, null, null, 34, null, null, 38, null, 41, null, null, 38, 34, null, 36, null],
+  [43, null, null, 43, null, null, 46, null, 50, null, null, 46, 43, null, 41, null],
+  [33, null, null, 33, 37, null, 40, null, 43, null, 40, null, 45, null, 40, null],
+
+  // ---- MVT 6: Bars 40-47 (Depths Climax & Graceful Return: Dm -> Bb -> F -> C | Gm -> Dm -> Eb -> A7) ----
+  [38, null, 38, null, 45, null, null, 41, 38, null, null, 43, 41, null, 38, null],
+  [34, null, 34, null, 41, null, null, 38, 34, null, null, 41, 38, null, 34, null],
+  [41, null, 41, null, 48, null, null, 45, 41, null, null, 45, 43, null, 41, null],
+  [36, null, 36, null, 43, null, null, 40, 36, null, null, 40, 38, null, 36, null],
+  [43, null, 43, null, 50, null, null, 46, 43, null, null, 46, 45, null, 43, null],
+  [38, null, 38, null, 45, null, null, 41, 38, null, null, 41, 40, null, 38, null],
+  [39, null, null, 39, 43, null, null, 46, 43, null, null, 41, 39, null, 38, null],
+  [33, null, null, null, 37, null, null, null, 40, null, null, null, 37, null, 36, null],
 ];
 
-// Expressive, non-repetitive cavern cello/lute lead phrases (D3..A4)
+// Expressive, spacious, non-fatiguing cavern cello/kalimba melody across 48 bars
 const LEAD_BARS: readonly (readonly (number | null)[])[] = [
-  // Section A (Sparse moody subterranean motif answering the bass)
-  [62, null, null, null, null, null, 65, null, 64, null, null, null, 62, null, null, null], // Bar 1
-  [63, null, null, null, null, null, 62, null, 58, null, null, null, null, null, null, null], // Bar 2
-  [60, null, null, null, null, null, 64, null, 62, null, null, null, 60, null, null, null], // Bar 3
-  [57, null, null, null, null, null, null, null, null, null, 60, null, 62, null, null, null], // Bar 4
-  [65, null, null, null, 64, null, 62, null, 60, null, null, null, 62, null, null, null], // Bar 5
-  [67, null, null, null, 65, null, 62, null, 65, null, null, null, null, null, null, null], // Bar 6
-  [63, null, null, null, 62, null, 58, null, 62, null, null, null, 63, null, null, null], // Bar 7
-  [64, null, null, null, null, null, 61, null, 57, null, null, null, null, null, null, null], // Bar 8
+  // Mvt 1 (Sparse mysterious echoing drops)
+  [null, null, null, null, 62, null, null, null, null, null, 65, null, null, null, null, null],
+  [null, null, null, null, 64, null, null, null, null, null, 60, null, null, null, null, null],
+  [null, null, null, null, 62, null, null, null, 58, null, null, null, null, null, null, null],
+  [null, null, null, null, 57, null, null, null, null, null, null, null, 60, null, null, null],
+  [62, null, null, null, null, null, 65, null, 69, null, null, null, 65, null, null, null],
+  [65, null, null, null, null, null, 64, null, 60, null, null, null, null, null, null, null],
+  [64, null, null, null, 62, null, 60, null, 55, null, null, null, null, null, null, null],
+  [57, null, null, null, null, null, 61, null, 64, null, null, null, null, null, null, null],
 
-  // Section B (Rhythmic adventurous dark cavern melody!)
-  [62, null, 65, null, 69, null, null, 67, 65, null, 64, null, 62, null, null, null], // Bar 9
-  [62, null, 65, null, 67, null, null, 65, 62, null, 58, null, null, null, null, null], // Bar 10
-  [67, null, 70, null, 69, null, 67, null, 65, null, 62, null, 65, null, null, null], // Bar 11
-  [64, null, null, 61, 64, null, 67, null, 64, null, null, null, null, null, null, null], // Bar 12
-  [65, null, 62, null, 65, null, 69, null, 67, null, 65, null, 62, null, null, null], // Bar 13
-  [64, null, 60, null, 64, null, 67, null, 65, null, 64, null, 60, null, null, null], // Bar 14
-  [62, null, 65, null, 69, null, 70, null, 69, null, 67, null, 65, null, 62, null], // Bar 15
-  [64, null, null, null, 61, null, null, null, 57, null, null, null, null, null, null, null], // Bar 16
+  // Mvt 2 (Warm lyrical cavern cello theme)
+  [62, null, null, 65, 69, null, null, null, 67, null, 65, null, 62, null, null, null],
+  [60, null, null, 64, 67, null, null, null, 64, null, null, null, null, null, null, null],
+  [62, null, null, 65, 67, null, 65, null, 62, null, 58, null, null, null, null, null],
+  [57, null, null, 60, 64, null, null, null, 60, null, null, null, null, null, null, null],
+  [67, null, null, 70, 69, null, 67, null, 65, null, 62, null, null, null, null, null],
+  [65, null, null, 69, 67, null, 65, null, 64, null, 60, null, null, null, null, null],
+  [63, null, null, 67, 65, null, 63, null, 62, null, 58, null, null, null, null, null],
+  [64, null, null, null, 61, null, null, null, 57, null, null, null, 60, null, 62, null],
 
-  // Section C (Spacious haunting cavern echo — lets pads & sub-bass breathe!)
-  [null, null, null, null, 62, null, null, null, null, null, null, null, 65, null, null, null], // Bar 17
-  [null, null, null, null, 64, null, null, null, null, null, null, null, 60, null, null, null], // Bar 18
-  [null, null, null, null, 57, null, null, null, 62, null, null, null, null, null, null, null], // Bar 19
-  [null, null, null, null, 65, null, null, null, 64, null, null, null, 62, null, null, null], // Bar 20
-  [67, null, null, null, null, null, 65, null, 62, null, null, null, null, null, null, null], // Bar 21
-  [63, null, null, null, null, null, 62, null, 58, null, null, null, null, null, null, null], // Bar 22
-  [61, null, null, null, 64, null, null, null, 67, null, null, null, 64, null, null, null], // Bar 23
-  [69, null, null, null, 67, null, 64, null, 61, null, null, null, 64, null, null, null], // Bar 24
+  // Mvt 3 (Amber Glow — Warm F Major explorer lift!)
+  [65, null, null, null, 69, null, 72, null, 70, null, 69, null, 65, null, null, null],
+  [67, null, null, null, 64, null, 60, null, 64, null, null, null, null, null, null, null],
+  [62, null, null, null, 65, null, 69, null, 67, null, 65, null, 62, null, null, null],
+  [62, null, null, 65, 67, null, null, null, 65, null, null, null, null, null, null, null],
+  [67, null, null, 70, 69, null, 67, null, 65, null, 67, null, 69, null, null, null],
+  [67, null, null, null, 64, null, null, null, 60, null, 64, null, 67, null, null, null],
+  [65, null, null, null, 62, null, null, null, 58, null, null, null, 62, null, null, null],
+  [64, null, null, null, 67, null, null, null, 64, null, null, null, null, null, null, null],
 
-  // Section D (High-Energy Action Climax!)
-  [69, null, 65, null, 62, null, 65, null, 69, null, 70, null, 69, null, 65, null], // Bar 25
-  [67, null, 65, null, 62, null, 58, null, 62, null, 65, null, 67, null, 65, null], // Bar 26
-  [67, null, 64, null, 60, null, 64, null, 67, null, 69, null, 67, null, 64, null], // Bar 27
-  [65, null, 64, null, 62, null, 65, null, 69, null, null, 67, 65, null, 62, null], // Bar 28
-  [70, null, 67, null, 62, null, 67, null, 70, null, 69, null, 67, null, 65, null], // Bar 29
-  [67, null, 63, null, 58, null, 63, null, 67, null, 65, null, 63, null, 62, null], // Bar 30
-  [65, null, 69, null, 72, null, 69, null, 70, null, 67, null, 69, null, 65, null], // Bar 31
-  [64, null, null, 67, 64, null, 61, null, 57, null, null, null, 60, null, 61, null], // Bar 32
+  // Mvt 4 (Abyssal Breather — Minimal crystalline echoes over lush chords)
+  [null, null, null, null, null, null, 65, null, null, null, null, null, null, null, null, null],
+  [null, null, null, null, null, null, 64, null, null, null, null, null, 60, null, null, null],
+  [null, null, null, null, null, null, 62, null, null, null, null, null, null, null, null, null],
+  [null, null, null, null, 64, null, null, null, 60, null, null, null, null, null, null, null],
+  [null, null, null, null, 67, null, null, null, null, null, 65, null, null, null, null, null],
+  [null, null, null, null, 64, null, null, null, null, null, 60, null, null, null, null, null],
+  [62, null, null, null, null, null, 65, null, 67, null, null, null, 65, null, null, null],
+  [64, null, null, null, 61, null, null, null, 57, null, null, null, null, null, null, null],
+
+  // Mvt 5 (Swarm Momentum — Rising A-minor heroic contour)
+  [69, null, null, 67, 64, null, 60, null, 64, null, 67, null, 69, null, null, null],
+  [65, null, null, 64, 60, null, null, null, 65, null, 69, null, 67, null, null, null],
+  [64, null, null, 67, 72, null, null, null, 71, null, 67, null, 64, null, null, null],
+  [67, null, null, 69, 67, null, 62, null, 67, null, null, null, null, null, null, null],
+  [69, null, null, 65, 62, null, 65, null, 69, null, 70, null, 69, null, null, null],
+  [67, null, null, 65, 62, null, 58, null, 62, null, 65, null, 67, null, null, null],
+  [67, null, null, 70, 69, null, 67, null, 65, null, 62, null, 65, null, null, null],
+  [64, null, null, 67, 64, null, 61, null, 64, null, null, null, 67, null, null, null],
+
+  // Mvt 6 (Depths Climax & Graceful Cadence back to Bar 0)
+  [69, null, null, 65, 62, null, 65, null, 69, null, 72, null, 70, null, 69, null],
+  [67, null, null, 65, 62, null, 58, null, 62, null, 65, null, 67, null, null, null],
+  [69, null, null, 72, 74, null, 72, null, 69, null, 65, null, 69, null, null, null],
+  [67, null, null, 64, 60, null, 64, null, 67, null, 64, null, null, null, null, null],
+  [70, null, null, 67, 62, null, 67, null, 70, null, 69, null, 67, null, 65, null],
+  [65, null, null, 62, 57, null, 62, null, 65, null, 64, null, 62, null, null, null],
+  [63, null, null, 62, 58, null, 62, null, 63, null, 62, null, 58, null, null, null],
+  [61, null, null, null, 64, null, null, null, 57, null, null, null, null, null, null, null],
 ];
 
-// Subtle dark arpeggio harmony (Section B & D texture)
+// Rich 3-note warm pad & gentle harp chords across all 48 bars
 const ARP_CHORDS_BY_BAR: readonly (readonly [number, number, number])[] = [
-  [50, 53, 57], [51, 55, 58], [48, 52, 55], [50, 53, 57],
-  [53, 57, 60], [55, 58, 62], [51, 55, 58], [45, 49, 52],
+  // Mvt 1
+  [50, 53, 57], [48, 53, 57], [46, 50, 57], [45, 50, 55],
+  [50, 53, 57], [53, 57, 60], [48, 52, 55], [45, 49, 52],
+  // Mvt 2
+  [50, 53, 57], [48, 52, 55], [46, 50, 53], [45, 48, 52],
+  [55, 58, 62], [53, 57, 60], [51, 55, 58], [45, 49, 55],
+  // Mvt 3 (F Major warmth)
+  [53, 57, 60], [52, 55, 60], [50, 53, 57], [46, 50, 53],
+  [55, 58, 62], [48, 52, 55], [46, 50, 53], [48, 52, 58],
+  // Mvt 4 (Abyssal breather)
+  [46, 50, 57], [48, 52, 55], [50, 53, 57], [45, 48, 52],
+  [55, 58, 62], [45, 52, 57], [46, 50, 53], [45, 49, 52],
+  // Mvt 5 (Swarm momentum)
+  [45, 48, 52], [53, 57, 60], [48, 52, 55], [55, 59, 62],
   [50, 53, 57], [46, 50, 53], [55, 58, 62], [45, 49, 52],
-  [46, 50, 53], [48, 52, 55], [50, 53, 57], [45, 49, 52],
-  [46, 50, 53], [48, 52, 55], [50, 53, 57], [53, 57, 60],
-  [55, 58, 62], [51, 55, 58], [45, 49, 52], [45, 49, 55],
-  [50, 53, 57], [46, 50, 53], [48, 52, 55], [50, 53, 57],
-  [55, 58, 62], [51, 55, 58], [53, 57, 60], [45, 49, 52],
+  // Mvt 6 (Depths climax)
+  [50, 53, 57], [46, 50, 53], [53, 57, 60], [48, 52, 55],
+  [55, 58, 62], [50, 53, 57], [51, 55, 58], [45, 49, 52],
 ];
 
 function midiToFreq(midi: number): number {
@@ -163,11 +215,11 @@ function midiToFreq(midi: number): number {
 }
 
 /**
- * Crisp Tactile Combat/Hazard SFX + Deep 60-Second Subterranean Action Web Audio Engine (v0.7):
- * - 32-bar (60s) evolving 4-section cavern action score (zero 2-note loop fatigue!).
- * - Zero watery bloops: crisp dry crystal shard clinks, woody carapace hits, chitin cracks.
- * - Full bespoke SFX for Burrower digging/eruption, Ember Flyer fireballs, Kamikaze Drone
- *   rotor buzz / escalating warning beeps / blast, Sky Meteors, Tracking Laser Beam & Arena Shrink!
+ * Clean, Warm Tactile Combat SFX + 48-Bar (~101s) Evolving Atmospheric Cavern Score (v0.8.1):
+ * - 6 genuinely distinct 8-bar movements w/ harmonic modulation (Dm -> F Major -> Abyss -> Am -> Dm).
+ * - Adaptive seamless shop transition: softens gain/filter and rests combat drums while keeping
+ *   the exact musical progression flowing uninterrupted!
+ * - Soft, round, pleasant hit SFX (zero dry woody knocking) with strict >= 60ms throttling and max 5 concurrent voices.
  */
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -390,40 +442,42 @@ export class AudioEngine {
   public playHit(heavy = false): void {
     if (!this.canPlay('hit') || !this.ctx || !this.sfxBus) return;
     const now = this.ctx.currentTime;
-    const jitter = 0.93 + Math.random() * 0.14;
+    const jitter = 0.94 + Math.random() * 0.12;
 
+    // Clean, round soft-pop impact (replaces harsh dry woody knock!)
     const osc = this.ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime((heavy ? 164 : 220) * jitter, now);
-    osc.frequency.exponentialRampToValueAtTime((heavy ? 56 : 78) * jitter, now + 0.032);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime((heavy ? 122 : 156) * jitter, now);
+    osc.frequency.exponentialRampToValueAtTime((heavy ? 52 : 72) * jitter, now + 0.044);
 
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(heavy ? 0.28 : 0.2, now + 0.002);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.038);
+    g.gain.linearRampToValueAtTime(heavy ? 0.19 : 0.135, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.052);
 
     osc.connect(g);
     g.connect(this.sfxBus);
     osc.start(now);
-    osc.stop(now + 0.042);
+    osc.stop(now + 0.058);
 
+    // Subtle soft airy brush transient (gentle on ears even during rapid hits)
     if (this.noiseBuffer) {
       const n = this.ctx.createBufferSource();
       n.buffer = this.noiseBuffer;
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.value = (heavy ? 1450 : 2150) * jitter;
-      bp.Q.value = 0.95;
+      bp.frequency.value = (heavy ? 1050 : 1320) * jitter;
+      bp.Q.value = 0.6;
 
       const ng = this.ctx.createGain();
       ng.gain.setValueAtTime(0.0001, now);
-      ng.gain.linearRampToValueAtTime(heavy ? 0.22 : 0.16, now + 0.0015);
-      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.017);
+      ng.gain.linearRampToValueAtTime(heavy ? 0.085 : 0.055, now + 0.003);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.024);
 
       n.connect(bp);
       bp.connect(ng);
       ng.connect(this.sfxBus);
-      n.start(now, Math.random() * 0.25, 0.022);
+      n.start(now, Math.random() * 0.25, 0.03);
     }
   }
 
@@ -439,7 +493,7 @@ export class AudioEngine {
       osc.frequency.exponentialRampToValueAtTime(52 * jitter, now + 0.05);
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.24, now + 0.003);
+      g.gain.linearRampToValueAtTime(0.21, now + 0.004);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.056);
       osc.connect(g);
       g.connect(this.sfxBus);
@@ -455,7 +509,7 @@ export class AudioEngine {
         bp.Q.value = 0.7;
         const ng = this.ctx.createGain();
         ng.gain.setValueAtTime(0.0001, now);
-        ng.gain.linearRampToValueAtTime(0.16, now + 0.003);
+        ng.gain.linearRampToValueAtTime(0.14, now + 0.004);
         ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
         n.connect(bp);
         bp.connect(ng);
@@ -466,18 +520,17 @@ export class AudioEngine {
     }
 
     if (style === 'venom') {
-      // Pure dry hissing dart snap — ZERO bloop!
       if (this.noiseBuffer) {
         const n = this.ctx.createBufferSource();
         n.buffer = this.noiseBuffer;
         const bp = this.ctx.createBiquadFilter();
         bp.type = 'bandpass';
-        bp.frequency.setValueAtTime(2800 * jitter, now);
-        bp.frequency.exponentialRampToValueAtTime(1600 * jitter, now + 0.042);
-        bp.Q.value = 1.2;
+        bp.frequency.setValueAtTime(2600 * jitter, now);
+        bp.frequency.exponentialRampToValueAtTime(1500 * jitter, now + 0.042);
+        bp.Q.value = 1.1;
         const ng = this.ctx.createGain();
         ng.gain.setValueAtTime(0.0001, now);
-        ng.gain.linearRampToValueAtTime(0.16, now + 0.002);
+        ng.gain.linearRampToValueAtTime(0.14, now + 0.003);
         ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
         n.connect(bp);
         bp.connect(ng);
@@ -487,34 +540,34 @@ export class AudioEngine {
       return;
     }
 
-    // spine_shooter: crisp dry bone-crossbow snap
+    // spine_shooter: light, airy bow-dart pluck (soft on ears during continuous firing)
     const osc = this.ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(480 * jitter, now);
-    osc.frequency.exponentialRampToValueAtTime(220 * jitter, now + 0.026);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(420 * jitter, now);
+    osc.frequency.exponentialRampToValueAtTime(230 * jitter, now + 0.03);
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(0.15, now + 0.002);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+    g.gain.linearRampToValueAtTime(0.1, now + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.036);
     osc.connect(g);
     g.connect(this.sfxBus);
     osc.start(now);
-    osc.stop(now + 0.036);
+    osc.stop(now + 0.042);
 
     if (this.noiseBuffer) {
       const n = this.ctx.createBufferSource();
       n.buffer = this.noiseBuffer;
       const hp = this.ctx.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.value = 2400;
+      hp.frequency.value = 2600;
       const ng = this.ctx.createGain();
       ng.gain.setValueAtTime(0.0001, now);
-      ng.gain.linearRampToValueAtTime(0.09, now + 0.0015);
-      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.015);
+      ng.gain.linearRampToValueAtTime(0.048, now + 0.002);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.018);
       n.connect(hp);
       hp.connect(ng);
       ng.connect(this.sfxBus);
-      n.start(now, Math.random() * 0.25, 0.018);
+      n.start(now, Math.random() * 0.25, 0.022);
     }
   }
 
@@ -1209,235 +1262,232 @@ export class AudioEngine {
 
   private triggerBgmStep(step: number, time: number): void {
     if (!this.ctx || !this.bgmBus) return;
-    const bar = Math.floor(step / 16); // 0..31
+    const bar = Math.floor(step / 16); // 0..47
     const stepInBar = step % 16;
-    const section = Math.floor(bar / 8); // 0=A, 1=B, 2=C(Bridge), 3=D(Climax)
-    const isBridge = section === 2;
-    const isClimax = section === 3;
-    const isBuildBar = bar === 23;
+    const mvt = Math.floor(bar / 8); // 0=Descent, 1=Stride, 2=Amber(F Maj), 3=Abyss(Breather), 4=Rising, 5=Climax
+    const isCalmMvt = mvt === 0 || mvt === 3;
+    const isLiftMvt = mvt === 2;
+    const isClimax = mvt === 5;
+    const isDriving = mvt === 1 || mvt === 4 || mvt === 5;
+    const isCalmMode = this.bgmMode !== 'combat'; // Soften percussion seamlessly in Shop & Menu!
 
-    // 1. Deep Cavern War-Drum Kick
-    const kickHit = isBridge
-      ? isBuildBar
-        ? stepInBar % 4 === 0
-        : stepInBar === 0 || stepInBar === 10
-      : isClimax
-        ? stepInBar === 0 || stepInBar === 6 || stepInBar === 8 || stepInBar === 14
-        : stepInBar === 0 || stepInBar === 6 || stepInBar === 10;
+    // 1. Deep Warm Cavern Heartbeat Kick
+    const kickHit = isCalmMvt
+      ? stepInBar === 0 || (mvt === 0 && stepInBar === 10)
+      : isLiftMvt
+        ? stepInBar === 0 || stepInBar === 8
+        : isClimax
+          ? stepInBar === 0 || stepInBar === 6 || stepInBar === 10
+          : stepInBar === 0 || stepInBar === 10;
 
     if (kickHit) {
       const osc = this.ctx.createOscillator();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(92, time);
-      osc.frequency.exponentialRampToValueAtTime(34, time + 0.125);
+      osc.frequency.setValueAtTime(84, time);
+      osc.frequency.exponentialRampToValueAtTime(34, time + 0.14);
 
       const g = this.ctx.createGain();
-      const peak = stepInBar === 0 ? 0.36 : 0.24;
+      const basePeak = stepInBar === 0 ? 0.3 : 0.2;
+      const peak = isCalmMode ? basePeak * 0.45 : basePeak;
       g.gain.setValueAtTime(0.0001, time);
-      g.gain.linearRampToValueAtTime(peak, time + 0.006);
-      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.14);
+      g.gain.linearRampToValueAtTime(peak, time + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.16);
 
       osc.connect(g);
       g.connect(this.bgmBus);
       osc.start(time);
-      osc.stop(time + 0.15);
+      osc.stop(time + 0.17);
     }
 
-    // 2. Gritty Stone-Snare / Cavern Floor-Tom Backbeat + Bar-End Fills
+    // 2. Soft Wooden-Stone Rim / Floor-Tom Groove (rests gently during Shop/Menu & Abyssal Breather)
     const backbeatHit =
-      (!isBridge && (stepInBar === 4 || stepInBar === 12)) ||
-      (isBridge && stepInBar === 8) ||
-      (isBuildBar && stepInBar >= 8 && stepInBar % 2 === 0) ||
-      ((bar === 7 || bar === 15 || bar === 31) && (stepInBar === 13 || stepInBar === 15));
+      !isCalmMode &&
+      ((isDriving && (stepInBar === 4 || stepInBar === 12)) ||
+        (isLiftMvt && stepInBar === 12) ||
+        (bar === 31 && (stepInBar === 8 || stepInBar === 12 || stepInBar === 14)) ||
+        ((bar === 15 || bar === 39 || bar === 47) && (stepInBar === 14 || stepInBar === 15)));
 
     if (backbeatHit) {
-      const isTom = stepInBar >= 13 || isBridge;
-      const pitch = isTom ? (stepInBar === 15 ? 112 : 134) : 168;
+      const isTom = stepInBar >= 13 || isLiftMvt || bar === 31;
+      const pitch = isTom ? (stepInBar === 15 ? 108 : 128) : 154;
       const osc = this.ctx.createOscillator();
-      osc.type = 'triangle';
+      osc.type = 'sine';
       osc.frequency.setValueAtTime(pitch, time);
-      osc.frequency.exponentialRampToValueAtTime(pitch * 0.56, time + 0.075);
+      osc.frequency.exponentialRampToValueAtTime(pitch * 0.58, time + 0.08);
 
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.0001, time);
-      g.gain.linearRampToValueAtTime(isClimax ? 0.17 : 0.14, time + 0.004);
-      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.082);
+      g.gain.linearRampToValueAtTime(isClimax ? 0.125 : 0.1, time + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.09);
 
       osc.connect(g);
       g.connect(this.bgmBus);
       osc.start(time);
-      osc.stop(time + 0.09);
+      osc.stop(time + 0.1);
 
       if (this.noiseBuffer) {
         const n = this.ctx.createBufferSource();
         n.buffer = this.noiseBuffer;
         const bp = this.ctx.createBiquadFilter();
         bp.type = 'bandpass';
-        bp.frequency.value = isTom ? 640 : 1450;
-        bp.Q.value = 0.85;
+        bp.frequency.value = isTom ? 560 : 1180;
+        bp.Q.value = 0.7;
 
         const ng = this.ctx.createGain();
         ng.gain.setValueAtTime(0.0001, time);
-        ng.gain.linearRampToValueAtTime(isTom ? 0.07 : 0.1, time + 0.003);
-        ng.gain.exponentialRampToValueAtTime(0.0001, time + 0.055);
+        ng.gain.linearRampToValueAtTime(isTom ? 0.045 : 0.065, time + 0.005);
+        ng.gain.exponentialRampToValueAtTime(0.0001, time + 0.06);
 
         n.connect(bp);
         bp.connect(ng);
         ng.connect(this.bgmBus);
-        n.start(time, (step * 0.07) % 0.3, 0.062);
+        n.start(time, (step * 0.07) % 0.3, 0.068);
       }
     }
 
-    // 3. Soft Brushed Cave-Sand Hi-Shaker
-    const shakerHit = isBridge
-      ? stepInBar % 4 === 2
-      : isClimax
-        ? stepInBar % 2 === 0
-        : stepInBar % 4 === 2 || stepInBar === 15;
+    // 3. Gentle Airy Brushed Shaker (combat driving movements only)
+    const shakerHit =
+      !isCalmMode &&
+      !isCalmMvt &&
+      (isClimax ? stepInBar % 4 === 2 || stepInBar === 14 : stepInBar === 6 || stepInBar === 14);
 
     if (shakerHit && this.noiseBuffer) {
       const n = this.ctx.createBufferSource();
       n.buffer = this.noiseBuffer;
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.value = 2800;
-      bp.Q.value = 0.85;
+      bp.frequency.value = 2400;
+      bp.Q.value = 0.75;
 
       const g = this.ctx.createGain();
-      const vol = stepInBar % 4 === 2 ? 0.036 : 0.02;
       g.gain.setValueAtTime(0.0001, time);
-      g.gain.linearRampToValueAtTime(vol, time + 0.004);
-      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.03);
+      g.gain.linearRampToValueAtTime(0.024, time + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.036);
 
       n.connect(bp);
       bp.connect(g);
       g.connect(this.bgmBus);
-      n.start(time, (step * 0.11) % 0.35, 0.036);
+      n.start(time, (step * 0.11) % 0.35, 0.042);
     }
 
-    // 4. Deep Atmospheric Cavern Brass-Pad Chords (on Bar Downbeats)
-    if (stepInBar === 0 && (isBridge || bar % 2 === 0)) {
+    // 4. Lush Warm 3-Voice Cavern Pad Chords (continuous harmonic bed across all 48 bars!)
+    if (stepInBar === 0) {
       const chord = ARP_CHORDS_BY_BAR[bar];
-      const padDur = isBridge ? STEP_SECONDS * 16.5 : STEP_SECONDS * 28;
+      const padDur = STEP_SECONDS * 16.5;
       const padLp = this.ctx.createBiquadFilter();
       padLp.type = 'lowpass';
-      padLp.frequency.value = isBridge ? 620 : 480;
-      padLp.Q.value = 0.65;
+      padLp.frequency.value = mvt === 3 ? 640 : isLiftMvt ? 620 : 500;
+      padLp.Q.value = 0.5;
       padLp.connect(this.bgmBus);
 
-      for (let p = 0; p < 2; p++) {
+      for (let p = 0; p < 3; p++) {
         const osc = this.ctx.createOscillator();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(midiToFreq(chord[p * 2]), time);
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(midiToFreq(chord[p]), time);
 
         const g = this.ctx.createGain();
-        const peak = isBridge ? 0.062 : 0.04;
+        const peak = mvt === 3 ? 0.058 : 0.044;
         g.gain.setValueAtTime(0.0001, time);
-        g.gain.linearRampToValueAtTime(peak, time + 0.32);
+        g.gain.linearRampToValueAtTime(peak, time + 0.38);
         g.gain.exponentialRampToValueAtTime(0.0001, time + padDur);
 
         osc.connect(g);
         g.connect(padLp);
         osc.start(time);
-        osc.stop(time + padDur + 0.05);
+        osc.stop(time + padDur + 0.06);
       }
     }
 
-    // 5. Rhythmic Dark Cavern Arpeggio Texture (active in Section B & D for rich momentum!)
-    if ((section === 1 || section === 3) && stepInBar % 2 === 0) {
+    // 5. Gentle Cavern Harp Shimmer (sparse quarter/offbeat plucks in Mvt 2, 4, 5 — never buzzy!)
+    if ((mvt === 2 || mvt === 4 || mvt === 5) && (stepInBar === 2 || stepInBar === 6 || stepInBar === 10 || stepInBar === 14)) {
       const chord = ARP_CHORDS_BY_BAR[bar];
-      const arpNote = chord[(stepInBar / 2) % 3] + (isClimax && stepInBar % 4 === 2 ? 12 : 0);
-      const arpFreq = midiToFreq(arpNote);
-      const lp = this.ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = isClimax ? 960 : 740;
-      lp.connect(this.bgmBus);
-
+      const idx = Math.floor(stepInBar / 4) % 3;
+      const harpNote = chord[idx] + (mvt === 2 ? 12 : 0);
       const osc = this.ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(arpFreq, time);
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(midiToFreq(harpNote), time);
 
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.0001, time);
-      g.gain.linearRampToValueAtTime(isClimax ? 0.052 : 0.04, time + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0001, time + STEP_SECONDS * 1.85);
+      g.gain.linearRampToValueAtTime(0.038, time + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + STEP_SECONDS * 3.4);
 
       osc.connect(g);
-      g.connect(lp);
+      g.connect(this.bgmBus);
       osc.start(time);
-      osc.stop(time + STEP_SECONDS * 2.0);
+      osc.stop(time + STEP_SECONDS * 3.6);
     }
 
-    // 6. Gritty Warm Subterranean Action Bassline (Sawtooth + Sub Sine through Warm Low-Pass!)
+    // 6. Deep Round Subterranean Bassline (Warm Sine + Mellow Filtered Triangle — ZERO harsh buzz!)
     const bassNote = BASS_BARS[bar][stepInBar];
     if (bassNote !== null) {
       const freq = midiToFreq(bassNote);
-      const dur = isBridge ? STEP_SECONDS * 5.8 : isClimax ? STEP_SECONDS * 2.1 : STEP_SECONDS * 2.8;
+      const dur = isCalmMvt ? STEP_SECONDS * 6.5 : STEP_SECONDS * 3.4;
 
       const bassLp = this.ctx.createBiquadFilter();
       bassLp.type = 'lowpass';
-      bassLp.frequency.setValueAtTime(isClimax ? 440 : 340, time);
-      bassLp.frequency.exponentialRampToValueAtTime(160, time + dur);
-      bassLp.Q.value = 1.1;
+      bassLp.frequency.setValueAtTime(isClimax ? 360 : 280, time);
+      bassLp.frequency.exponentialRampToValueAtTime(140, time + dur);
+      bassLp.Q.value = 0.7;
       bassLp.connect(this.bgmBus);
 
       const sub = this.ctx.createOscillator();
       sub.type = 'sine';
       sub.frequency.setValueAtTime(freq, time);
 
-      const grit = this.ctx.createOscillator();
-      grit.type = 'sawtooth';
-      grit.frequency.setValueAtTime(freq, time);
+      const warm = this.ctx.createOscillator();
+      warm.type = 'triangle';
+      warm.frequency.setValueAtTime(freq, time);
 
-      const gritGain = this.ctx.createGain();
-      gritGain.gain.value = 0.45;
+      const warmGain = this.ctx.createGain();
+      warmGain.gain.value = 0.42;
 
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.0001, time);
-      g.gain.linearRampToValueAtTime(0.24, time + 0.012);
+      g.gain.linearRampToValueAtTime(0.24, time + 0.018);
       g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
 
       sub.connect(g);
-      grit.connect(gritGain);
-      gritGain.connect(g);
+      warm.connect(warmGain);
+      warmGain.connect(g);
       g.connect(bassLp);
 
       sub.start(time);
-      grit.start(time);
-      sub.stop(time + dur + 0.03);
-      grit.stop(time + dur + 0.03);
+      warm.start(time);
+      sub.stop(time + dur + 0.04);
+      warm.stop(time + dur + 0.04);
     }
 
-    // 7. Expressive Dark Cavern Cello / Plucked-Lute Lead Melody with Subtle Cave Delay
+    // 7. Expressive Warm Cavern Cello / Bell-Kalimba Lead Melody with Soft Cave Echo
     const leadNote = LEAD_BARS[bar][stepInBar];
     if (leadNote !== null) {
       const freq = midiToFreq(leadNote);
-      const dur = isBridge ? 0.78 : isClimax ? 0.34 : 0.46;
-      const peak = isBridge ? 0.095 : isClimax ? 0.115 : 0.105;
+      const dur = isCalmMvt ? 0.92 : isLiftMvt ? 0.62 : 0.52;
+      const peak = isCalmMvt ? 0.088 : isClimax ? 0.105 : 0.095;
 
       const triggerLead = (startAt: number, vol: number, voiceDur: number) => {
         if (!this.ctx || !this.bgmBus) return;
         const lp = this.ctx.createBiquadFilter();
         lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(isClimax ? 1450 : 1080, startAt);
-        lp.frequency.exponentialRampToValueAtTime(520, startAt + voiceDur);
-        lp.Q.value = 0.8;
+        lp.frequency.setValueAtTime(isCalmMvt ? 920 : 1180, startAt);
+        lp.frequency.exponentialRampToValueAtTime(480, startAt + voiceDur);
+        lp.Q.value = 0.6;
         lp.connect(this.bgmBus);
 
         const osc = this.ctx.createOscillator();
-        osc.type = 'sawtooth';
+        osc.type = 'triangle';
         osc.frequency.setValueAtTime(freq, startAt);
 
         const body = this.ctx.createOscillator();
-        body.type = 'triangle';
+        body.type = 'sine';
         body.frequency.setValueAtTime(freq * 0.5, startAt);
 
         const bg = this.ctx.createGain();
-        bg.gain.value = 0.42;
+        bg.gain.value = 0.45;
 
         const g = this.ctx.createGain();
         g.gain.setValueAtTime(0.0001, startAt);
-        g.gain.linearRampToValueAtTime(vol, startAt + 0.022);
+        g.gain.linearRampToValueAtTime(vol, startAt + 0.032);
         g.gain.exponentialRampToValueAtTime(0.0001, startAt + voiceDur);
 
         osc.connect(g);
@@ -1447,13 +1497,13 @@ export class AudioEngine {
 
         osc.start(startAt);
         body.start(startAt);
-        osc.stop(startAt + voiceDur + 0.04);
-        body.stop(startAt + voiceDur + 0.04);
+        osc.stop(startAt + voiceDur + 0.05);
+        body.stop(startAt + voiceDur + 0.05);
       };
 
       triggerLead(time, peak, dur);
-      // Subtle subterranean cave echo 3 steps later
-      triggerLead(time + STEP_SECONDS * 3, peak * 0.26, dur * 0.8);
+      // Soft atmospheric cave echo 3 steps later
+      triggerLead(time + STEP_SECONDS * 3, peak * 0.25, dur * 0.82);
     }
   }
 }

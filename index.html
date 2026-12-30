@@ -113,7 +113,6 @@
                 </svg>
                 <span id="hud-wave-label" class="wave-crest-label">الموجة 1</span>
               </div>
-              <div class="wave-crest-divider" aria-hidden="true"></div>
               <span id="hud-wave-timer" class="wave-crest-timer" dir="ltr">28</span>
             </div>
           </div>
@@ -207,7 +206,6 @@
               <span class="title-kicker">الأعماق الفطرية</span>
             </div>
             <h1 id="start-title" class="game-title">سرب الأعماق</h1>
-            <div class="title-ink-underline" aria-hidden="true"></div>
           </div>
 
           <div class="start-btn-stack">
@@ -224,13 +222,12 @@
       <!-- 2-Player P2P Co-op Lobby Modal (Host / Join by 4-char Room Code) -->
       <section
         id="screen-coop-lobby"
-        class="screen-overlay modal-screen hidden"
+        class="screen-overlay modal-screen coop-modal-screen hidden"
         dir="rtl"
         aria-label="لعب ثنائي"
       >
         <div class="cartoon-plaque coop-plaque">
-          <h2 id="coop-title" class="modal-title">لعب ثنائي (Co-op)</h2>
-          <div class="plaque-divider" aria-hidden="true"></div>
+          <h2 id="coop-title" class="modal-title">لعب ثنائي</h2>
 
           <!-- Initial Choice: Create Room vs Join Room -->
           <div id="coop-choice-view" class="coop-view">
@@ -257,10 +254,12 @@
                 id="input-coop-code"
                 class="coop-code-input"
                 type="text"
+                size="4"
                 maxlength="4"
                 autocomplete="off"
                 autocapitalize="characters"
                 spellcheck="false"
+                enterkeyhint="go"
                 dir="ltr"
                 placeholder="ABCD"
               />
@@ -282,7 +281,6 @@
       >
         <div class="cartoon-plaque pause-plaque">
           <h2 id="disconnect-title" class="modal-title">انقطع الاتصال بالصديق</h2>
-          <div class="plaque-divider" aria-hidden="true"></div>
           <div class="modal-actions">
             <button id="btn-disconnect-solo" class="fungal-btn-primary" type="button">إكمال فردي</button>
             <button id="btn-disconnect-menu" class="fungal-btn-dark" type="button">العودة للقائمة</button>
@@ -376,7 +374,6 @@
             <circle cx="16" cy="16" r="2.6" fill="#18141c" stroke="#0b0a0c" stroke-width="1.8" />
           </svg>
           <h2 id="pause-title" class="modal-title">إيقاف مؤقت</h2>
-          <div class="plaque-divider" aria-hidden="true"></div>
           <div class="modal-actions">
             <button id="btn-resume" class="fungal-btn-primary" type="button">متابعة</button>
             <button id="btn-pause-restart" class="fungal-btn-dark" type="button">إعادة</button>
@@ -393,7 +390,6 @@
       >
         <div class="cartoon-plaque gameover-modal">
           <h2 id="gameover-title" class="modal-title">انتهت الجولة</h2>
-          <div class="plaque-divider" aria-hidden="true"></div>
           <div class="gameover-stats">
             <div class="go-stat">
               <span id="stat-wave-label" class="go-stat-label">الموجة</span>

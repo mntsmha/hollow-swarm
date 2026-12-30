@@ -13,7 +13,7 @@ const WAVE_3_METEORS: WaveHazardConfig = {
     radius: 46,
     rockDamage: 20,
     fireDamage: 24,
-    telegraphDuration: 0.85,
+    telegraphDuration: 1.45,
   },
 };
 
@@ -40,7 +40,7 @@ const WAVE_5_COMBO: WaveHazardConfig = {
     radius: 48,
     rockDamage: 22,
     fireDamage: 26,
-    telegraphDuration: 0.85,
+    telegraphDuration: 1.4,
   },
   trackingBeam: {
     initialDelay: 5.5,
@@ -326,7 +326,7 @@ export function getWaveDefinition(waveNumber: number): WaveDefinition {
       radius: 48,
       rockDamage: 22 + extra * 2,
       fireDamage: 26 + extra * 2,
-      telegraphDuration: 0.85,
+      telegraphDuration: 1.38,
     };
   }
   if (useBeam) {

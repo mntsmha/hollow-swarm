@@ -17,7 +17,7 @@ export const STRINGS = {
     fullscreen: 'ملء الشاشة',
   },
   coop: {
-    title: 'لعب ثنائي (Co-op)',
+    title: 'لعب ثنائي',
     createRoom: 'إنشاء غرفة',
     joinRoom: 'انضمام لغرفة',
     roomCodeLabel: 'كود الغرفة',

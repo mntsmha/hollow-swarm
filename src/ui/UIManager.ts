@@ -311,6 +311,15 @@ export class UIManager {
         .replace(/[^A-Z0-9]/g, '')
         .slice(0, 4);
     });
+    this.coopCodeInputEl.addEventListener('focus', () => {
+      this.coopLobbyEl.classList.add('keyboard-active');
+      window.setTimeout(() => {
+        this.coopCodeInputEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }, 120);
+    });
+    this.coopCodeInputEl.addEventListener('blur', () => {
+      this.coopLobbyEl.classList.remove('keyboard-active');
+    });
 
     this.mustGet('btn-coop-back').addEventListener('click', () => {
       if (this.coopModeView !== 'choice') {

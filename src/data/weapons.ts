@@ -80,13 +80,13 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     name: STRINGS.weapons.spine_shooter,
     kind: 'ranged',
     projectileStyle: 'spine',
-    baseDamage: 10,
-    baseCooldown: 0.54,
+    baseDamage: 11,
+    baseCooldown: 0.51,
     range: 365,
-    knockback: 170,
+    knockback: 175,
     baseCost: 26,
     accentColor: '#e6d8b5',
-    projectileSpeed: 760,
+    projectileSpeed: 775,
     projectileRadius: 6,
     projectileLifetime: 0.56,
     colorCore: PALETTE.white,
@@ -142,7 +142,7 @@ export function getWeaponStatLines(weaponId: WeaponId, tier: number): StatLine[]
   const cd = getWeaponTierCooldown(def, tier);
   const lines: StatLine[] = [
     { text: `الضرر: ${dmg}`, kind: 'pos' },
-    { text: `التهدئة: ${cd}ث`, kind: 'neutral' },
+    { text: `التهدئة: ${cd} ث`, kind: 'neutral' },
     { text: `المدى: ${def.range}`, kind: 'neutral' },
   ];
 

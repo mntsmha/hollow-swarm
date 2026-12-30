@@ -3,22 +3,26 @@ import { PALETTE } from '../data/config';
 
 export type XpGemTier = 'small' | 'medium' | 'large';
 
+let nextXpGemId = 1;
+
 export class XpGem {
+  public id: number;
   public x: number;
   public y: number;
   public vx: number;
   public vy: number;
   public readonly xpValue: number;
   public readonly shardValue: number;
-  public readonly tier: XpGemTier;
-  public readonly radius: number;
-  public readonly color: string;
-  public readonly bobOffset: number;
+  public tier: XpGemTier;
+  public radius: number;
+  public color: string;
+  public bobOffset: number;
   public age = 0;
   public magnetized = false;
   public alive = true;
 
   constructor(x: number, y: number, xpValue: number, shardValue: number, tier: XpGemTier) {
+    this.id = nextXpGemId++;
     this.x = x;
     this.y = y;
     const angle = Math.random() * Math.PI * 2;
@@ -31,6 +35,21 @@ export class XpGem {
     this.radius = tier === 'large' ? 8.5 : tier === 'medium' ? 7 : 5.8;
     this.color = tier === 'large' ? PALETTE.amberBright : PALETTE.amberGold;
     this.bobOffset = Math.random() * Math.PI * 2;
+  }
+
+  public syncForGuest(id: number, x: number, y: number, tier: XpGemTier, snapPosition: boolean): void {
+    this.id = id;
+    if (snapPosition) {
+      this.x = x;
+      this.y = y;
+    }
+    this.vx = 0;
+    this.vy = 0;
+    this.tier = tier;
+    this.radius = tier === 'large' ? 8.5 : tier === 'medium' ? 7 : 5.8;
+    this.color = tier === 'large' ? PALETTE.amberBright : PALETTE.amberGold;
+    this.bobOffset = (id * 2.13) % (Math.PI * 2);
+    this.alive = true;
   }
 
   public update(

@@ -100,7 +100,6 @@ export class CollisionSystem {
       PALETTE.crimsonBright,
       1.15
     );
-    ctx.onNetVfx?.('hurt', target.x, target.y, damage, target.playerId);
     callbacks.onPlayerDamaged(target, damage);
   }
 

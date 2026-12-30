@@ -155,7 +155,6 @@ export class CombatSystem {
       enemy.def.bodyColor,
       enemy.def.ichorColor
     );
-    ctx.onNetVfx?.('dmg', enemy.x, enemy.y - enemy.radius * 0.85, actualDamage, scale, 0, color);
 
     if (killed) {
       this.handleEnemyDeath(enemy, knockDirX, knockDirY, ctx);
@@ -278,7 +277,19 @@ export class CombatSystem {
       hitDirY
     );
     ctx.audio.playEnemyDeath(enemy.archetype);
-    ctx.onNetVfx?.('die', enemy.x, enemy.y, enemy.radius, 0, 0, enemy.def.bodyColor);
+    const archIdx =
+      enemy.archetype === 'swarmer'
+        ? 0
+        : enemy.archetype === 'charger'
+          ? 1
+          : enemy.archetype === 'spitter'
+            ? 2
+            : enemy.archetype === 'burrower'
+              ? 3
+              : enemy.archetype === 'flyer'
+                ? 4
+                : 5;
+    ctx.onNetVfx?.('die', enemy.x, enemy.y, archIdx);
 
     ctx.xpGems.push(
       new XpGem(
@@ -376,13 +387,15 @@ export class CombatSystem {
         } else {
           const isClaw = def.meleeStyle === 'slash';
           const span = def.meleeArcSpan ?? Math.PI * 0.85;
+          // Match Bone Scythe cutting crescent tightly to physical blade sweep radius
+          const visualRadius = isClaw ? w.attackReach : Math.round(w.attackReach * 0.82);
           ctx.particles.spawnSlashArc(
             actor.x,
             actor.y,
             w.attackAngle,
-            w.attackReach,
-            span,
-            isClaw ? '#ffdbe3' : PALETTE.warmBone,
+            visualRadius,
+            isClaw ? span : span * 0.88,
+            isClaw ? '#ffdbe3' : '#ffffff',
             w.sweepDir,
             isClaw ? 'slash' : 'sweep'
           );
@@ -391,7 +404,7 @@ export class CombatSystem {
             actor.x,
             actor.y,
             w.attackAngle,
-            w.attackReach,
+            visualRadius,
             isClaw ? w.sweepDir * 2 : w.sweepDir
           );
         }

@@ -108,7 +108,7 @@ export const COOP_CONFIG = {
   reviveRadius: 64,
   reviveDuration: 2.5,
   reviveHpFraction: 0.4,
-  snapshotRateHz: 28,
+  snapshotRateHz: 20,
 } as const;
 
 /**

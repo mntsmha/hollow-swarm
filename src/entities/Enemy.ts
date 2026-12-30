@@ -173,7 +173,8 @@ export class Enemy {
     this.weaveSeed = Math.random() * Math.PI * 2;
 
     if (archetype === 'charger') {
-      this.actionCooldown = 1.0 + Math.random() * 0.85;
+      this.actionCooldown =
+        waveNumber <= 2 ? 1.65 + Math.random() * 0.9 : 1.0 + Math.random() * 0.85;
     } else if (archetype === 'spitter') {
       this.actionCooldown = 0.8 + Math.random() * 0.8;
     } else if (archetype === 'burrower') {
@@ -476,11 +477,12 @@ export class Enemy {
     const dx = playerX - this.x;
     const dy = playerY - this.y;
     const dSq = dx * dx + dy * dy;
+    const isIntroWave = this.waveNumber <= 2;
     const triggerRange = this.def.chargeTriggerRange ?? 330;
-    const windupTime = this.def.chargeWindup ?? 0.72;
+    const windupTime = (this.def.chargeWindup ?? 0.72) + (isIntroWave ? 0.14 : 0);
     const chargeDuration = this.def.chargeDuration ?? 0.52;
     const chargeSpeed = this.def.chargeSpeed ?? 520;
-    const recoverTime = this.def.chargeRecover ?? 0.7;
+    const recoverTime = (this.def.chargeRecover ?? 0.7) + (isIntroWave ? 0.18 : 0);
 
     if (this.state === 'chase') {
       this.telegraphProgress = 0;
@@ -571,7 +573,8 @@ export class Enemy {
         this.stateTimer = recoverTime;
         this.chargeBrakeTimer = 0.34;
         this.chargeDustTimer = 0;
-        this.actionCooldown = this.def.chargeCooldown ?? 3.2;
+        const baseCd = this.def.chargeCooldown ?? 3.15;
+        this.actionCooldown = isIntroWave ? baseCd * 1.32 : baseCd;
         return {
           type: 'charge_dust',
           x: this.x + this.telegraphDirX * this.radius * 0.85,

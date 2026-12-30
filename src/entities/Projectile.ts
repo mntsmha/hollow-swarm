@@ -23,9 +23,13 @@ export interface ProjectileInit {
   colorGlow: string;
 }
 
+let nextProjectileId = 1;
+let nextAcidPuddleId = 1;
+
 export class Projectile {
-  public readonly owner: ProjectileOwner;
-  public readonly style: ProjectileStyle;
+  public id: number;
+  public owner: ProjectileOwner;
+  public style: ProjectileStyle;
   public x: number;
   public y: number;
   public prevX: number;
@@ -40,17 +44,18 @@ export class Projectile {
   public damage: number;
   public knockback: number;
   public lifetime: number;
-  public readonly maxLifetime: number;
+  public maxLifetime: number;
   public pierceRemaining: number;
   public readonly splashRadius: number;
-  public readonly colorCore: string;
-  public readonly colorGlow: string;
-  public readonly angle: number;
+  public colorCore: string;
+  public colorGlow: string;
+  public angle: number;
   public readonly hitEnemyIds = new Set<number>();
   public alive = true;
   public expiredInArena = false;
 
   constructor(init: ProjectileInit) {
+    this.id = nextProjectileId++;
     this.owner = init.owner;
     this.style = init.style;
     this.x = init.x;
@@ -71,6 +76,41 @@ export class Projectile {
     this.colorCore = init.colorCore;
     this.colorGlow = init.colorGlow;
     this.angle = Math.atan2(init.vy, init.vx);
+  }
+
+  /**
+   * Zero-GC in-place update used on Co-op Guest clients so pooled projectiles never churn memory.
+   */
+  public syncForGuest(
+    id: number,
+    owner: ProjectileOwner,
+    style: ProjectileStyle,
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    radius: number,
+    snapPosition: boolean
+  ): void {
+    this.id = id;
+    this.owner = owner;
+    this.style = style;
+    if (snapPosition) {
+      this.x = x;
+      this.y = y;
+      this.prevX = x;
+      this.prevY = y;
+    } else {
+      // Gently blend extrapolated position toward authoritative coordinates
+      this.x += (x - this.x) * 0.45;
+      this.y += (y - this.y) * 0.45;
+    }
+    this.vx = vx;
+    this.vy = vy;
+    this.radius = radius;
+    this.angle = Math.atan2(vy, vx);
+    this.alive = true;
+    this.lifetime = 1;
   }
 
   public update(dt: number, bounds: ArenaBounds): void {
@@ -103,17 +143,19 @@ export class Projectile {
 }
 
 export class AcidPuddle {
-  public readonly x: number;
-  public readonly y: number;
-  public readonly radius: number;
+  public id: number;
+  public x: number;
+  public y: number;
+  public radius: number;
   public lifetime: number;
-  public readonly maxLifetime: number;
+  public maxLifetime: number;
   public readonly dps: number;
   public tickTimer = 0.25;
-  public readonly seed: number;
+  public seed: number;
   public alive = true;
 
   constructor(x: number, y: number, radius: number, duration: number, dps: number) {
+    this.id = nextAcidPuddleId++;
     this.x = x;
     this.y = y;
     this.radius = radius;
@@ -121,6 +163,24 @@ export class AcidPuddle {
     this.maxLifetime = duration;
     this.dps = dps;
     this.seed = Math.random() * Math.PI * 2;
+  }
+
+  public syncForGuest(
+    id: number,
+    x: number,
+    y: number,
+    radius: number,
+    lifetime: number,
+    maxLifetime: number
+  ): void {
+    this.id = id;
+    this.x = x;
+    this.y = y;
+    this.radius = radius;
+    this.lifetime = lifetime;
+    this.maxLifetime = Math.max(0.1, maxLifetime);
+    this.seed = (id * 1.6180339) % (Math.PI * 2);
+    this.alive = true;
   }
 
   public update(dt: number): boolean {

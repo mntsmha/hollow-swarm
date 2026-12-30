@@ -16,6 +16,7 @@ import { TrackingBeamPhase } from './HazardSystem';
 
 const ROOM_PREFIX = 'hollowswarm-v08-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const FAST_BUFFER_HIGH_WATER = 32768; // Drop stale fast snapshots if WebRTC queue > 32KB
 
 const RTC_ICE_CONFIG: RTCConfiguration = {
   iceServers: [
@@ -25,190 +26,213 @@ const RTC_ICE_CONFIG: RTCConfiguration = {
   ],
 };
 
-export interface NetWeaponSnap {
-  uid: number;
-  id: WeaponId;
-  t: number; // tier
-  aim: number;
-  ph: WeaponAnimPhase;
-  el: number;
-  dur: number;
-  ang: number;
-  rch: number;
-  dir: 1 | -1;
-  rec: number;
-}
+// ==================== COMPACT ENUM TABLES (INTEGERS OVER WIRE) ====================
 
-export interface NetPlayerSnap {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  hp: number;
-  mhp: number;
-  xp: number;
-  xpn: number;
-  lvl: number;
-  sh: number;
-  fa: number;
-  fs: 1 | -1;
-  la: number;
-  wp: number;
-  str: number;
-  mv: boolean;
-  dsh: boolean;
-  dcd: number;
-  inv: number;
-  hfl: number;
-  dn: boolean;
-  rp: number;
-  stl: number;
-  shd: number;
-  shh: number;
-  cln: number;
-  w: NetWeaponSnap[];
-}
+export const NET_GAME_STATES: readonly GameState[] = [
+  'MENU',
+  'PLAYING',
+  'WAVE_CLEAR',
+  'UPGRADE',
+  'PAUSED',
+  'GAMEOVER',
+];
 
-export interface NetCloneSnap {
-  id: number;
-  o: 1 | 2;
-  x: number;
-  y: number;
-  fs: 1 | -1;
-  la: number;
-  wp: number;
-  str: number;
-  mv: boolean;
-  lt: number;
-  w: NetWeaponSnap[];
-}
+export const NET_ARCHETYPES: readonly EnemyArchetypeId[] = [
+  'swarmer',
+  'charger',
+  'spitter',
+  'burrower',
+  'flyer',
+  'drone',
+];
 
-export interface NetEnemySnap {
-  id: number;
-  a: EnemyArchetypeId;
-  x: number;
-  y: number;
-  hp: number;
-  mhp: number;
-  fs: 1 | -1;
-  st: EnemyBehaviorState;
-  hfl: number;
-  sq: number;
-  sp: number;
-  ap: number;
-  wp: number;
-  msr: number;
-  tp: number;
-  tdx: number;
-  tdy: number;
-  tl: number;
-  sc: number;
-  si: number;
-  sr: number;
-  bd: number;
-  bw: number;
-  ec: number;
-  pp: number;
-  da: number;
-}
+export const NET_ENEMY_STATES: readonly EnemyBehaviorState[] = [
+  'chase',
+  'windup',
+  'charge',
+  'recover',
+  'aim',
+  'burrow_dive',
+  'burrowed',
+  'burrow_warn',
+  'prime',
+];
 
-export interface NetBurrowSnap {
-  id: number;
-  a: EnemyArchetypeId;
-  x: number;
-  y: number;
-  el: number;
-  dur: number;
-  sd: number;
-}
+export const NET_WEAPON_IDS: readonly WeaponId[] = [
+  'mushroom_spear',
+  'bone_scythe',
+  'fast_claw',
+  'ember_launcher',
+  'spine_shooter',
+  'venom_wand',
+];
 
-export interface NetProjectileSnap {
-  o: 'player' | 'enemy';
-  st: ProjectileStyle;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  r: number;
-}
+export const NET_ANIM_PHASES: readonly WeaponAnimPhase[] = ['idle', 'windup', 'active', 'recover'];
 
-export interface NetAcidSnap {
-  x: number;
-  y: number;
-  r: number;
-  lt: number;
-  mlt: number;
-  sd: number;
-}
+export const NET_PROJ_STYLES: readonly ProjectileStyle[] = [
+  'ember',
+  'spine',
+  'venom',
+  'enemy_acid',
+  'enemy_pebble',
+  'enemy_ember',
+];
 
-export interface NetGemSnap {
-  x: number;
-  y: number;
-  t: XpGemTier;
-  bo: number;
-}
+export const NET_GEM_TIERS: readonly XpGemTier[] = ['small', 'medium', 'large'];
 
-export interface NetPowerUpSnap {
-  id: number;
-  k: PowerUpKind;
-  x: number;
-  y: number;
-  lt: number;
-  mlt: number;
-  bo: number;
-}
+export const NET_POWERUP_KINDS: readonly PowerUpKind[] = ['stealth', 'clone', 'shield', 'mega_bomb'];
 
-export interface NetMeteorSnap {
-  id: number;
-  x: number;
-  y: number;
-  r: number;
-  f: boolean;
-  el: number;
-  dur: number;
-  sd: number;
-}
+export const NET_BEAM_PHASES: readonly TrackingBeamPhase[] = [
+  'inactive',
+  'cooldown',
+  'telegraph',
+  'active',
+];
 
-export interface NetBeamSnap {
-  ph: TrackingBeamPhase;
-  x: number;
-  y: number;
-  r: number;
-  tm: number;
-  dur: number;
-  tr: [number, number, number][]; // [x, y, lifetime]
-}
+// Compact integer-only event codes (ZERO particles, ZERO dust, ZERO damage numbers over wire!)
+export const NET_EV_DIE = 0; // [0, x, y, archIdx]
+export const NET_EV_SLASH = 1; // [1, x, y, angX100, reach, dirAndClaw]
+export const NET_EV_THRUST = 2; // [2, x1, y1, x2, y2]
+export const NET_EV_EXPLODE = 3; // [3, x, y, radius, styleCode (0=drone,1=ember,2=venom)]
+export const NET_EV_BOMB = 4; // [4, x, y, radius]
+export const NET_EV_POWERUP = 5; // [5, x, y, kindIdx]
+export const NET_EV_SHIELD = 6; // [6, x, y]
+export const NET_EV_LEVEL = 7; // [7, x, y]
+export const NET_EV_REVIVE = 8; // [8, x, y]
+export const NET_EV_METEOR = 9; // [9, x, y, radius, isFireBit]
+export const NET_EV_DASH = 10; // [10, x, y, dxX100, dyX100]
 
-export interface NetVfxEvent {
-  k: string;
-  x: number;
-  y: number;
-  a?: number;
-  b?: number;
-  c?: number;
-  s?: string;
-}
+// ==================== COMPACT INTEGER TUPLE SNAPSHOT FORMAT ====================
+
+/** [uid, weaponIdx, tier, aimX100, animPhaseIdx, animElMs, animDurMs, atkAngX100, reach, sweepDir, recoilPct] */
+export type NetWeaponTuple = [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  1 | -1,
+  number,
+];
+
+/**
+ * [x, y, vx, vy, hp, maxHp, xp, xpNext, lvl, shards, faX100, laX100, flags, dcdPct, invCs, hflCs, rpPct, stlDs, shdDs, shh, clnDs, moveSpd, dashCdCs, weapons]
+ * flags bitmask: bit0=isMoving, bit1=isDashing, bit2=downed, bit3=facingSign>0
+ */
+export type NetPlayerTuple = [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  NetWeaponTuple[],
+];
+
+/** [id, ownerPlayerId, x, y, flags (bit0=mv, bit1=fs>0), laX100, ltDs, weapons] */
+export type NetCloneTuple = [number, 1 | 2, number, number, number, number, number, NetWeaponTuple[]];
+
+/**
+ * [id, archIdx, x, y, hp, maxHp, stateIdx, flags, extraA, extraB]
+ * flags bitmask: bit0=facingSign>0, bit1=hitFlash, bit2=squash
+ */
+export type NetEnemyTuple = [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
+/** [id, archIdx, x, y, elCs, durCs] */
+export type NetBurrowTuple = [number, number, number, number, number, number];
+
+/** [id, ownerBit (0=player,1=enemy), styleIdx, x, y, vx, vy, r] */
+export type NetProjTuple = [number, 0 | 1, number, number, number, number, number, number];
+
+/** [id, x, y, r, ltDs, mltDs] */
+export type NetAcidTuple = [number, number, number, number, number, number];
+
+/** [id, x, y, tierIdx] */
+export type NetGemTuple = [number, number, number, number];
+
+/** [id, kindIdx, x, y, ltDs] */
+export type NetPowerUpTuple = [number, number, number, number, number];
+
+/** [id, x, y, r, isFireBit, elCs, durCs] */
+export type NetMeteorTuple = [number, number, number, number, 0 | 1, number, number];
+
+/** [phaseIdx, x, y, r, tmCs, durCs] */
+export type NetBeamTuple = [number, number, number, number, number, number];
+
+/** Compact short event tuple of integers only */
+export type NetShortEvent = number[];
 
 export interface NetWorldSnapshot {
-  seq: number;
-  st: GameState;
+  /** Monotonic sequence number (Guest drops stale out-of-order packets) */
+  q: number;
+  /** GameState index */
+  s: number;
+  /** Wave number */
   w: number;
+  /** Wave time remaining in deciseconds (int) */
   wt: number;
+  /** Wave duration in seconds (int) */
   wd: number;
+  /** Target wave arena scale x1000 (int 580..1000 — changes ONLY on wave shrink!) */
   as: number;
+  /** Total kills */
   k: number;
-  p1: NetPlayerSnap;
-  p2: NetPlayerSnap;
-  cl: NetCloneSnap[];
-  en: NetEnemySnap[];
-  pb: NetBurrowSnap[];
-  pr: NetProjectileSnap[];
-  ap: NetAcidSnap[];
-  xg: NetGemSnap[];
-  pu: NetPowerUpSnap[];
-  mt: NetMeteorSnap[];
-  bm: NetBeamSnap;
-  ev: NetVfxEvent[];
+  /** Player 1 (Host) compact tuple */
+  p1: NetPlayerTuple;
+  /** Player 2 (Guest) compact tuple */
+  p2: NetPlayerTuple;
+  /** Clones */
+  cl: NetCloneTuple[];
+  /** Enemies */
+  en: NetEnemyTuple[];
+  /** Pending burrows */
+  pb: NetBurrowTuple[];
+  /** Projectiles */
+  pr: NetProjTuple[];
+  /** Acid puddles */
+  ap: NetAcidTuple[];
+  /** XP Gems */
+  xg: NetGemTuple[];
+  /** Map Power-ups */
+  pu: NetPowerUpTuple[];
+  /** Sky Meteors */
+  mt: NetMeteorTuple[];
+  /** Tracking Beam */
+  bm: NetBeamTuple;
+  /** Short non-derivable one-shot events (NO particles, NO damage numbers, NO dust) */
+  ev: NetShortEvent[];
 }
 
 export interface NetShopSync {
@@ -229,7 +253,7 @@ export interface GuestInputState {
 
 export type NetPacket =
   | { t: 'hello'; role: 'host' | 'guest' }
-  | { t: 'in'; mx: number; my: number; dash: boolean }
+  | { t: 'in'; q: number; mx: number; my: number; d: 0 | 1 }
   | { t: 'start' }
   | { t: 'snap'; data: NetWorldSnapshot }
   | { t: 'shop'; data: NetShopSync }
@@ -257,6 +281,18 @@ export type NetworkStatus =
   | 'error'
   | 'disconnected';
 
+export interface NetworkStats {
+  role: CoopRole;
+  status: NetworkStatus;
+  transport: 'none' | 'webrtc' | 'local';
+  fastReliable: boolean;
+  ctrlReliable: boolean;
+  fastChannelOpen: boolean;
+  lastSnapBytes: number;
+  snapshotsSent: number;
+  snapshotsDroppedBackpressure: number;
+}
+
 export function generateRoomCode(): string {
   let code = '';
   for (let i = 0; i < 4; i++) {
@@ -266,11 +302,13 @@ export function generateRoomCode(): string {
 }
 
 /**
- * WebRTC Peer-to-Peer Co-op Network System (v0.8):
- * - Primary transport: `peerjs` WebRTC DataConnection with Google STUN ICE servers
- *   (runs 100% serverless on GitHub Pages; negotiates near-0ms local LAN automatically on same Wi-Fi!).
- * - Automatic same-origin BroadcastChannel bridge fallback when both tabs run in the same browser
- *   and PeerJS cloud signaling is unavailable/offline.
+ * Dual-Channel WebRTC P2P Co-op Network System (v0.8.1):
+ * - Control Channel (`ctrlConn`, `reliable: true`): guaranteed ordered delivery for wave lifecycle,
+ *   shop sync, ready flags, dash presses, and game over so nothing can ever stall or desync.
+ * - Fast State Channel (`fastConn`, `reliable: false`): non-blocking unreliable/unordered channel
+ *   exclusively for 20Hz integer-compressed world snapshots and movement inputs, with sequence numbers
+ *   and WebRTC backpressure protection so slow mobile links NEVER freeze or queue-bloat!
+ * - Automatic same-origin BroadcastChannel bridge fallback for instant 2-tab local testing.
  */
 export class NetworkSystem {
   public role: CoopRole = 'solo';
@@ -279,13 +317,19 @@ export class NetworkSystem {
   public transport: 'none' | 'webrtc' | 'local' = 'none';
 
   private peer: Peer | null = null;
-  private conn: DataConnection | null = null;
+  private ctrlConn: DataConnection | null = null;
+  private fastConn: DataConnection | null = null;
   private localChannel: BroadcastChannel | null = null;
   private callbacks: NetworkCallbacks;
   private connectTimeoutId: number | null = null;
   private heartbeatIntervalId: number | null = null;
   private lastHeardAt = 0;
   private isClosingIntentionally = false;
+
+  // Diagnostics for verification
+  private lastSnapBytes = 0;
+  private snapshotsSent = 0;
+  private snapshotsDroppedBackpressure = 0;
 
   constructor(callbacks: NetworkCallbacks) {
     this.callbacks = callbacks;
@@ -297,6 +341,20 @@ export class NetworkSystem {
 
   public get isCoop(): boolean {
     return this.role === 'host' || this.role === 'guest';
+  }
+
+  public getNetStats(): NetworkStats {
+    return {
+      role: this.role,
+      status: this.status,
+      transport: this.transport,
+      fastReliable: false,
+      ctrlReliable: true,
+      fastChannelOpen: Boolean(this.fastConn?.open),
+      lastSnapBytes: this.lastSnapBytes,
+      snapshotsSent: this.snapshotsSent,
+      snapshotsDroppedBackpressure: this.snapshotsDroppedBackpressure,
+    };
   }
 
   public createRoom(): string {
@@ -311,7 +369,7 @@ export class NetworkSystem {
     // 1. Open same-origin BroadcastChannel listener (zero-overhead local tab fallback)
     this.openLocalChannel(this.roomCode);
 
-    // 2. Open real WebRTC PeerJS host
+    // 2. Open real WebRTC PeerJS host accepting dual ctrl (reliable) + state (unreliable) channels
     try {
       const peer = new Peer(peerId, {
         debug: 0,
@@ -328,22 +386,30 @@ export class NetworkSystem {
 
       peer.on('connection', (incoming) => {
         if (this.peer !== peer) return;
-        if (this.transport === 'webrtc' && this.conn?.open) {
+        if (incoming.label === 'state') {
+          // Fast unreliable state DataConnection
+          if (this.fastConn && this.fastConn.open && this.fastConn.peer !== incoming.peer) {
+            incoming.close();
+            return;
+          }
+          this.attachFastWebRtcConnection(incoming);
+          return;
+        }
+        // Reliable control DataConnection
+        if (this.transport === 'webrtc' && this.ctrlConn?.open) {
           incoming.close();
           return;
         }
-        this.attachWebRtcConnection(incoming);
+        this.attachCtrlWebRtcConnection(incoming);
       });
 
       peer.on('error', () => {
         if (this.peer !== peer) return;
-        // Even if public signaling server is unreachable (offline), stay in 'waiting' so local same-browser testing works
         if (this.status === 'creating') {
           this.setStatus('waiting');
         }
       });
 
-      // Fallback transition to 'waiting' if PeerJS signaling takes >2.5s so code is immediately usable
       this.connectTimeoutId = window.setTimeout(() => {
         if (this.role === 'host' && this.status === 'creating') {
           this.setStatus('waiting');
@@ -371,13 +437,15 @@ export class NetworkSystem {
 
     const targetPeerId = `${ROOM_PREFIX}${clean}`;
 
-    // 1. Try local same-origin tab channel handshake (instant for 2 tabs in same browser!)
+    // 1. Try local same-origin tab channel handshake (instant for 2 tabs in same browser)
     this.openLocalChannel(clean);
     if (this.localChannel) {
       this.localChannel.postMessage({ from: 'guest', packet: { t: 'hello', role: 'guest' } });
     }
 
-    // 2. Connect via real WebRTC PeerJS across devices / LAN / internet!
+    // 2. Connect via real WebRTC PeerJS using DUAL channels:
+    //    - 'ctrl'  (reliable: true)  for guaranteed shop/wave/start/gameover/dash events
+    //    - 'state' (reliable: false) for non-blocking 20Hz compressed snapshots & joystick inputs
     try {
       const peer = new Peer({
         debug: 0,
@@ -387,13 +455,14 @@ export class NetworkSystem {
 
       peer.on('open', () => {
         if (this.peer !== peer || this.isConnected) return;
-        const conn = peer.connect(targetPeerId, { reliable: false });
-        this.attachWebRtcConnection(conn);
+        const ctrl = peer.connect(targetPeerId, { label: 'ctrl', reliable: true });
+        const fast = peer.connect(targetPeerId, { label: 'state', reliable: false });
+        this.attachCtrlWebRtcConnection(ctrl);
+        this.attachFastWebRtcConnection(fast);
       });
 
       peer.on('error', () => {
         if (this.peer !== peer || this.isConnected) return;
-        // Wait briefly for local fallback or timeout before declaring error
       });
     } catch {
       // Fall through to timeout check
@@ -406,13 +475,68 @@ export class NetworkSystem {
     }, 9000);
   }
 
+  /**
+   * Smart packet router:
+   * - Critical lifecycle/shop/dash events -> Guaranteed reliable channel (`ctrlConn`).
+   * - High-frequency snapshots & movement inputs -> Unreliable non-blocking channel (`fastConn`).
+   */
   public send(packet: NetPacket): void {
+    if (packet.t === 'snap' || (packet.t === 'in' && packet.d === 0)) {
+      this.sendFast(packet);
+    } else {
+      this.sendReliable(packet);
+    }
+  }
+
+  public sendReliable(packet: NetPacket): void {
     if (!this.isConnected) return;
-    if (this.transport === 'webrtc' && this.conn && this.conn.open) {
+    if (this.transport === 'webrtc' && this.ctrlConn && this.ctrlConn.open) {
       try {
-        this.conn.send(packet);
+        this.ctrlConn.send(packet);
       } catch {
-        // Ignore transient send errors; heartbeat handles dead links
+        // Heartbeat monitors dead links
+      }
+    } else if (this.transport === 'local' && this.localChannel) {
+      try {
+        this.localChannel.postMessage({ from: this.role, packet });
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  public sendFast(packet: NetPacket): void {
+    if (!this.isConnected) return;
+
+    if (packet.t === 'snap') {
+      this.snapshotsSent += 1;
+      // Measure compact serialized byte size periodically for diagnostics
+      if ((this.snapshotsSent & 7) === 1) {
+        try {
+          this.lastSnapBytes = JSON.stringify(packet).length;
+        } catch {
+          // Ignore
+        }
+      }
+    }
+
+    if (this.transport === 'webrtc') {
+      const targetConn = this.fastConn && this.fastConn.open ? this.fastConn : this.ctrlConn;
+      if (!targetConn || !targetConn.open) return;
+
+      // Backpressure guard: drop stale fast snapshot if WebRTC buffer is congested
+      const dc = targetConn.dataChannel;
+      if (dc && dc.bufferedAmount > FAST_BUFFER_HIGH_WATER) {
+        if (packet.t === 'snap') {
+          this.snapshotsDroppedBackpressure += 1;
+        }
+        return;
+      }
+
+      try {
+        targetConn.send(packet);
+      } catch {
+        // Ignore transient fast-channel send errors
       }
     } else if (this.transport === 'local' && this.localChannel) {
       try {
@@ -426,17 +550,25 @@ export class NetworkSystem {
   public disconnect(silent = false): void {
     this.isClosingIntentionally = true;
     if (this.isConnected) {
-      this.send({ t: 'bye' });
+      this.sendReliable({ t: 'bye' });
     }
     this.clearTimers();
 
-    if (this.conn) {
+    if (this.fastConn) {
       try {
-        this.conn.close();
+        this.fastConn.close();
       } catch {
         // Ignore
       }
-      this.conn = null;
+      this.fastConn = null;
+    }
+    if (this.ctrlConn) {
+      try {
+        this.ctrlConn.close();
+      } catch {
+        // Ignore
+      }
+      this.ctrlConn = null;
     }
     if (this.peer) {
       try {
@@ -458,6 +590,9 @@ export class NetworkSystem {
     this.transport = 'none';
     this.role = 'solo';
     this.roomCode = '';
+    this.lastSnapBytes = 0;
+    this.snapshotsSent = 0;
+    this.snapshotsDroppedBackpressure = 0;
     if (!silent) {
       this.setStatus('idle');
     } else {
@@ -465,13 +600,12 @@ export class NetworkSystem {
     }
   }
 
-  private attachWebRtcConnection(conn: DataConnection): void {
-    this.conn = conn;
+  private attachCtrlWebRtcConnection(conn: DataConnection): void {
+    this.ctrlConn = conn;
 
     conn.on('open', () => {
-      if (this.conn !== conn) return;
+      if (this.ctrlConn !== conn) return;
       if (this.transport === 'local') {
-        // Already bridged locally on same machine
         conn.close();
         return;
       }
@@ -483,18 +617,47 @@ export class NetworkSystem {
     });
 
     conn.on('data', (raw) => {
-      if (this.conn !== conn) return;
+      if (this.ctrlConn !== conn) return;
       this.handleIncomingPacket(raw as NetPacket);
     });
 
     conn.on('close', () => {
-      if (this.conn !== conn || this.transport !== 'webrtc') return;
+      if (this.ctrlConn !== conn || this.transport !== 'webrtc') return;
       this.handleUnexpectedDrop('closed');
     });
 
     conn.on('error', () => {
-      if (this.conn !== conn || this.transport !== 'webrtc') return;
+      if (this.ctrlConn !== conn || this.transport !== 'webrtc') return;
       this.handleUnexpectedDrop('error');
+    });
+  }
+
+  private attachFastWebRtcConnection(conn: DataConnection): void {
+    this.fastConn = conn;
+
+    conn.on('open', () => {
+      if (this.fastConn !== conn) return;
+      if (this.transport === 'local') {
+        conn.close();
+        return;
+      }
+    });
+
+    conn.on('data', (raw) => {
+      if (this.fastConn !== conn) return;
+      this.handleIncomingPacket(raw as NetPacket);
+    });
+
+    conn.on('close', () => {
+      if (this.fastConn === conn) {
+        this.fastConn = null;
+      }
+    });
+
+    conn.on('error', () => {
+      if (this.fastConn === conn) {
+        this.fastConn = null;
+      }
     });
   }
 
@@ -538,7 +701,7 @@ export class NetworkSystem {
     this.lastHeardAt = performance.now();
 
     if (packet.t === 'ping') {
-      this.send({ t: 'pong', ts: packet.ts });
+      this.sendReliable({ t: 'pong', ts: packet.ts });
       return;
     }
     if (packet.t === 'pong') {
@@ -558,7 +721,7 @@ export class NetworkSystem {
     }
     this.heartbeatIntervalId = window.setInterval(() => {
       if (!this.isConnected) return;
-      this.send({ t: 'ping', ts: performance.now() });
+      this.sendReliable({ t: 'ping', ts: performance.now() });
       if (performance.now() - this.lastHeardAt > 7500) {
         this.handleUnexpectedDrop('timeout');
       }

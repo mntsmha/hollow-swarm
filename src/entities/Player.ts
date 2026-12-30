@@ -121,7 +121,14 @@ export class Player {
     return 1 + this.getUpgradeStacks('piercing_shots') * 0.12;
   }
 
+  // Optional Host-synced overrides for accurate Guest Client-Side Prediction
+  public predictedMoveSpeed: number | null = null;
+  public predictedDashCooldown: number | null = null;
+
   public get moveSpeed(): number {
+    if (this.predictedMoveSpeed !== null) {
+      return this.predictedMoveSpeed;
+    }
     const swift = this.getUpgradeStacks('swift_legs');
     const heavy = this.getUpgradeStacks('melee_power');
     const lvlBonus = Math.min(0.2, (this.level - 1) * 0.025);
@@ -129,6 +136,9 @@ export class Player {
   }
 
   public get dashCooldownDuration(): number {
+    if (this.predictedDashCooldown !== null) {
+      return this.predictedDashCooldown;
+    }
     const swift = this.getUpgradeStacks('swift_legs');
     return PLAYER_CONFIG.dashCooldown * Math.pow(0.85, swift);
   }

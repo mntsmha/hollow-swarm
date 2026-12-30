@@ -42,6 +42,8 @@ export interface RenderWorldState {
   damageVignetteAlpha: number;
   isMenuPreview: boolean;
   localPlayerId: 1 | 2;
+  wave: number;
+  isGuest: boolean;
 }
 
 const WALL_SLAB_DEPTH = 460;
@@ -62,15 +64,14 @@ interface YSortableActor {
 }
 
 /**
- * Locked 60 FPS High-Contrast 2D Cartoon Renderer (v0.8):
+ * Locked 60 FPS High-Contrast 2D Cartoon Renderer (v0.8.1):
  * - Single `drawImage` Offscreen Static Arena Cache (clean matte floor + closing cave walls
- *   baked once per wave / shrink step — ZERO per-frame boulder or floor re-rendering!).
+ *   baked strictly when wave or actual arenaBounds change — NEVER on Co-op network packets!).
  * - Zero water-stain floor ellipses: ultra-clean matte stone with light cartoon cracks & pebbles only.
  * - Zero `ctx.shadowBlur`, zero `ctx.filter`, zero per-frame offscreen hit-flash allocation.
  * - Upgraded Burrower ground fissures + shaking dirt mound, 3-layer Tracking Laser + continuous
- *   lineTo burn trail, and falling Sky Rocks/Fireballs plummeting from top of screen.
- * - Full rendering for 4 Map Power-ups, Shroom Clones, Shield Dome, Stealth, Player 2 outfit,
- *   Revive Circle, and Off-screen Teammate Compass Arrow!
+ *   lineTo burn trail, and falling Sky Rocks/Fireballs plummeting cleanly from top of screen.
+ * - Clean razor-sharp white Bone Scythe crescent matched tightly to blade reach.
  */
 export class RenderSystem {
   private readonly backdropPattern: CanvasPattern | null;
@@ -84,8 +85,10 @@ export class RenderSystem {
   // Single composite Offscreen Arena Cache drawn in ONE drawImage call per frame!
   private readonly arenaCacheCanvas: HTMLCanvasElement;
   private readonly arenaCacheCtx: CanvasRenderingContext2D;
+  private cachedBoundsKey = '';
   private cachedArenaScale = -1;
   private lastBakeTime = -10;
+  public arenaBakeCount = 0;
 
   private readonly sortedActors: YSortableActor[] = [];
   private readonly actorPool: YSortableActor[] = [];
@@ -125,20 +128,26 @@ export class RenderSystem {
    * (called at wave start or when arena shrink finishes).
    */
   public invalidateArenaCache(): void {
+    this.cachedBoundsKey = '';
     this.cachedArenaScale = -1;
   }
 
-  private ensureArenaCache(bounds: ArenaBounds, time: number): void {
+  private ensureArenaCache(bounds: ArenaBounds, wave: number, time: number, isGuest: boolean): void {
+    // Exact integer bounds + wave key: if neither wave nor arenaBounds changed, NEVER re-bake!
+    const boundsKey = `${wave}:${Math.round(bounds.left)},${Math.round(bounds.top)},${Math.round(bounds.right)},${Math.round(bounds.bottom)}`;
+    if (boundsKey === this.cachedBoundsKey) return;
+
     const diff = Math.abs(bounds.scale - this.cachedArenaScale);
-    if (diff < 0.0005) return;
-    // During active shrink animation, throttle re-bake to ~12Hz so FPS stays locked at 60 even on mobile;
-    // invalidateArenaCache() forces an immediate crisp re-bake on wave start and right when shrink settles!
-    if (this.cachedArenaScale > 0 && diff < 0.045 && time - this.lastBakeTime < 0.085) {
+    // On Guest: only bake when bounds actually changed by >2px or wave changed (never mid-packet jitter).
+    // On Host: during active shrink animation, throttle mid-shrink re-bake to ~12Hz.
+    if (!isGuest && this.cachedArenaScale > 0 && diff < 0.045 && time - this.lastBakeTime < 0.085) {
       return;
     }
 
+    this.cachedBoundsKey = boundsKey;
     this.cachedArenaScale = bounds.scale;
     this.lastBakeTime = time;
+    this.arenaBakeCount += 1;
 
     const c = this.arenaCacheCtx;
     const cw = this.arenaCacheCanvas.width;
@@ -177,8 +186,8 @@ export class RenderSystem {
     const h = camera.viewportHeight;
     const { bounds } = world;
 
-    // Bake Offscreen Static Arena Cache only when wave/shrink changes!
-    this.ensureArenaCache(bounds, world.time);
+    // Bake Offscreen Static Arena Cache strictly when wave or arenaBounds actually change!
+    this.ensureArenaCache(bounds, world.wave, world.time, world.isGuest);
 
     // Screen-space base fill
     camera.resetTransform(ctx);
@@ -1063,14 +1072,16 @@ export class RenderSystem {
     meteors: SkyMeteor[],
     time: number
   ): void {
+    const startHeight = Math.max(580, camera.visibleWorldHeight * 0.78 + 120);
     for (let i = 0; i < meteors.length; i++) {
       const m = meteors[i];
       const prog = clamp(m.elapsed / Math.max(0.01, m.duration), 0, 1);
-      if (prog < 0.08) continue;
-      if (!camera.isPointVisible(m.x, m.y, m.radius + 200)) continue;
+      // First ~22% shows clear ground shadow & warning ring; remaining ~78% (~1.1s) visibly plummets from top of screen!
+      if (prog < 0.2) continue;
+      if (!camera.isPointVisible(m.x, m.y, m.radius + 220)) continue;
 
-      const fallT = clamp((prog - 0.08) / 0.92, 0, 1);
-      const heightOffset = (1 - fallT * fallT) * 560;
+      const fallT = clamp((prog - 0.2) / 0.8, 0, 1);
+      const heightOffset = (1 - fallT * fallT) * startHeight;
       const drawX = m.x;
       const drawY = m.y - heightOffset;
 
@@ -2041,27 +2052,17 @@ export class RenderSystem {
           );
         }
       } else {
-        const rOuter = sl.outerRadius + progress * 10;
-        const maxThick = Math.min(26, sl.outerRadius * 0.22) * (0.2 + 0.8 * ratio);
+        // Single crisp pure-white cutting crescent locked tightly to actual Bone Scythe blade reach (ZERO wide gray outer arc!)
+        const rOuter = sl.outerRadius;
+        const maxThick = Math.min(20, sl.outerRadius * 0.19) * (0.25 + 0.75 * ratio);
         this.drawTaperedCrescent(
           ctx,
           sl,
           rOuter,
           maxThick,
           sl.arcSpan,
-          PALETTE.warmBone,
-          fade * 0.94,
-          2.8
-        );
-
-        this.drawTaperedCrescent(
-          ctx,
-          sl,
-          rOuter - 2.2,
-          maxThick * 0.36,
-          sl.arcSpan * 0.78,
           '#ffffff',
-          fade * 0.9,
+          fade * 0.92,
           0
         );
       }

@@ -43,7 +43,7 @@ export const ENEMIES: Record<EnemyArchetypeId, EnemyDefinition> = {
     chargeDuration: 0.54,
     chargeSpeed: 545,
     chargeRecover: 0.68,
-    chargeCooldown: 2.95,
+    chargeCooldown: 3.15,
   },
   spitter: {
     id: 'spitter',

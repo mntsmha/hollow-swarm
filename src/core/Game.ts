@@ -17,13 +17,39 @@ import { CombatContext, CombatSystem } from '../systems/CombatSystem';
 import { HazardSystem } from '../systems/HazardSystem';
 import {
   GuestInputState,
-  NetCloneSnap,
-  NetEnemySnap,
+  NET_ANIM_PHASES,
+  NET_ARCHETYPES,
+  NET_BEAM_PHASES,
+  NET_ENEMY_STATES,
+  NET_EV_BOMB,
+  NET_EV_DASH,
+  NET_EV_DIE,
+  NET_EV_EXPLODE,
+  NET_EV_LEVEL,
+  NET_EV_METEOR,
+  NET_EV_POWERUP,
+  NET_EV_REVIVE,
+  NET_EV_SHIELD,
+  NET_EV_SLASH,
+  NET_EV_THRUST,
+  NET_GAME_STATES,
+  NET_GEM_TIERS,
+  NET_POWERUP_KINDS,
+  NET_PROJ_STYLES,
+  NET_WEAPON_IDS,
+  NetAcidTuple,
+  NetBurrowTuple,
+  NetCloneTuple,
+  NetEnemyTuple,
+  NetGemTuple,
+  NetMeteorTuple,
   NetPacket,
-  NetPlayerSnap,
+  NetPlayerTuple,
+  NetPowerUpTuple,
+  NetProjTuple,
   NetShopSync,
-  NetVfxEvent,
-  NetWeaponSnap,
+  NetShortEvent,
+  NetWeaponTuple,
   NetWorldSnapshot,
   NetworkSystem,
 } from '../systems/NetworkSystem';
@@ -39,6 +65,8 @@ import {
   ArenaBounds,
   EnemyArchetypeId,
   GameState,
+  MapPowerUp,
+  PendingBurrow,
   PowerUpKind,
   RunStats,
   ShopOffer,
@@ -49,6 +77,8 @@ import {
   normalize,
   randRange,
 } from './types';
+import { ENEMIES } from '../data/enemies';
+import { SkyMeteor } from '../systems/HazardSystem';
 
 let nextAttractBurrowId = 90000;
 
@@ -107,23 +137,42 @@ export class Game {
   private guestShopReady = false;
   private guestShopSnapshot: NetShopSync | null = null;
 
-  // Co-op Networking & Interpolation state
+  // Co-op Networking, Sequencing & Client-Side Prediction state
   private remoteGuestInput: GuestInputState = { mx: 0, my: 0, dash: false };
+  private lastHostInputSeq = -1;
   private guestDashPending = false;
   private netSnapTimer = 0;
   private netInputTimer = 0;
+  private guestInputSeq = 0;
   private netSnapSeq = 0;
   private lastAppliedSnapSeq = -1;
-  private readonly pendingNetVfx: NetVfxEvent[] = [];
+  private readonly pendingNetEvents: NetShortEvent[] = [];
   private lastSentMx = 0;
   private lastSentMy = 0;
   private disconnectedPauseActive = false;
 
-  // Guest smooth interpolation targets (60 FPS butter-smooth motion from 28Hz snapshots!)
+  // Zero-GC Reusable Guest Entity Maps & Pools (ZERO per-packet object allocations!)
+  private readonly guestSeenIds = new Set<number>();
   private readonly guestEnemyMap = new Map<number, Enemy>();
   private readonly guestEnemyTargets = new Map<number, GuestInterpTarget>();
-  private readonly guestPlayerTargets = new Map<1 | 2, GuestInterpTarget>();
+  private readonly guestEnemyBurrowPrev = new Map<number, GuestInterpTarget>();
+  private readonly guestProjectileMap = new Map<number, Projectile>();
+  private readonly guestProjectilePool: Projectile[] = [];
+  private readonly guestAcidMap = new Map<number, AcidPuddle>();
+  private readonly guestAcidPool: AcidPuddle[] = [];
+  private readonly guestGemMap = new Map<number, XpGem>();
+  private readonly guestGemPool: XpGem[] = [];
+  private readonly guestGemTargets = new Map<number, GuestInterpTarget>();
+  private readonly guestBurrowMap = new Map<number, PendingBurrow>();
+  private readonly guestPowerUpMap = new Map<number, MapPowerUp>();
+  private readonly guestMeteorMap = new Map<number, SkyMeteor>();
+  private readonly guestCloneMap = new Map<number, ActiveShroomClone>();
   private readonly guestCloneTargets = new Map<number, GuestInterpTarget>();
+  private readonly guestP1Target: GuestInterpTarget = { x: 0, y: 0 };
+  private readonly guestP2Target: GuestInterpTarget = { x: 0, y: 0 };
+  private guestHasTargets = false;
+  private guestP1StepDustTimer = 0;
+  private guestBeamScorchTimer = 0;
   private guestWaveNumber = 1;
   private guestWaveTimeRem = 28;
   private guestWaveDuration = 28;
@@ -251,6 +300,8 @@ export class Game {
         powerUps: this.powerUps.items.length,
         clones: this.powerUps.clones.length,
         players: this.getActivePlayers().length,
+        arenaBakes: this.renderer.arenaBakeCount,
+        net: this.net.getNetStats(),
         p1: { x: Math.round(this.player.x), y: Math.round(this.player.y), hp: this.player.hp, stealth: this.player.stealthTimer, shield: this.player.shieldHits },
         p2: this.player2
           ? { x: Math.round(this.player2.x), y: Math.round(this.player2.y), hp: this.player2.hp, downed: this.player2.downed }
@@ -263,6 +314,11 @@ export class Game {
           const def = this.waves.startWave(w, this.isCoopActive);
           this.hazards.configureForWave(def.hazards, this.isCoopActive);
           this.beginArenaShrink(def.arenaScale);
+        }
+      },
+      openShopNow: () => {
+        if (this.state === 'PLAYING' && this.net.role !== 'guest') {
+          this.openShop();
         }
       },
     };
@@ -420,15 +476,14 @@ export class Game {
     this.hostShopReady = false;
     this.guestShopReady = false;
     this.guestShopSnapshot = null;
-    this.pendingNetVfx.length = 0;
+    this.pendingNetEvents.length = 0;
     this.remoteGuestInput = { mx: 0, my: 0, dash: false };
+    this.lastHostInputSeq = -1;
     this.guestDashPending = false;
+    this.guestInputSeq = 0;
     this.netSnapSeq = 0;
     this.lastAppliedSnapSeq = -1;
-    this.guestEnemyMap.clear();
-    this.guestEnemyTargets.clear();
-    this.guestPlayerTargets.clear();
-    this.guestCloneTargets.clear();
+    this.clearGuestCaches();
 
     this.particles.clear();
     this.waves.clearBurrows();
@@ -452,7 +507,7 @@ export class Game {
     this.camera.snapTo(localPl.x, localPl.y, this.arenaBounds);
 
     if (coop && this.net.role === 'host') {
-      this.net.send({ t: 'start' });
+      this.net.sendReliable({ t: 'start' });
     }
 
     this.setState('PLAYING');
@@ -461,8 +516,27 @@ export class Game {
     this.pushHudUpdate();
 
     if (coop && this.net.role === 'host') {
-      this.broadcastHostSnapshot();
+      this.broadcastHostSnapshot(true);
     }
+  }
+
+  private clearGuestCaches(): void {
+    this.guestSeenIds.clear();
+    this.guestEnemyMap.clear();
+    this.guestEnemyTargets.clear();
+    this.guestEnemyBurrowPrev.clear();
+    this.guestProjectileMap.clear();
+    this.guestAcidMap.clear();
+    this.guestGemMap.clear();
+    this.guestGemTargets.clear();
+    this.guestBurrowMap.clear();
+    this.guestPowerUpMap.clear();
+    this.guestMeteorMap.clear();
+    this.guestCloneMap.clear();
+    this.guestCloneTargets.clear();
+    this.guestHasTargets = false;
+    this.guestP1StepDustTimer = 0;
+    this.guestBeamScorchTimer = 0;
   }
 
   private returnToMenu(): void {
@@ -550,7 +624,7 @@ export class Game {
     this.refreshShopUI();
     this.setState('UPGRADE');
     if (this.net.role === 'host' && this.net.isConnected) {
-      this.broadcastHostSnapshot();
+      this.broadcastHostSnapshot(true);
     }
   }
 
@@ -749,7 +823,7 @@ export class Game {
     this.pushHudUpdate();
 
     if (this.net.role === 'host' && this.net.isConnected) {
-      this.broadcastHostSnapshot();
+      this.broadcastHostSnapshot(true);
     }
   }
 
@@ -863,9 +937,55 @@ export class Game {
         }
       },
       onNetVfx: isHostNet
-        ? (k, x, y, a, b, c, s) => {
-            if (this.pendingNetVfx.length < 32) {
-              this.pendingNetVfx.push({ k, x: Math.round(x), y: Math.round(y), a, b, c, s });
+        ? (k, x, y, a, b, c) => {
+            if (this.pendingNetEvents.length >= 14) return;
+            const rx = Math.round(x);
+            const ry = Math.round(y);
+            if (k === 'die') {
+              this.pendingNetEvents.push([NET_EV_DIE, rx, ry, Math.round(a ?? 0)]);
+            } else if (k === 'sl') {
+              this.pendingNetEvents.push([
+                NET_EV_SLASH,
+                rx,
+                ry,
+                Math.round((a ?? 0) * 100),
+                Math.round(b ?? 80),
+                Math.round(c ?? 1),
+              ]);
+            } else if (k === 'thr') {
+              this.pendingNetEvents.push([
+                NET_EV_THRUST,
+                rx,
+                ry,
+                Math.round(a ?? x),
+                Math.round(b ?? y),
+              ]);
+            } else if (k === 'exp') {
+              this.pendingNetEvents.push([
+                NET_EV_EXPLODE,
+                rx,
+                ry,
+                Math.round(a ?? 80),
+                Math.round(b ?? 0),
+              ]);
+            } else if (k === 'bomb') {
+              this.pendingNetEvents.push([NET_EV_BOMB, rx, ry, Math.round(a ?? 330)]);
+            } else if (k === 'pu') {
+              this.pendingNetEvents.push([NET_EV_POWERUP, rx, ry, Math.round(a ?? 0)]);
+            } else if (k === 'shd') {
+              this.pendingNetEvents.push([NET_EV_SHIELD, rx, ry]);
+            } else if (k === 'lvl') {
+              this.pendingNetEvents.push([NET_EV_LEVEL, rx, ry]);
+            } else if (k === 'rev') {
+              this.pendingNetEvents.push([NET_EV_REVIVE, rx, ry]);
+            } else if (k === 'met') {
+              this.pendingNetEvents.push([
+                NET_EV_METEOR,
+                rx,
+                ry,
+                Math.round(a ?? 46),
+                Math.round(b ?? 0),
+              ]);
             }
           }
         : undefined,
@@ -877,10 +997,14 @@ export class Game {
   private handleNetPacket(pkt: NetPacket): void {
     if (this.net.role === 'host') {
       if (pkt.t === 'in') {
-        this.remoteGuestInput.mx = clamp(pkt.mx, -1, 1);
-        this.remoteGuestInput.my = clamp(pkt.my, -1, 1);
-        if (pkt.dash) {
+        // Ignore stale out-of-order movement packets on unreliable channel (always honor reliable dashes)
+        if (pkt.d === 1) {
           this.guestDashPending = true;
+        }
+        if (pkt.q >= this.lastHostInputSeq) {
+          this.lastHostInputSeq = pkt.q;
+          this.remoteGuestInput.mx = clamp(pkt.mx / 100, -1, 1);
+          this.remoteGuestInput.my = clamp(pkt.my / 100, -1, 1);
         }
       } else if (pkt.t === 'shop_buy' && this.state === 'UPGRADE' && this.player2 && !this.guestShopReady) {
         if (this.executeBuyForPlayer(this.player2, this.guestShopOffers, pkt.offerId)) {
@@ -946,15 +1070,14 @@ export class Game {
     this.waves.clearBurrows();
     this.hazards.clear();
     this.powerUps.clear();
-    this.enemies = [];
-    this.projectiles = [];
-    this.acidPuddles = [];
-    this.xpGems = [];
-    this.guestEnemyMap.clear();
-    this.guestEnemyTargets.clear();
-    this.guestPlayerTargets.clear();
-    this.guestCloneTargets.clear();
+    this.enemies.length = 0;
+    this.projectiles.length = 0;
+    this.acidPuddles.length = 0;
+    this.xpGems.length = 0;
+    this.clearGuestCaches();
+    this.guestInputSeq = 0;
     this.lastAppliedSnapSeq = -1;
+    this.guestWaveNumber = 1;
 
     const cx = ARENA_CONFIG.width * 0.5;
     const cy = ARENA_CONFIG.height * 0.5;
@@ -993,538 +1116,805 @@ export class Game {
     this.pushHudUpdate();
   }
 
-  // ==================== HOST SNAPSHOT SERIALIZATION (28 Hz) ====================
+  // ==================== COMPACT INTEGER HOST SNAPSHOT SERIALIZATION (20 Hz) ====================
 
-  private serializeWeapon(w: WeaponInstance): NetWeaponSnap {
-    return {
-      uid: w.uid,
-      id: w.weaponId,
-      t: w.tier,
-      aim: Math.round(w.aimAngle * 100) / 100,
-      ph: w.animPhase,
-      el: Math.round(w.animElapsed * 1000) / 1000,
-      dur: Math.round(w.animDuration * 1000) / 1000,
-      ang: Math.round(w.attackAngle * 100) / 100,
-      rch: Math.round(w.attackReach),
-      dir: w.sweepDir,
-      rec: Math.round(w.recoil * 100) / 100,
-    };
+  private serializeWeaponTuple(w: WeaponInstance): NetWeaponTuple {
+    return [
+      w.uid,
+      NET_WEAPON_IDS.indexOf(w.weaponId),
+      w.tier,
+      Math.round(w.aimAngle * 100),
+      NET_ANIM_PHASES.indexOf(w.animPhase),
+      Math.round(w.animElapsed * 1000),
+      Math.round(w.animDuration * 1000),
+      Math.round(w.attackAngle * 100),
+      Math.round(w.attackReach),
+      w.sweepDir,
+      Math.round(w.recoil * 100),
+    ];
   }
 
-  private serializePlayer(p: Player): NetPlayerSnap {
-    return {
-      x: Math.round(p.x * 10) / 10,
-      y: Math.round(p.y * 10) / 10,
-      vx: Math.round(p.vx),
-      vy: Math.round(p.vy),
-      hp: Math.round(p.hp),
-      mhp: Math.round(p.maxHp),
-      xp: Math.round(p.xp),
-      xpn: Math.round(p.xpToNext),
-      lvl: p.level,
-      sh: p.shards,
-      fa: Math.round(p.facingAngle * 100) / 100,
-      fs: p.facingSign,
-      la: Math.round(p.lookAngle * 100) / 100,
-      wp: Math.round(p.walkPhase * 100) / 100,
-      str: Math.round(p.strideAmount * 100) / 100,
-      mv: p.isMoving,
-      dsh: p.isDashing,
-      dcd: Math.round(p.dashCooldownRatio * 100) / 100,
-      inv: Math.round(p.invulnTimer * 100) / 100,
-      hfl: Math.round(p.hitFlashTimer * 100) / 100,
-      dn: p.downed,
-      rp: Math.round(p.reviveProgress * 100) / 100,
-      stl: Math.round(p.stealthTimer * 100) / 100,
-      shd: Math.round(p.shieldTimer * 100) / 100,
-      shh: p.shieldHits,
-      cln: Math.round(p.cloneTimer * 100) / 100,
-      w: p.weapons.map((w) => this.serializeWeapon(w)),
-    };
+  private serializePlayerTuple(p: Player): NetPlayerTuple {
+    const flags =
+      (p.isMoving ? 1 : 0) |
+      (p.isDashing ? 2 : 0) |
+      (p.downed ? 4 : 0) |
+      (p.facingSign > 0 ? 8 : 0);
+    return [
+      Math.round(p.x),
+      Math.round(p.y),
+      Math.round(p.vx),
+      Math.round(p.vy),
+      Math.round(p.hp),
+      Math.round(p.maxHp),
+      Math.round(p.xp),
+      Math.round(p.xpToNext),
+      p.level,
+      p.shards,
+      Math.round(p.facingAngle * 100),
+      Math.round(p.lookAngle * 100),
+      flags,
+      Math.round(p.dashCooldownRatio * 100),
+      Math.round(p.invulnTimer * 100),
+      Math.round(p.hitFlashTimer * 100),
+      Math.round(p.reviveProgress * 100),
+      Math.round(p.stealthTimer * 10),
+      Math.round(p.shieldTimer * 10),
+      p.shieldHits,
+      Math.round(p.cloneTimer * 10),
+      Math.round(p.moveSpeed),
+      Math.round(p.dashCooldownDuration * 100),
+      p.weapons.map((w) => this.serializeWeaponTuple(w)),
+    ];
   }
 
-  private broadcastHostSnapshot(): void {
+  private broadcastHostSnapshot(reliable = false): void {
     if (this.net.role !== 'host' || !this.net.isConnected || !this.player2) return;
 
+    const cl: NetCloneTuple[] = [];
+    for (let i = 0; i < this.powerUps.clones.length; i++) {
+      const c = this.powerUps.clones[i];
+      const cFlags = (c.actor.isMoving ? 1 : 0) | (c.actor.facingSign > 0 ? 2 : 0);
+      cl.push([
+        c.id,
+        c.ownerPlayerId,
+        Math.round(c.actor.x),
+        Math.round(c.actor.y),
+        cFlags,
+        Math.round(c.actor.lookAngle * 100),
+        Math.round(c.lifetime * 10),
+        c.actor.weapons.map((w) => this.serializeWeaponTuple(w)),
+      ]);
+    }
+
+    const en: NetEnemyTuple[] = [];
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      const stIdx = NET_ENEMY_STATES.indexOf(e.state);
+      const flags =
+        (e.facingSign > 0 ? 1 : 0) |
+        (e.hitFlashTimer > 0 ? 2 : 0) |
+        (e.squashTimer > 0 ? 4 : 0);
+      let extraA = 0;
+      let extraB = 0;
+      if (e.state === 'windup') {
+        extraA = Math.round(e.telegraphProgress * 100);
+        extraB = Math.round(Math.atan2(e.telegraphDirY, e.telegraphDirX) * 100);
+      } else if (e.state === 'aim') {
+        extraA = Math.round((e.archetype === 'flyer' ? e.emberChargeRatio : e.spitChargeRatio) * 100);
+        extraB = Math.round(e.spitSacInflate * 100);
+      } else if (e.state === 'burrow_dive' || e.state === 'burrow_warn') {
+        extraA = Math.round(e.burrowDiveProgress * 100);
+        extraB = Math.round(e.burrowWarnProgress * 100);
+      } else if (e.state === 'prime') {
+        extraA = Math.round(e.primeProgress * 100);
+        extraB = Math.round(e.droneAccel * 100);
+      }
+      en.push([
+        e.id,
+        NET_ARCHETYPES.indexOf(e.archetype),
+        Math.round(e.x),
+        Math.round(e.y),
+        Math.round(e.hp),
+        Math.round(e.maxHp),
+        stIdx < 0 ? 0 : stIdx,
+        flags,
+        extraA,
+        extraB,
+      ]);
+    }
+
+    const pb: NetBurrowTuple[] = [];
+    for (let i = 0; i < this.waves.pendingBurrows.length; i++) {
+      const b = this.waves.pendingBurrows[i];
+      pb.push([
+        b.id,
+        NET_ARCHETYPES.indexOf(b.archetype),
+        Math.round(b.x),
+        Math.round(b.y),
+        Math.round(b.elapsed * 100),
+        Math.round(b.duration * 100),
+      ]);
+    }
+
+    const pr: NetProjTuple[] = [];
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const p = this.projectiles[i];
+      pr.push([
+        p.id,
+        p.owner === 'enemy' ? 1 : 0,
+        NET_PROJ_STYLES.indexOf(p.style),
+        Math.round(p.x),
+        Math.round(p.y),
+        Math.round(p.vx),
+        Math.round(p.vy),
+        Math.round(p.radius),
+      ]);
+    }
+
+    const ap: NetAcidTuple[] = [];
+    for (let i = 0; i < this.acidPuddles.length; i++) {
+      const a = this.acidPuddles[i];
+      ap.push([
+        a.id,
+        Math.round(a.x),
+        Math.round(a.y),
+        Math.round(a.radius),
+        Math.round(a.lifetime * 10),
+        Math.round(a.maxLifetime * 10),
+      ]);
+    }
+
+    const xg: NetGemTuple[] = [];
+    for (let i = 0; i < this.xpGems.length; i++) {
+      const g = this.xpGems[i];
+      xg.push([g.id, Math.round(g.x), Math.round(g.y), NET_GEM_TIERS.indexOf(g.tier)]);
+    }
+
+    const pu: NetPowerUpTuple[] = [];
+    for (let i = 0; i < this.powerUps.items.length; i++) {
+      const it = this.powerUps.items[i];
+      pu.push([
+        it.id,
+        NET_POWERUP_KINDS.indexOf(it.kind),
+        Math.round(it.x),
+        Math.round(it.y),
+        Math.round(it.lifetime * 10),
+      ]);
+    }
+
+    const mt: NetMeteorTuple[] = [];
+    for (let i = 0; i < this.hazards.meteors.length; i++) {
+      const m = this.hazards.meteors[i];
+      mt.push([
+        m.id,
+        Math.round(m.x),
+        Math.round(m.y),
+        Math.round(m.radius),
+        m.isFire ? 1 : 0,
+        Math.round(m.elapsed * 100),
+        Math.round(m.duration * 100),
+      ]);
+    }
+
+    const b = this.hazards.beam;
     const snap: NetWorldSnapshot = {
-      seq: ++this.netSnapSeq,
-      st: this.state,
+      q: ++this.netSnapSeq,
+      s: NET_GAME_STATES.indexOf(this.state),
       w: this.waves.currentWave,
-      wt: Math.round(this.waves.timeRemaining * 10) / 10,
-      wd: this.waves.definition.duration,
-      as: Math.round(this.arenaScale * 1000) / 1000,
+      wt: Math.round(this.waves.timeRemaining * 10),
+      wd: Math.round(this.waves.definition.duration),
+      // Send quantized target wave scale so Guest ONLY re-bakes Arena Cache ONCE per wave shrink!
+      as: Math.round(this.arenaScaleTarget * 1000),
       k: this.kills,
-      p1: this.serializePlayer(this.player),
-      p2: this.serializePlayer(this.player2),
-      cl: this.powerUps.clones.map((c) => ({
-        id: c.id,
-        o: c.ownerPlayerId,
-        x: Math.round(c.actor.x),
-        y: Math.round(c.actor.y),
-        fs: c.actor.facingSign,
-        la: Math.round(c.actor.lookAngle * 100) / 100,
-        wp: Math.round(c.actor.walkPhase * 100) / 100,
-        str: Math.round(c.actor.strideAmount * 100) / 100,
-        mv: c.actor.isMoving,
-        lt: Math.round(c.lifetime * 10) / 10,
-        w: c.actor.weapons.map((w) => this.serializeWeapon(w)),
-      })),
-      en: this.enemies.map((e) => ({
-        id: e.id,
-        a: e.archetype,
-        x: Math.round(e.x),
-        y: Math.round(e.y),
-        hp: Math.round(e.hp),
-        mhp: Math.round(e.maxHp),
-        fs: e.facingSign,
-        st: e.state,
-        hfl: Math.round(e.hitFlashTimer * 100) / 100,
-        sq: Math.round(e.squashTimer * 100) / 100,
-        sp: Math.round(e.spawnPopTimer * 100) / 100,
-        ap: Math.round(e.animPhase * 100) / 100,
-        wp: Math.round(e.wingPhase * 100) / 100,
-        msr: Math.round(e.moveSpeedRatio * 100) / 100,
-        tp: Math.round(e.telegraphProgress * 100) / 100,
-        tdx: Math.round(e.telegraphDirX * 100) / 100,
-        tdy: Math.round(e.telegraphDirY * 100) / 100,
-        tl: Math.round(e.telegraphLength),
-        sc: Math.round(e.spitChargeRatio * 100) / 100,
-        si: Math.round(e.spitSacInflate * 100) / 100,
-        sr: Math.round(e.spitRecoilTimer * 100) / 100,
-        bd: Math.round(e.burrowDiveProgress * 100) / 100,
-        bw: Math.round(e.burrowWarnProgress * 100) / 100,
-        ec: Math.round(e.emberChargeRatio * 100) / 100,
-        pp: Math.round(e.primeProgress * 100) / 100,
-        da: Math.round(e.droneAccel * 100) / 100,
-      })),
-      pb: this.waves.pendingBurrows.map((b) => ({
-        id: b.id,
-        a: b.archetype,
-        x: Math.round(b.x),
-        y: Math.round(b.y),
-        el: Math.round(b.elapsed * 100) / 100,
-        dur: b.duration,
-        sd: Math.round(b.seed * 100) / 100,
-      })),
-      pr: this.projectiles.map((p) => ({
-        o: p.owner,
-        st: p.style,
-        x: Math.round(p.x),
-        y: Math.round(p.y),
-        vx: Math.round(p.vx),
-        vy: Math.round(p.vy),
-        r: p.radius,
-      })),
-      ap: this.acidPuddles.map((a) => ({
-        x: Math.round(a.x),
-        y: Math.round(a.y),
-        r: a.radius,
-        lt: Math.round(a.lifetime * 100) / 100,
-        mlt: a.maxLifetime,
-        sd: Math.round(a.seed * 100) / 100,
-      })),
-      xg: this.xpGems.map((g) => ({
-        x: Math.round(g.x),
-        y: Math.round(g.y),
-        t: g.tier,
-        bo: Math.round(g.bobOffset * 100) / 100,
-      })),
-      pu: this.powerUps.items.map((it) => ({
-        id: it.id,
-        k: it.kind,
-        x: Math.round(it.x),
-        y: Math.round(it.y),
-        lt: Math.round(it.lifetime * 10) / 10,
-        mlt: it.maxLifetime,
-        bo: Math.round(it.bobOffset * 100) / 100,
-      })),
-      mt: this.hazards.meteors.map((m) => ({
-        id: m.id,
-        x: Math.round(m.x),
-        y: Math.round(m.y),
-        r: m.radius,
-        f: m.isFire,
-        el: Math.round(m.elapsed * 100) / 100,
-        dur: m.duration,
-        sd: Math.round(m.seed * 100) / 100,
-      })),
-      bm: {
-        ph: this.hazards.beam.phase,
-        x: Math.round(this.hazards.beam.x),
-        y: Math.round(this.hazards.beam.y),
-        r: this.hazards.beam.radius,
-        tm: Math.round(this.hazards.beam.timer * 100) / 100,
-        dur: this.hazards.beam.phaseDuration,
-        tr: this.hazards.scorchTrail.map((s) => [
-          Math.round(s.x),
-          Math.round(s.y),
-          Math.round(s.lifetime * 100) / 100,
-        ]),
-      },
-      ev: this.pendingNetVfx.splice(0, this.pendingNetVfx.length),
+      p1: this.serializePlayerTuple(this.player),
+      p2: this.serializePlayerTuple(this.player2),
+      cl,
+      en,
+      pb,
+      pr,
+      ap,
+      xg,
+      pu,
+      mt,
+      bm: [
+        NET_BEAM_PHASES.indexOf(b.phase),
+        Math.round(b.x),
+        Math.round(b.y),
+        Math.round(b.radius),
+        Math.round(b.timer * 100),
+        Math.round(b.phaseDuration * 100),
+      ],
+      ev: this.pendingNetEvents.splice(0, this.pendingNetEvents.length),
     };
 
-    this.net.send({ t: 'snap', data: snap });
-  }
-
-  // ==================== GUEST SNAPSHOT APPLICATION & INTERPOLATION ====================
-
-  private applyPlayerSnap(target: Player, snap: NetPlayerSnap, isFirst: boolean): void {
-    if (isFirst || distSq(target.x, target.y, snap.x, snap.y) > 220 * 220) {
-      target.x = snap.x;
-      target.y = snap.y;
+    if (reliable) {
+      this.net.sendReliable({ t: 'snap', data: snap });
+    } else {
+      this.net.sendFast({ t: 'snap', data: snap });
     }
-    this.guestPlayerTargets.set(target.playerId, { x: snap.x, y: snap.y });
-    target.vx = snap.vx;
-    target.vy = snap.vy;
-    target.hp = snap.hp;
-    target.maxHp = snap.mhp;
-    target.xp = snap.xp;
-    target.xpToNext = snap.xpn;
-    target.level = snap.lvl;
-    target.shards = snap.sh;
-    target.facingAngle = snap.fa;
-    target.facingSign = snap.fs;
-    target.lookAngle = snap.la;
-    target.walkPhase = snap.wp;
-    target.strideAmount = snap.str;
-    target.isMoving = snap.mv;
-    target.isDashing = snap.dsh;
-    target.dashCooldownTimer = (1 - snap.dcd) * target.dashCooldownDuration;
-    target.invulnTimer = snap.inv;
-    target.hitFlashTimer = snap.hfl;
-    target.downed = snap.dn;
-    target.reviveProgress = snap.rp;
-    target.stealthTimer = snap.stl;
-    target.shieldTimer = snap.shd;
-    target.shieldHits = snap.shh;
-    target.cloneTimer = snap.cln;
-    this.syncWeaponsFromSnap(target, snap.w);
   }
 
-  private syncWeaponsFromSnap(actor: Player, snaps: NetWeaponSnap[]): void {
-    if (
-      actor.weapons.length !== snaps.length ||
-      actor.weapons.some((w, idx) => w.uid !== snaps[idx].uid || w.weaponId !== snaps[idx].id)
-    ) {
-      actor.weapons.length = 0;
-      for (let i = 0; i < snaps.length; i++) {
-        const s = snaps[i];
-        const inst = actor.addWeapon(s.id, s.t);
-        if (inst) {
-          inst.uid = s.uid;
+  // ==================== ZERO-GC GUEST SNAPSHOT APPLICATION & LOCAL VFX ====================
+
+  private syncWeaponsFromTuples(actor: Player, tuples: NetWeaponTuple[]): void {
+    let needsRebuild = actor.weapons.length !== tuples.length;
+    if (!needsRebuild) {
+      for (let i = 0; i < tuples.length; i++) {
+        const w = actor.weapons[i];
+        const t = tuples[i];
+        if (w.uid !== t[0] || w.weaponId !== NET_WEAPON_IDS[t[1]]) {
+          needsRebuild = true;
+          break;
         }
       }
     }
-    for (let i = 0; i < snaps.length; i++) {
-      const s = snaps[i];
+    if (needsRebuild) {
+      actor.weapons.length = 0;
+      for (let i = 0; i < tuples.length; i++) {
+        const t = tuples[i];
+        const inst = actor.addWeapon(NET_WEAPON_IDS[t[1]] ?? 'spine_shooter', t[2]);
+        if (inst) inst.uid = t[0];
+      }
+    }
+    for (let i = 0; i < tuples.length; i++) {
+      const t = tuples[i];
       const w = actor.weapons[i];
       if (!w) continue;
-      w.tier = s.t;
-      w.aimAngle = s.aim;
-      w.animPhase = s.ph;
-      w.animElapsed = s.el;
-      w.animDuration = s.dur;
-      w.attackAngle = s.ang;
-      w.attackReach = s.rch;
-      w.sweepDir = s.dir;
-      w.recoil = s.rec;
+      w.tier = t[2];
+      w.aimAngle = t[3] / 100;
+      w.animPhase = NET_ANIM_PHASES[t[4]] ?? 'idle';
+      w.animElapsed = t[5] / 1000;
+      w.animDuration = t[6] / 1000;
+      w.attackAngle = t[7] / 100;
+      w.attackReach = t[8];
+      w.sweepDir = t[9];
+      w.recoil = t[10] / 100;
     }
     actor.updateWeaponSlots();
   }
 
-  private applyGuestSnapshot(s: NetWorldSnapshot): void {
-    if (s.seq <= this.lastAppliedSnapSeq) return;
-    const isFirst = this.lastAppliedSnapSeq < 0;
-    this.lastAppliedSnapSeq = s.seq;
+  private applyPlayerTuple(
+    target: Player,
+    t: NetPlayerTuple,
+    interpTarget: GuestInterpTarget,
+    isFirst: boolean,
+    isLocalPredicted: boolean
+  ): void {
+    const prevHp = target.hp;
+    const prevDowned = target.downed;
 
-    if (s.w !== this.guestWaveNumber && s.st === 'PLAYING') {
-      this.audio.playWaveStart();
-      this.ui.pulseWaveCrest();
-    }
-    this.guestWaveNumber = s.w;
-    this.guestWaveTimeRem = s.wt;
-    this.guestWaveDuration = s.wd;
-    this.kills = s.k;
+    const sx = t[0];
+    const sy = t[1];
+    interpTarget.x = sx;
+    interpTarget.y = sy;
 
-    if (Math.abs(s.as - this.arenaScale) > 0.002) {
-      this.arenaScale = s.as;
-      this.arenaBounds = computeArenaBounds(s.as);
-    }
-
-    if (s.st !== this.state && s.st !== 'MENU') {
-      this.setState(s.st);
+    if (isFirst || distSq(target.x, target.y, sx, sy) > 200 * 200) {
+      target.x = sx;
+      target.y = sy;
     }
 
-    if (!this.player2) {
-      this.player2 = new Player(s.p2.x, s.p2.y, 'guest', 2);
-    }
-    this.applyPlayerSnap(this.player, s.p1, isFirst);
-    this.applyPlayerSnap(this.player2, s.p2, isFirst);
+    const flags = t[12];
+    const isMoving = (flags & 1) !== 0;
+    const isDashing = (flags & 2) !== 0;
+    const downed = (flags & 4) !== 0;
+    const facingSign: 1 | -1 = (flags & 8) !== 0 ? 1 : -1;
 
-    // Sync Shroom Clones
-    const nextClones: ActiveShroomClone[] = [];
-    for (let i = 0; i < s.cl.length; i++) {
-      const cs: NetCloneSnap = s.cl[i];
-      const existing = this.powerUps.clones.find((c) => c.id === cs.id);
-      const actor = existing
-        ? existing.actor
-        : new Player(cs.x, cs.y, cs.o === 2 ? 'guest' : 'host', cs.o);
-      this.guestCloneTargets.set(cs.id, { x: cs.x, y: cs.y });
-      actor.facingSign = cs.fs;
-      actor.lookAngle = cs.la;
-      actor.walkPhase = cs.wp;
-      actor.strideAmount = cs.str;
-      actor.isMoving = cs.mv;
-      this.syncWeaponsFromSnap(actor, cs.w);
-      nextClones.push({
-        id: cs.id,
-        ownerPlayerId: cs.o,
-        actor,
-        lifetime: cs.lt,
-        maxLifetime: 8,
-        orbitAngle: 0,
-      });
-    }
-    this.powerUps.clones.length = 0;
-    this.powerUps.clones.push(...nextClones);
-
-    // Sync Enemies with smooth interpolation targets
-    const seenIds = new Set<number>();
-    const nextEnemies: Enemy[] = [];
-    for (let i = 0; i < s.en.length; i++) {
-      const es: NetEnemySnap = s.en[i];
-      seenIds.add(es.id);
-      let e = this.guestEnemyMap.get(es.id);
-      if (!e) {
-        e = new Enemy(es.a, es.x, es.y, 1, 1, undefined, s.w);
-        (e as unknown as { id: number }).id = es.id;
-        this.guestEnemyMap.set(es.id, e);
+    // For non-predicted remote Host (P1), accept velocity/facing directly;
+    // for local Guest (P2), preserve instant predicted velocity & facing while syncing speed & stats!
+    if (!isLocalPredicted || downed) {
+      target.vx = t[2];
+      target.vy = t[3];
+      target.facingAngle = t[10] / 100;
+      target.facingSign = facingSign;
+      target.isMoving = isMoving;
+      target.isDashing = isDashing;
+      target.dashCooldownTimer = (1 - t[13] / 100) * target.dashCooldownDuration;
+    } else {
+      target.predictedMoveSpeed = t[21];
+      target.predictedDashCooldown = t[22] / 100;
+      // Sync dash cooldown if Host confirms a dash started and local isn't on cooldown
+      if (isDashing && !target.isDashing && target.dashCooldownTimer <= 0) {
+        target.dashCooldownTimer = target.dashCooldownDuration * (1 - t[13] / 100);
       }
-      this.guestEnemyTargets.set(es.id, { x: es.x, y: es.y });
-      e.hp = es.hp;
-      e.maxHp = es.mhp;
-      e.facingSign = es.fs;
-      e.state = es.st;
-      e.hitFlashTimer = es.hfl;
-      e.squashTimer = es.sq;
-      e.spawnPopTimer = es.sp;
-      e.animPhase = es.ap;
-      e.wingPhase = es.wp;
-      e.moveSpeedRatio = es.msr;
-      e.telegraphProgress = es.tp;
-      e.telegraphDirX = es.tdx;
-      e.telegraphDirY = es.tdy;
-      e.telegraphLength = es.tl;
-      e.spitChargeRatio = es.sc;
-      e.spitSacInflate = es.si;
-      e.spitRecoilTimer = es.sr;
-      e.burrowDiveProgress = es.bd;
-      e.burrowWarnProgress = es.bw;
-      e.emberChargeRatio = es.ec;
-      e.primeProgress = es.pp;
-      e.droneAccel = es.da;
-      e.alive = true;
-      nextEnemies.push(e);
-    }
-    this.enemies = nextEnemies;
-    this.guestEnemyMap.forEach((_v, id) => {
-      if (!seenIds.has(id)) {
-        this.guestEnemyMap.delete(id);
-        this.guestEnemyTargets.delete(id);
-      }
-    });
-
-    // Pending burrows
-    this.waves.pendingBurrows.length = 0;
-    for (let i = 0; i < s.pb.length; i++) {
-      const b = s.pb[i];
-      this.waves.pendingBurrows.push({
-        id: b.id,
-        archetype: b.a,
-        x: b.x,
-        y: b.y,
-        elapsed: b.el,
-        duration: b.dur,
-        hpMultiplier: 1,
-        speedMultiplier: 1,
-        seed: b.sd,
-      });
     }
 
-    // Projectiles
-    this.projectiles.length = 0;
-    for (let i = 0; i < s.pr.length; i++) {
-      const p = s.pr[i];
-      this.projectiles.push(
-        new Projectile({
-          owner: p.o,
-          style: p.st,
-          x: p.x,
-          y: p.y,
-          vx: p.vx,
-          vy: p.vy,
-          radius: p.r,
-          damage: 0,
-          knockback: 0,
-          lifetime: 1,
-          pierce: 0,
-          colorCore: PALETTE.white,
-          colorGlow: PALETTE.ember,
-        })
-      );
-    }
-
-    // Acid puddles
-    this.acidPuddles.length = 0;
-    for (let i = 0; i < s.ap.length; i++) {
-      const a = s.ap[i];
-      const ap = new AcidPuddle(a.x, a.y, a.r, a.mlt, 0);
-      ap.lifetime = a.lt;
-      (ap as unknown as { seed: number }).seed = a.sd;
-      this.acidPuddles.push(ap);
-    }
-
-    // XP Gems
-    this.xpGems.length = 0;
-    for (let i = 0; i < s.xg.length; i++) {
-      const g = s.xg[i];
-      const gem = new XpGem(g.x, g.y, 1, 1, g.t);
-      gem.vx = 0;
-      gem.vy = 0;
-      (gem as unknown as { bobOffset: number }).bobOffset = g.bo;
-      this.xpGems.push(gem);
-    }
-
-    // Map Power-ups
-    this.powerUps.items.length = 0;
-    for (let i = 0; i < s.pu.length; i++) {
-      const p = s.pu[i];
-      this.powerUps.items.push({
-        id: p.id,
-        kind: p.k,
-        x: p.x,
-        y: p.y,
-        lifetime: p.lt,
-        maxLifetime: p.mlt,
-        bobOffset: p.bo,
-      });
-    }
-
-    // Meteors & Tracking Beam
-    this.hazards.meteors.length = 0;
-    for (let i = 0; i < s.mt.length; i++) {
-      const m = s.mt[i];
-      this.hazards.meteors.push({
-        id: m.id,
-        x: m.x,
-        y: m.y,
-        radius: m.r,
-        isFire: m.f,
-        damage: 0,
-        elapsed: m.el,
-        duration: m.dur,
-        seed: m.sd,
-      });
-    }
-    this.hazards.beam.phase = s.bm.ph;
-    this.hazards.beam.x = s.bm.x;
-    this.hazards.beam.y = s.bm.y;
-    this.hazards.beam.radius = s.bm.r;
-    this.hazards.beam.timer = s.bm.tm;
-    this.hazards.beam.phaseDuration = s.bm.dur;
-    this.hazards.scorchTrail.length = 0;
-    for (let i = 0; i < s.bm.tr.length; i++) {
-      const [sx, sy, slt] = s.bm.tr[i];
-      this.hazards.scorchTrail.push({
-        x: sx,
-        y: sy,
-        radius: s.bm.r * 0.9,
-        lifetime: slt,
-        maxLifetime: 1.2,
-      });
-    }
-
-    // Replay one-shot VFX & SFX events on Guest!
-    for (let i = 0; i < s.ev.length; i++) {
-      this.replayGuestVfxEvent(s.ev[i]);
-    }
-  }
-
-  private replayGuestVfxEvent(ev: NetVfxEvent): void {
-    if (ev.k === 'dmg') {
-      this.particles.spawnFloatingText(ev.x, ev.y, `${ev.a ?? 1}`, ev.s ?? PALETTE.white, ev.b ?? 1);
-      this.audio.playHit(false);
-    } else if (ev.k === 'die') {
-      this.particles.spawnEnemyDeathBurst(
-        ev.x,
-        ev.y,
-        ev.s ?? PALETTE.ember,
-        PALETTE.outline,
-        ev.a ?? 16
-      );
-      this.audio.playEnemyDeath('swarmer');
-    } else if (ev.k === 'sl') {
-      const rawDir = ev.c ?? 1;
-      const isClaw = Math.abs(rawDir) === 2;
-      this.particles.spawnSlashArc(
-        ev.x,
-        ev.y,
-        ev.a ?? 0,
-        ev.b ?? 80,
-        Math.PI * 0.85,
-        isClaw ? '#ffdbe3' : PALETTE.warmBone,
-        rawDir >= 0 ? 1 : -1,
-        isClaw ? 'slash' : 'sweep'
-      );
-      this.audio.playMeleeSwing(isClaw ? 'slash' : 'sweep');
-    } else if (ev.k === 'thr') {
-      this.particles.spawnThrustStreak(ev.x, ev.y, ev.a ?? ev.x, ev.b ?? ev.y, PALETTE.white);
-      this.audio.playMeleeSwing('thrust');
-    } else if (ev.k === 'exp') {
-      this.particles.spawnExplosion(
-        ev.x,
-        ev.y,
-        ev.a ?? 80,
-        ev.b === 2 ? PALETTE.venom : PALETTE.ember,
-        ev.b === 2 ? PALETTE.venomBright : PALETTE.emberBright
-      );
-      this.audio.playExplosion();
-    } else if (ev.k === 'bomb') {
-      this.particles.spawnExplosion(ev.x, ev.y, ev.a ?? 330, PALETTE.bombRed, PALETTE.bombGold);
-      this.camera.addTrauma(0.28);
-      this.audio.playMegaBomb();
-    } else if (ev.k === 'pu') {
-      const col = ev.a === 0 ? PALETTE.stealthPurple : ev.a === 1 ? PALETTE.cloneCyan : PALETTE.shieldBlue;
-      this.particles.spawnPowerUpPickupBurst(ev.x, ev.y, col);
-      this.audio.playPowerUp();
-    } else if (ev.k === 'shd') {
-      this.particles.spawnShieldDeflect(ev.x, ev.y);
-      this.audio.playShieldBlock();
-    } else if (ev.k === 'hurt') {
-      this.particles.spawnShockwave(ev.x, ev.y, 50, PALETTE.hpRed, 3.4, 0.22);
-      this.particles.spawnFloatingText(ev.x, ev.y - 26, `-${ev.a ?? 10}`, PALETTE.crimsonBright, 1.15);
-      if (ev.b === 2) {
+    const newHp = t[4];
+    // Locally synthesize hurt shockwave, damage text, vignette & SFX on HP drop (ZERO hurt events sent over wire!)
+    if (!isFirst && !prevDowned && newHp < prevHp) {
+      const lost = Math.max(1, Math.round(prevHp - newHp));
+      this.particles.spawnShockwave(target.x, target.y, 48, PALETTE.hpRed, 3.4, 0.22);
+      this.particles.spawnFloatingText(target.x, target.y - 26, `-${lost}`, PALETTE.crimsonBright, 1.12);
+      if (target.playerId === 2) {
         this.damageVignetteAlpha = 1;
         this.camera.addTrauma(0.36);
       }
       this.audio.playPlayerHurt();
-    } else if (ev.k === 'lvl') {
-      this.particles.spawnLevelUpFlash(ev.x, ev.y);
-      this.audio.playLevelUp();
-    } else if (ev.k === 'rev') {
-      this.particles.spawnPowerUpPickupBurst(ev.x, ev.y, PALETTE.amberBright);
-      this.audio.playRevive();
-    } else if (ev.k === 'met') {
-      const isFire = ev.b === 1;
-      if (isFire) {
-        this.particles.spawnExplosion(ev.x, ev.y, (ev.a ?? 46) * 1.1, PALETTE.ember, PALETTE.emberBright);
+    }
+
+    target.hp = newHp;
+    target.maxHp = t[5];
+    target.xp = t[6];
+    target.xpToNext = t[7];
+    target.level = t[8];
+    target.shards = t[9];
+    target.lookAngle = t[11] / 100;
+    target.invulnTimer = t[14] / 100;
+    target.hitFlashTimer = t[15] / 100;
+    target.downed = downed;
+    target.reviveProgress = t[16] / 100;
+    target.stealthTimer = t[17] / 10;
+    target.shieldTimer = t[18] / 10;
+    target.shieldHits = t[19];
+    target.cloneTimer = t[20] / 10;
+    this.syncWeaponsFromTuples(target, t[23]);
+  }
+
+  private applyGuestSnapshot(s: NetWorldSnapshot): void {
+    // Discard stale out-of-order packets immediately (non-blocking fast channel!)
+    if (s.q <= this.lastAppliedSnapSeq) return;
+    const isFirst = this.lastAppliedSnapSeq < 0;
+    this.lastAppliedSnapSeq = s.q;
+
+    const nextState = NET_GAME_STATES[s.s] ?? 'PLAYING';
+
+    if (s.w !== this.guestWaveNumber && nextState === 'PLAYING') {
+      this.audio.playWaveStart();
+      this.ui.pulseWaveCrest();
+    }
+    this.guestWaveNumber = s.w;
+    this.guestWaveTimeRem = s.wt / 10;
+    this.guestWaveDuration = s.wd;
+    this.kills = s.k;
+
+    // ONLY update arenaBounds when the quantized wave arena scale ACTUALLY changed (prevents re-baking!)
+    const targetScale = s.as / 1000;
+    if (Math.abs(targetScale - this.arenaScale) > 0.002) {
+      this.arenaScale = targetScale;
+      this.arenaBounds = computeArenaBounds(targetScale);
+    }
+
+    if (nextState !== this.state && nextState !== 'MENU') {
+      this.setState(nextState);
+    }
+
+    if (!this.player2) {
+      this.player2 = new Player(s.p2[0], s.p2[1], 'guest', 2);
+    }
+    this.applyPlayerTuple(this.player, s.p1, this.guestP1Target, isFirst, false);
+    this.applyPlayerTuple(this.player2, s.p2, this.guestP2Target, isFirst, true);
+    this.guestHasTargets = true;
+
+    // 1. In-Place Sync: Shroom Clones (Zero-GC)
+    this.guestSeenIds.clear();
+    this.powerUps.clones.length = 0;
+    for (let i = 0; i < s.cl.length; i++) {
+      const ct = s.cl[i];
+      const cid = ct[0];
+      this.guestSeenIds.add(cid);
+      let clone = this.guestCloneMap.get(cid);
+      let targetPos = this.guestCloneTargets.get(cid);
+      if (!clone) {
+        const actor = new Player(ct[2], ct[3], ct[1] === 2 ? 'guest' : 'host', ct[1]);
+        clone = {
+          id: cid,
+          ownerPlayerId: ct[1],
+          actor,
+          lifetime: ct[6] / 10,
+          maxLifetime: 8,
+          orbitAngle: 0,
+        };
+        this.guestCloneMap.set(cid, clone);
+        targetPos = { x: ct[2], y: ct[3] };
+        this.guestCloneTargets.set(cid, targetPos);
+      } else if (targetPos) {
+        targetPos.x = ct[2];
+        targetPos.y = ct[3];
+      }
+      clone.lifetime = ct[6] / 10;
+      clone.actor.isMoving = (ct[4] & 1) !== 0;
+      clone.actor.facingSign = (ct[4] & 2) !== 0 ? 1 : -1;
+      clone.actor.lookAngle = ct[5] / 100;
+      this.syncWeaponsFromTuples(clone.actor, ct[7]);
+      this.powerUps.clones.push(clone);
+    }
+    this.guestCloneMap.forEach((_v, id) => {
+      if (!this.guestSeenIds.has(id)) {
+        this.guestCloneMap.delete(id);
+        this.guestCloneTargets.delete(id);
+      }
+    });
+
+    // 2. In-Place Sync: Enemies (Zero-GC + Local Damage Numbers & Hit Droplets!)
+    this.guestSeenIds.clear();
+    this.enemies.length = 0;
+    for (let i = 0; i < s.en.length; i++) {
+      const et = s.en[i];
+      const eid = et[0];
+      const arch = NET_ARCHETYPES[et[1]] ?? 'swarmer';
+      const ex = et[2];
+      const ey = et[3];
+      const newHp = et[4];
+      const maxHp = et[5];
+      const st = NET_ENEMY_STATES[et[6]] ?? 'chase';
+      const flags = et[7];
+      this.guestSeenIds.add(eid);
+
+      let e = this.guestEnemyMap.get(eid);
+      let targetPos = this.guestEnemyTargets.get(eid);
+      if (!e) {
+        e = new Enemy(arch, ex, ey, 1, 1, undefined, s.w);
+        (e as unknown as { id: number }).id = eid;
+        e.hp = newHp;
+        e.maxHp = maxHp;
+        this.guestEnemyMap.set(eid, e);
+        targetPos = { x: ex, y: ey };
+        this.guestEnemyTargets.set(eid, targetPos);
+        if (!isFirst && nextState === 'PLAYING') {
+          this.particles.spawnSpawnPop(ex, ey, e.def.accentColor, e.radius);
+        }
       } else {
-        this.particles.spawnRockShatter(ev.x, ev.y, ev.a ?? 46);
+        if (targetPos) {
+          targetPos.x = ex;
+          targetPos.y = ey;
+        }
+        // Derive hit damage numbers & hit droplets LOCALLY on Guest whenever HP decreases!
+        if (newHp < e.hp) {
+          const dmg = Math.max(1, Math.round(e.hp - newHp));
+          this.particles.spawnFloatingText(e.x, e.y - e.radius * 0.85, `${dmg}`, PALETTE.white, 1);
+          this.particles.spawnHitDroplets(
+            e.x,
+            e.y,
+            e.facingSign,
+            -0.2,
+            e.def.bodyColor,
+            e.def.ichorColor
+          );
+          e.hitFlashTimer = GAME_FEEL_CONFIG.hitFlashDuration;
+          e.squashTimer = 0.11;
+          this.audio.playHit(e.archetype === 'charger');
+        }
+      }
+
+      e.hp = newHp;
+      e.maxHp = maxHp;
+      e.facingSign = (flags & 1) !== 0 ? 1 : -1;
+      if ((flags & 2) !== 0 && e.hitFlashTimer <= 0) {
+        e.hitFlashTimer = GAME_FEEL_CONFIG.hitFlashDuration;
+      }
+      if ((flags & 4) !== 0 && e.squashTimer <= 0) {
+        e.squashTimer = 0.1;
+      }
+      e.state = st;
+      if (st === 'windup') {
+        e.telegraphProgress = et[8] / 100;
+        const ang = et[9] / 100;
+        e.telegraphDirX = Math.cos(ang);
+        e.telegraphDirY = Math.sin(ang);
+        e.telegraphLength = (e.def.chargeSpeed ?? 545) * (e.def.chargeDuration ?? 0.54);
+      } else if (st === 'aim') {
+        if (e.archetype === 'flyer') e.emberChargeRatio = et[8] / 100;
+        else e.spitChargeRatio = et[8] / 100;
+        e.spitSacInflate = et[9] / 100;
+      } else if (st === 'burrow_dive' || st === 'burrow_warn') {
+        e.burrowDiveProgress = et[8] / 100;
+        e.burrowWarnProgress = et[9] / 100;
+      } else if (st === 'prime') {
+        e.primeProgress = et[8] / 100;
+        e.droneAccel = et[9] / 100;
+      }
+      e.alive = true;
+      this.enemies.push(e);
+    }
+    this.guestEnemyMap.forEach((_v, id) => {
+      if (!this.guestSeenIds.has(id)) {
+        this.guestEnemyMap.delete(id);
+        this.guestEnemyTargets.delete(id);
+        this.guestEnemyBurrowPrev.delete(id);
+      }
+    });
+
+    // 3. In-Place Sync: Pending Burrows (Zero-GC)
+    this.guestSeenIds.clear();
+    this.waves.pendingBurrows.length = 0;
+    for (let i = 0; i < s.pb.length; i++) {
+      const bt = s.pb[i];
+      const bid = bt[0];
+      this.guestSeenIds.add(bid);
+      let b = this.guestBurrowMap.get(bid);
+      if (!b) {
+        b = {
+          id: bid,
+          archetype: NET_ARCHETYPES[bt[1]] ?? 'swarmer',
+          x: bt[2],
+          y: bt[3],
+          elapsed: bt[4] / 100,
+          duration: bt[5] / 100,
+          hpMultiplier: 1,
+          speedMultiplier: 1,
+          seed: (bid * 1.73) % (Math.PI * 2),
+        };
+        this.guestBurrowMap.set(bid, b);
+      } else {
+        b.x = bt[2];
+        b.y = bt[3];
+        b.elapsed = bt[4] / 100;
+        b.duration = bt[5] / 100;
+      }
+      this.waves.pendingBurrows.push(b);
+    }
+    this.guestBurrowMap.forEach((_v, id) => {
+      if (!this.guestSeenIds.has(id)) this.guestBurrowMap.delete(id);
+    });
+
+    // 4. In-Place Pooled Sync: Projectiles (ZERO new Projectile allocations in steady state!)
+    this.guestSeenIds.clear();
+    this.projectiles.length = 0;
+    for (let i = 0; i < s.pr.length; i++) {
+      const pt = s.pr[i];
+      const pid = pt[0];
+      this.guestSeenIds.add(pid);
+      let proj = this.guestProjectileMap.get(pid);
+      const isNew = !proj;
+      if (!proj) {
+        proj =
+          this.guestProjectilePool.pop() ??
+          new Projectile({
+            owner: 'player',
+            style: 'spine',
+            x: 0,
+            y: 0,
+            vx: 1,
+            vy: 0,
+            radius: 6,
+            damage: 0,
+            knockback: 0,
+            lifetime: 1,
+            pierce: 0,
+            colorCore: PALETTE.white,
+            colorGlow: PALETTE.ember,
+          });
+        this.guestProjectileMap.set(pid, proj);
+      }
+      proj.syncForGuest(
+        pid,
+        pt[1] === 1 ? 'enemy' : 'player',
+        NET_PROJ_STYLES[pt[2]] ?? 'spine',
+        pt[3],
+        pt[4],
+        pt[5],
+        pt[6],
+        pt[7],
+        isNew
+      );
+      this.projectiles.push(proj);
+    }
+    this.guestProjectileMap.forEach((proj, id) => {
+      if (!this.guestSeenIds.has(id)) {
+        this.guestProjectileMap.delete(id);
+        if (this.guestProjectilePool.length < 120) {
+          this.guestProjectilePool.push(proj);
+        }
+      }
+    });
+
+    // 5. In-Place Pooled Sync: Acid Puddles (Zero-GC)
+    this.guestSeenIds.clear();
+    this.acidPuddles.length = 0;
+    for (let i = 0; i < s.ap.length; i++) {
+      const at = s.ap[i];
+      const aid = at[0];
+      this.guestSeenIds.add(aid);
+      let puddle = this.guestAcidMap.get(aid);
+      if (!puddle) {
+        puddle = this.guestAcidPool.pop() ?? new AcidPuddle(0, 0, 32, 1.5, 0);
+        this.guestAcidMap.set(aid, puddle);
+      }
+      puddle.syncForGuest(aid, at[1], at[2], at[3], at[4] / 10, at[5] / 10);
+      this.acidPuddles.push(puddle);
+    }
+    this.guestAcidMap.forEach((puddle, id) => {
+      if (!this.guestSeenIds.has(id)) {
+        this.guestAcidMap.delete(id);
+        if (this.guestAcidPool.length < 32) this.guestAcidPool.push(puddle);
+      }
+    });
+
+    // 6. In-Place Pooled Sync: XP Gems (Zero-GC + smooth interpolation!)
+    this.guestSeenIds.clear();
+    this.xpGems.length = 0;
+    for (let i = 0; i < s.xg.length; i++) {
+      const gt = s.xg[i];
+      const gid = gt[0];
+      this.guestSeenIds.add(gid);
+      let gem = this.guestGemMap.get(gid);
+      let gTarget = this.guestGemTargets.get(gid);
+      const isNew = !gem;
+      if (!gem) {
+        gem = this.guestGemPool.pop() ?? new XpGem(0, 0, 1, 1, 'small');
+        this.guestGemMap.set(gid, gem);
+      }
+      if (!gTarget) {
+        gTarget = { x: gt[1], y: gt[2] };
+        this.guestGemTargets.set(gid, gTarget);
+      } else {
+        gTarget.x = gt[1];
+        gTarget.y = gt[2];
+      }
+      gem.syncForGuest(gid, gt[1], gt[2], NET_GEM_TIERS[gt[3]] ?? 'small', isNew);
+      this.xpGems.push(gem);
+    }
+    this.guestGemMap.forEach((gem, id) => {
+      if (!this.guestSeenIds.has(id)) {
+        this.guestGemMap.delete(id);
+        this.guestGemTargets.delete(id);
+        if (this.guestGemPool.length < 160) this.guestGemPool.push(gem);
+      }
+    });
+
+    // 7. In-Place Sync: Map Power-ups (Zero-GC)
+    this.guestSeenIds.clear();
+    this.powerUps.items.length = 0;
+    for (let i = 0; i < s.pu.length; i++) {
+      const pt = s.pu[i];
+      const pid = pt[0];
+      this.guestSeenIds.add(pid);
+      let item = this.guestPowerUpMap.get(pid);
+      if (!item) {
+        item = {
+          id: pid,
+          kind: NET_POWERUP_KINDS[pt[1]] ?? 'shield',
+          x: pt[2],
+          y: pt[3],
+          lifetime: pt[4] / 10,
+          maxLifetime: 12,
+          bobOffset: (pid * 1.91) % (Math.PI * 2),
+        };
+        this.guestPowerUpMap.set(pid, item);
+      } else {
+        item.x = pt[2];
+        item.y = pt[3];
+        item.lifetime = pt[4] / 10;
+      }
+      this.powerUps.items.push(item);
+    }
+    this.guestPowerUpMap.forEach((_v, id) => {
+      if (!this.guestSeenIds.has(id)) this.guestPowerUpMap.delete(id);
+    });
+
+    // 8. In-Place Sync: Sky Meteors (Zero-GC)
+    this.guestSeenIds.clear();
+    this.hazards.meteors.length = 0;
+    for (let i = 0; i < s.mt.length; i++) {
+      const mt = s.mt[i];
+      const mid = mt[0];
+      this.guestSeenIds.add(mid);
+      let m = this.guestMeteorMap.get(mid);
+      if (!m) {
+        m = {
+          id: mid,
+          x: mt[1],
+          y: mt[2],
+          radius: mt[3],
+          isFire: mt[4] === 1,
+          damage: 0,
+          elapsed: mt[5] / 100,
+          duration: mt[6] / 100,
+          seed: (mid * 2.31) % (Math.PI * 2),
+        };
+        this.guestMeteorMap.set(mid, m);
+        this.audio.playMeteorWarn();
+      } else {
+        m.x = mt[1];
+        m.y = mt[2];
+        m.elapsed = mt[5] / 100;
+        m.duration = mt[6] / 100;
+      }
+      this.hazards.meteors.push(m);
+    }
+    this.guestMeteorMap.forEach((_v, id) => {
+      if (!this.guestSeenIds.has(id)) this.guestMeteorMap.delete(id);
+    });
+
+    // 9. Tracking Beam (scorch trail generated locally on Guest!)
+    const prevBeamPhase = this.hazards.beam.phase;
+    const nextBeamPhase = NET_BEAM_PHASES[s.bm[0]] ?? 'inactive';
+    this.hazards.beam.phase = nextBeamPhase;
+    this.hazards.beam.x = s.bm[1];
+    this.hazards.beam.y = s.bm[2];
+    this.hazards.beam.radius = s.bm[3];
+    this.hazards.beam.timer = s.bm[4] / 100;
+    this.hazards.beam.phaseDuration = s.bm[5] / 100;
+    if (nextBeamPhase === 'telegraph' && prevBeamPhase !== 'telegraph') {
+      this.audio.playLaserCharge();
+    } else if (nextBeamPhase === 'active' && prevBeamPhase !== 'active') {
+      this.hazards.scorchTrail.length = 0;
+      this.particles.spawnExplosion(
+        this.hazards.beam.x,
+        this.hazards.beam.y,
+        this.hazards.beam.radius * 1.85,
+        PALETTE.laserOuter,
+        PALETTE.laserCore
+      );
+      this.audio.playLaserBeamTick();
+    }
+
+    // 10. Replay compact short non-derivable events locally on Guest
+    for (let i = 0; i < s.ev.length; i++) {
+      this.replayGuestShortEvent(s.ev[i]);
+    }
+  }
+
+  private replayGuestShortEvent(ev: NetShortEvent): void {
+    const code = ev[0];
+    const x = ev[1] ?? 0;
+    const y = ev[2] ?? 0;
+    if (code === NET_EV_DIE) {
+      const arch = NET_ARCHETYPES[ev[3] ?? 0] ?? 'swarmer';
+      const def = ENEMIES[arch];
+      this.particles.spawnEnemyDeathBurst(x, y, def.bodyColor, def.ichorColor, def.radius);
+      this.audio.playEnemyDeath(arch);
+    } else if (code === NET_EV_SLASH) {
+      const rawDir = ev[5] ?? 1;
+      const isClaw = Math.abs(rawDir) === 2;
+      this.particles.spawnSlashArc(
+        x,
+        y,
+        (ev[3] ?? 0) / 100,
+        ev[4] ?? 80,
+        isClaw ? (140 * Math.PI) / 180 : ((165 * Math.PI) / 180) * 0.88,
+        isClaw ? '#ffdbe3' : '#ffffff',
+        rawDir >= 0 ? 1 : -1,
+        isClaw ? 'slash' : 'sweep'
+      );
+      this.audio.playMeleeSwing(isClaw ? 'slash' : 'sweep');
+    } else if (code === NET_EV_THRUST) {
+      this.particles.spawnThrustStreak(x, y, ev[3] ?? x, ev[4] ?? y, PALETTE.white);
+      this.audio.playMeleeSwing('thrust');
+    } else if (code === NET_EV_EXPLODE) {
+      const style = ev[4] ?? 0;
+      this.particles.spawnExplosion(
+        x,
+        y,
+        ev[3] ?? 80,
+        style === 2 ? PALETTE.venom : PALETTE.ember,
+        style === 2 ? PALETTE.venomBright : PALETTE.emberBright
+      );
+      this.audio.playExplosion();
+    } else if (code === NET_EV_BOMB) {
+      this.particles.spawnExplosion(x, y, ev[3] ?? 330, PALETTE.bombRed, PALETTE.bombGold);
+      this.camera.addTrauma(0.28);
+      this.audio.playMegaBomb();
+    } else if (code === NET_EV_POWERUP) {
+      const kindIdx = ev[3] ?? 0;
+      const col =
+        kindIdx === 0
+          ? PALETTE.stealthPurple
+          : kindIdx === 1
+            ? PALETTE.cloneCyan
+            : PALETTE.shieldBlue;
+      this.particles.spawnPowerUpPickupBurst(x, y, col);
+      this.audio.playPowerUp();
+    } else if (code === NET_EV_SHIELD) {
+      this.particles.spawnShieldDeflect(x, y);
+      this.audio.playShieldBlock();
+    } else if (code === NET_EV_LEVEL) {
+      this.particles.spawnLevelUpFlash(x, y);
+      this.audio.playLevelUp();
+    } else if (code === NET_EV_REVIVE) {
+      this.particles.spawnPowerUpPickupBurst(x, y, PALETTE.amberBright);
+      this.audio.playRevive();
+    } else if (code === NET_EV_METEOR) {
+      const isFire = ev[4] === 1;
+      if (isFire) {
+        this.particles.spawnExplosion(x, y, (ev[3] ?? 46) * 1.1, PALETTE.ember, PALETTE.emberBright);
+      } else {
+        this.particles.spawnRockShatter(x, y, ev[3] ?? 46);
       }
       this.audio.playMeteorImpact(isFire);
-    } else if (ev.k === 'bfis') {
-      this.particles.spawnBurrowFissure(ev.x, ev.y, ev.a ?? ev.x, ev.b ?? ev.y);
+    } else if (code === NET_EV_DASH) {
+      this.particles.spawnDashBurst(x, y, (ev[3] ?? 100) / 100, (ev[4] ?? 0) / 100);
+      this.audio.playDash();
     }
   }
 
@@ -1533,36 +1923,84 @@ export class Game {
     const move = this.input.getMoveVector();
     const dash = this.input.consumeDash();
 
-    // Send Guest inputs at ~30Hz (and immediately on dash or significant direction change!)
-    this.netInputTimer -= dt;
-    const dirChanged = Math.abs(move.x - this.lastSentMx) > 0.08 || Math.abs(move.y - this.lastSentMy) > 0.08;
-    if (dash || dirChanged || this.netInputTimer <= 0) {
-      this.netInputTimer = 0.033;
-      this.lastSentMx = move.x;
-      this.lastSentMy = move.y;
-      this.net.send({
-        t: 'in',
-        mx: Math.round(move.x * 100) / 100,
-        my: Math.round(move.y * 100) / 100,
-        dash,
-      });
-    }
-
-    // Smooth 60 FPS entity interpolation from 28Hz Host snapshots
-    const blend = 1 - Math.exp(-22 * dt);
-    const p1T = this.guestPlayerTargets.get(1);
-    if (p1T) {
-      this.player.x = lerp(this.player.x, p1T.x, blend);
-      this.player.y = lerp(this.player.y, p1T.y, blend);
-      this.player.updateWeaponSlots();
-    }
+    // 1. Instant Client-Side Prediction for local Guest Player (P2) — ZERO input lag!
     if (this.player2) {
-      const p2T = this.guestPlayerTargets.get(2);
-      if (p2T) {
-        this.player2.x = lerp(this.player2.x, p2T.x, blend);
-        this.player2.y = lerp(this.player2.y, p2T.y, blend);
+      if (dash && this.player2.tryDash(move.x, move.y)) {
+        this.audio.playDash();
+        this.particles.spawnDashBurst(
+          this.player2.x,
+          this.player2.y,
+          this.player2.dashDirX,
+          this.player2.dashDirY
+        );
+        this.camera.addTrauma(0.06, this.player2.dashDirX, this.player2.dashDirY);
+      }
+
+      const emitP2Dust = this.player2.update(dt, move.x, move.y, this.arenaBounds);
+      if (emitP2Dust) {
+        this.particles.spawnFootstepDust(
+          this.player2.x,
+          this.player2.y,
+          this.player2.vx,
+          this.player2.vy
+        );
+      }
+
+      // Smoothly reconcile predicted P2 position against authoritative Host position
+      if (this.guestHasTargets) {
+        const errSq = distSq(this.player2.x, this.player2.y, this.guestP2Target.x, this.guestP2Target.y);
+        if (errSq > 165 * 165) {
+          this.player2.x = this.guestP2Target.x;
+          this.player2.y = this.guestP2Target.y;
+        } else if (errSq > 12 * 12) {
+          const isMovingInput = Math.abs(move.x) > 0.05 || Math.abs(move.y) > 0.05;
+          const corrRate = isMovingInput ? 7.5 : 14.0;
+          const corr = 1 - Math.exp(-corrRate * dt);
+          this.player2.x = lerp(this.player2.x, this.guestP2Target.x, corr);
+          this.player2.y = lerp(this.player2.y, this.guestP2Target.y, corr);
+        }
+        this.player2.clampToBounds(this.arenaBounds);
         this.player2.updateWeaponSlots();
       }
+    }
+
+    // 2. Send compact integer Guest inputs (movement via fast unreliable channel @20Hz, dash via reliable!)
+    this.netInputTimer -= dt;
+    const mxInt = Math.round(move.x * 100);
+    const myInt = Math.round(move.y * 100);
+    const dirChanged = Math.abs(mxInt - this.lastSentMx) >= 6 || Math.abs(myInt - this.lastSentMy) >= 6;
+    if (dash || dirChanged || this.netInputTimer <= 0) {
+      this.netInputTimer = 0.048;
+      this.lastSentMx = mxInt;
+      this.lastSentMy = myInt;
+      const pkt: NetPacket = { t: 'in', q: ++this.guestInputSeq, mx: mxInt, my: myInt, d: dash ? 1 : 0 };
+      if (dash) {
+        this.net.sendReliable(pkt);
+      } else {
+        this.net.sendFast(pkt);
+      }
+    }
+
+    // 3. Smooth 60 FPS Interpolation & Local Visual Animation for remote Host (P1), Clones, Enemies & Gems
+    const blend = 1 - Math.exp(-16 * dt);
+
+    if (this.guestHasTargets) {
+      const prevP1X = this.player.x;
+      const prevP1Y = this.player.y;
+      this.player.x = lerp(this.player.x, this.guestP1Target.x, blend);
+      this.player.y = lerp(this.player.y, this.guestP1Target.y, blend);
+      const p1StepSpeed = Math.hypot(this.player.x - prevP1X, this.player.y - prevP1Y) / Math.max(0.001, dt);
+      const p1StrideTarget = this.player.isMoving ? clamp(p1StepSpeed / 240, 0.25, 1) : 0;
+      this.player.strideAmount += (p1StrideTarget - this.player.strideAmount) * (1 - Math.exp(-14 * dt));
+      if (this.player.isMoving && !this.player.isDashing) {
+        this.player.walkPhase += (Math.max(120, p1StepSpeed) / 22) * dt * Math.PI * 0.72;
+        this.guestP1StepDustTimer -= dt;
+        if (this.guestP1StepDustTimer <= 0) {
+          this.guestP1StepDustTimer = 0.16;
+          this.particles.spawnFootstepDust(this.player.x, this.player.y, this.player.vx, this.player.vy);
+        }
+      }
+      this.player.updateWeaponSlots();
     }
 
     for (let i = 0; i < this.powerUps.clones.length; i++) {
@@ -1571,6 +2009,11 @@ export class Game {
       if (ct) {
         c.actor.x = lerp(c.actor.x, ct.x, blend);
         c.actor.y = lerp(c.actor.y, ct.y, blend);
+        const targetStr = c.actor.isMoving ? 0.85 : 0;
+        c.actor.strideAmount += (targetStr - c.actor.strideAmount) * (1 - Math.exp(-14 * dt));
+        if (c.actor.isMoving) {
+          c.actor.walkPhase += dt * 11;
+        }
         c.actor.updateWeaponSlots();
       }
     }
@@ -1579,15 +2022,81 @@ export class Game {
       const e = this.enemies[i];
       const et = this.guestEnemyTargets.get(e.id);
       if (et) {
+        const px = e.x;
+        const py = e.y;
         e.x = lerp(e.x, et.x, blend);
         e.y = lerp(e.y, et.y, blend);
+        const sp = Math.hypot(e.x - px, e.y - py) / Math.max(0.001, dt);
+        e.moveSpeedRatio = clamp(sp / Math.max(1, e.speed), 0, 1.35);
+      }
+      if (e.hitFlashTimer > 0) e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
+      if (e.squashTimer > 0) e.squashTimer = Math.max(0, e.squashTimer - dt);
+      if (e.spawnPopTimer > 0) e.spawnPopTimer = Math.max(0, e.spawnPopTimer - dt);
+      e.animPhase += dt * (4 + e.moveSpeedRatio * 9);
+      if (e.isFlying) {
+        e.wingPhase += dt * (e.archetype === 'drone' ? (e.state === 'prime' ? 68 : 52) : 38);
+      }
+      // Locally generate Burrower fissures & hopping pebbles (ZERO 'bfis' events over network!)
+      if (e.archetype === 'burrower' && e.state === 'burrowed') {
+        let prev = this.guestEnemyBurrowPrev.get(e.id);
+        if (!prev) {
+          prev = { x: e.x, y: e.y };
+          this.guestEnemyBurrowPrev.set(e.id, prev);
+        } else if (distSq(prev.x, prev.y, e.x, e.y) >= 18 * 18) {
+          this.particles.spawnBurrowFissure(prev.x, prev.y, e.x, e.y);
+          prev.x = e.x;
+          prev.y = e.y;
+        }
       }
     }
 
-    // Extrapolate fast projectiles cleanly between snapshots
+    // Smoothly interpolate XP gems
+    for (let i = 0; i < this.xpGems.length; i++) {
+      const g = this.xpGems[i];
+      const gt = this.guestGemTargets.get(g.id);
+      if (gt) {
+        g.x = lerp(g.x, gt.x, blend);
+        g.y = lerp(g.y, gt.y, blend);
+      }
+    }
+
+    // Extrapolate fast projectiles & advance local timers at 60 FPS between 20Hz snapshots!
     for (let i = 0; i < this.projectiles.length; i++) {
       this.projectiles[i].x += this.projectiles[i].vx * dt;
       this.projectiles[i].y += this.projectiles[i].vy * dt;
+    }
+    for (let i = 0; i < this.hazards.meteors.length; i++) {
+      const m = this.hazards.meteors[i];
+      m.elapsed = Math.min(m.duration, m.elapsed + dt);
+    }
+    for (let i = 0; i < this.waves.pendingBurrows.length; i++) {
+      const b = this.waves.pendingBurrows[i];
+      b.elapsed = Math.min(b.duration, b.elapsed + dt);
+    }
+    for (let i = 0; i < this.acidPuddles.length; i++) {
+      this.acidPuddles[i].lifetime = Math.max(0.05, this.acidPuddles[i].lifetime - dt);
+    }
+
+    // Locally decay & spawn Tracking Beam scorch trail on Guest!
+    for (let i = this.hazards.scorchTrail.length - 1; i >= 0; i--) {
+      const sc = this.hazards.scorchTrail[i];
+      sc.lifetime -= dt;
+      if (sc.lifetime <= 0) this.hazards.scorchTrail.splice(i, 1);
+    }
+    if (this.hazards.beam.phase === 'active') {
+      this.guestBeamScorchTimer -= dt;
+      if (this.guestBeamScorchTimer <= 0) {
+        this.guestBeamScorchTimer = 0.05;
+        this.hazards.scorchTrail.push({
+          x: this.hazards.beam.x,
+          y: this.hazards.beam.y,
+          radius: this.hazards.beam.radius * 0.9,
+          lifetime: 1.2,
+          maxLifetime: 1.2,
+        });
+        if (this.hazards.scorchTrail.length > 36) this.hazards.scorchTrail.shift();
+        this.particles.spawnLaserSparks(this.hazards.beam.x, this.hazards.beam.y);
+      }
     }
 
     this.particles.update(dt);
@@ -1827,6 +2336,15 @@ export class Game {
           this.player.dashDirY
         );
         this.camera.addTrauma(0.06, this.player.dashDirX, this.player.dashDirY);
+        if (this.net.role === 'host' && this.net.isConnected && this.pendingNetEvents.length < 14) {
+          this.pendingNetEvents.push([
+            NET_EV_DASH,
+            Math.round(this.player.x),
+            Math.round(this.player.y),
+            Math.round(this.player.dashDirX * 100),
+            Math.round(this.player.dashDirY * 100),
+          ]);
+        }
       }
     }
 
@@ -1917,7 +2435,7 @@ export class Game {
         this.triggerWaveClear();
         this.pushHudUpdate();
         if (this.net.role === 'host' && this.net.isConnected) {
-          this.broadcastHostSnapshot();
+          this.broadcastHostSnapshot(true);
         }
         return;
       }
@@ -2031,12 +2549,12 @@ export class Game {
     this.camera.update(dt, this.player.x, this.player.y, move.x, move.y, this.arenaBounds);
     this.pushHudUpdate();
 
-    // Stream 28Hz snapshot to Guest when hosting Co-op
+    // Stream compact 20Hz snapshot on unreliable non-blocking fast channel!
     if (this.net.role === 'host' && this.net.isConnected) {
       this.netSnapTimer -= dt;
       if (this.netSnapTimer <= 0) {
         this.netSnapTimer = 1 / COOP_CONFIG.snapshotRateHz;
-        this.broadcastHostSnapshot();
+        this.broadcastHostSnapshot(false);
       }
     }
   }
@@ -2079,8 +2597,8 @@ export class Game {
       this.audio.playBurrowDig();
       this.particles.spawnDustPuff(event.x, event.y, 0, -1, true);
     } else if (event.type === 'burrow_trail') {
+      // Guest generates burrow fissures & hopping pebbles locally while interpolating burrowed enemies!
       this.particles.spawnBurrowFissure(event.x1, event.y1, event.x2, event.y2);
-      combatCtx.onNetVfx?.('bfis', event.x1, event.y1, event.x2, event.y2);
     } else if (event.type === 'burrow_emerge') {
       this.audio.playBurrowEmerge();
       this.particles.spawnBurrowErupt(event.x, event.y);
@@ -2206,6 +2724,8 @@ export class Game {
     }
 
     const localPl = this.getLocalPlayer();
+    const isGuest = this.net.role === 'guest';
+    const currentWave = isGuest ? this.guestWaveNumber : this.waves.currentWave;
     this.renderer.render(this.ctx, this.camera, {
       time: this.elapsedTime,
       bounds: this.arenaBounds,
@@ -2226,6 +2746,8 @@ export class Game {
       damageVignetteAlpha: this.damageVignetteAlpha,
       isMenuPreview: this.state === 'MENU',
       localPlayerId: localPl.playerId,
+      wave: currentWave,
+      isGuest,
     });
   }
 
