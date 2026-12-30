@@ -26,6 +26,7 @@ import { Enemy, EnemyActionEvent } from '../entities/Enemy';
 import { Player } from '../entities/Player';
 import { AcidPuddle, Projectile } from '../entities/Projectile';
 import { XpGem } from '../entities/XpGem';
+import { ArenaSystem } from '../systems/ArenaSystem';
 import { CollisionCallbacks, CollisionSystem } from '../systems/CollisionSystem';
 import { CombatContext, CombatSystem } from '../systems/CombatSystem';
 import { HazardSystem, SkyMeteor } from '../systems/HazardSystem';
@@ -133,6 +134,7 @@ export class Game {
   private readonly collision: CollisionSystem;
   public readonly waves: WaveSystem;
   public readonly hazards: HazardSystem;
+  public readonly arena: ArenaSystem;
   public readonly powerUps: PowerUpSystem;
   public readonly net: NetworkSystem;
 
@@ -251,6 +253,7 @@ export class Game {
     this.collision = new CollisionSystem();
     this.waves = new WaveSystem();
     this.hazards = new HazardSystem();
+    this.arena = new ArenaSystem();
     this.powerUps = new PowerUpSystem();
 
     this.player = new Player(ARENA_CONFIG.width * 0.5, ARENA_CONFIG.height * 0.5, 'host', 1);
@@ -764,6 +767,9 @@ export class Game {
 
     const waveDef = this.waves.startWave(1, coop);
     this.setArenaScaleImmediate(waveDef.arenaScale);
+    this.arena.resetRun();
+    this.arena.configureForWave(1, this.arenaBounds);
+    this.renderer.invalidateArenaCache();
     this.hazards.configureForWave(waveDef.hazards, coop);
     this.powerUps.resetForWave();
 
@@ -1106,6 +1112,16 @@ export class Game {
     const nextDef = this.waves.startWave(this.waves.currentWave + 1, this.isCoopActive);
     this.hazards.configureForWave(nextDef.hazards, this.isCoopActive);
     this.beginArenaShrink(nextDef.arenaScale);
+    this.arena.configureForWave(nextDef.wave, computeArenaBounds(nextDef.arenaScale));
+    const safeP1 = this.arena.getSafeSpawnPoint(this.player.x, this.player.y, this.player.radius, this.arenaBounds);
+    this.player.x = safeP1.x;
+    this.player.y = safeP1.y;
+    if (this.player2) {
+      const safeP2 = this.arena.getSafeSpawnPoint(this.player2.x, this.player2.y, this.player2.radius, this.arenaBounds);
+      this.player2.x = safeP2.x;
+      this.player2.y = safeP2.y;
+    }
+    this.renderer.invalidateArenaCache();
     this.camera.snapTo(this.player.x, this.player.y, this.arenaBounds);
 
     this.setState('PLAYING');
@@ -3125,9 +3141,54 @@ export class Game {
       // 5. Multi-Weapon Auto-Combat for all living players
       this.combat.update(dt, combatCtx);
 
-      // 6. Projectiles & Shards Kinematics
+      // 6. Projectiles & Shards Kinematics (+ static rock pillar blocking!)
       for (let i = 0; i < this.projectiles.length; i++) {
-        this.projectiles[i].update(dt, this.arenaBounds);
+        const proj = this.projectiles[i];
+        proj.update(dt, this.arenaBounds);
+        if (proj.alive && this.arena.isPointBlocked(proj.x, proj.y, proj.radius * 0.45)) {
+          proj.alive = false;
+          this.particles.spawnDustPuff(proj.x, proj.y, -proj.vx, -proj.vy, false);
+        }
+      }
+      // Resolve static arena rock pillars/corners for players & enemies
+      for (let p = 0; p < players.length; p++) {
+        const pl = players[p];
+        const res = this.arena.resolveStaticObstacles(pl.x, pl.y, pl.radius, this.arenaBounds);
+        pl.x = res.x;
+        pl.y = res.y;
+      }
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (!e.alive || e.isFlying || e.state === 'burrowed' || e.state === 'boss_tunnel') continue;
+        const res = this.arena.resolveStaticObstacles(e.x, e.y, e.radius, this.arenaBounds);
+        e.x = res.x;
+        e.y = res.y;
+      }
+      // Hazard Pits damage players and slow/damage normal enemies!
+      if (this.arena.hazardPits.length > 0) {
+        this.arena.pitDamageTickTimer -= dt;
+        const doTick = this.arena.pitDamageTickTimer <= 0;
+        if (doTick) this.arena.pitDamageTickTimer = 0.45;
+        for (let p = 0; p < players.length; p++) {
+          const pl = players[p];
+          if (!pl.isAlive || pl.isInvulnerable) continue;
+          const pit = this.arena.isPointInHazardPit(pl.x, pl.y, pl.radius * 0.3);
+          if (pit && doTick) {
+            this.collision.applyDamageToPlayer(pl, 9, pit.x, pit.y, combatCtx, collisionCallbacks);
+          }
+        }
+        for (let i = 0; i < this.enemies.length; i++) {
+          const e = this.enemies[i];
+          if (!e.alive || e.isFlying || e.isBoss) continue;
+          const pit = this.arena.isPointInHazardPit(e.x, e.y, e.radius * 0.25);
+          if (pit) {
+            e.vx *= 0.82;
+            e.vy *= 0.82;
+            if (doTick) {
+              this.combat.damageEnemy(e, 8, 0, 0, 0, combatCtx, pit.kind === 'lava' ? PALETTE.emberBright : PALETTE.venomBright, 0.85);
+            }
+          }
+        }
       }
       for (let i = 0; i < this.xpGems.length; i++) {
         const gem = this.xpGems[i];
@@ -3586,6 +3647,7 @@ export class Game {
       localPlayerId: localPl.playerId,
       wave: currentWave,
       isGuest,
+      arena: this.arena,
     });
   }
 

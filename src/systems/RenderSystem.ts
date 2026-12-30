@@ -13,6 +13,7 @@ import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
 import { AcidPuddle, Projectile } from '../entities/Projectile';
 import { XpGem } from '../entities/XpGem';
+import { ArenaSystem, BiomePalette } from './ArenaSystem';
 import {
   drawCartoonEnemyLocal,
   drawCartoonProjectile,
@@ -49,6 +50,7 @@ export interface RenderWorldState {
   localPlayerId: 1 | 2;
   wave: number;
   isGuest: boolean;
+  arena?: ArenaSystem;
 }
 
 const WALL_SLAB_DEPTH = 460;
@@ -137,14 +139,19 @@ export class RenderSystem {
     this.cachedArenaScale = -1;
   }
 
-  private ensureArenaCache(bounds: ArenaBounds, wave: number, time: number, isGuest: boolean): void {
-    // Exact integer bounds + wave key: if neither wave nor arenaBounds changed, NEVER re-bake!
-    const boundsKey = `${wave}:${Math.round(bounds.left)},${Math.round(bounds.top)},${Math.round(bounds.right)},${Math.round(bounds.bottom)}`;
+  private ensureArenaCache(
+    bounds: ArenaBounds,
+    wave: number,
+    time: number,
+    isGuest: boolean,
+    arena?: ArenaSystem
+  ): void {
+    // Exact integer bounds + wave + layout + biome key: NEVER re-bake unnecessarily!
+    const layoutKey = arena ? `${arena.layout}:${arena.biome}` : 'open:fungal';
+    const boundsKey = `${wave}:${layoutKey}:${Math.round(bounds.left)},${Math.round(bounds.top)},${Math.round(bounds.right)},${Math.round(bounds.bottom)}`;
     if (boundsKey === this.cachedBoundsKey) return;
 
     const diff = Math.abs(bounds.scale - this.cachedArenaScale);
-    // On Guest: only bake when bounds actually changed by >2px or wave changed (never mid-packet jitter).
-    // On Host: during active shrink animation, throttle mid-shrink re-bake to ~12Hz.
     if (!isGuest && this.cachedArenaScale > 0 && diff < 0.045 && time - this.lastBakeTime < 0.085) {
       return;
     }
@@ -159,7 +166,7 @@ export class RenderSystem {
     const ch = this.arenaCacheCanvas.height;
 
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.fillStyle = PALETTE.wallOuter;
+    c.fillStyle = arena ? arena.getPalette().wallOuter : PALETTE.wallOuter;
     c.fillRect(0, 0, cw, ch);
 
     c.save();
@@ -171,19 +178,154 @@ export class RenderSystem {
       c.fillRect(-CACHE_PAD_X, -CACHE_PAD_Y, cw, ch);
     }
 
-    // 2. Clipped clean matte playable floor + soft inner wall shadow
+    // 2. Clipped clean matte playable floor + Biome tint + static fissures + soft inner wall shadow
     c.save();
     c.beginPath();
     c.rect(bounds.left - 8, bounds.top - 8, bounds.width + 16, bounds.height + 16);
     c.clip();
     c.drawImage(this.floorCanvas, 0, 0);
+    if (arena && arena.biome !== 'fungal') {
+      this.drawBiomeOverlayIntoCache(c, bounds, arena.getPalette());
+    }
     this.drawInnerWallShadow(c, bounds);
     c.restore();
 
     // 3. Layered closing rocky cave walls & corner crags
     this.drawClosingCaveWalls(c, bounds);
 
+    // 4. Static Arena Layout: Hazard Pits & Rock Pillars/Corner Blocks (baked ONCE per wave!)
+    if (arena) {
+      this.drawStaticLayoutIntoCache(c, arena);
+    }
+
     c.restore();
+  }
+
+  private drawBiomeOverlayIntoCache(
+    c: CanvasRenderingContext2D,
+    bounds: ArenaBounds,
+    pal: BiomePalette
+  ): void {
+    // Subtle flat matte tint over stone floor (no gradients/neon)
+    c.fillStyle = pal.id === 'ember' ? 'rgba(92, 28, 16, 0.28)' : 'rgba(18, 56, 44, 0.30)';
+    c.fillRect(bounds.left, bounds.top, bounds.width, bounds.height);
+
+    // Muted glowing magma or venom cracks drawn flat with dark ink casing
+    c.save();
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    const cx = (bounds.left + bounds.right) * 0.5;
+    const cy = (bounds.top + bounds.bottom) * 0.5;
+    const branches = 6;
+    for (let i = 0; i < branches; i++) {
+      const a = (i / branches) * Math.PI * 2 + 0.35;
+      const sx = cx + Math.cos(a) * (bounds.width * 0.22);
+      const sy = cy + Math.sin(a) * (bounds.height * 0.22);
+      const mx = sx + Math.cos(a + 0.3) * 90;
+      const my = sy + Math.sin(a + 0.3) * 70;
+      const ex = mx + Math.cos(a - 0.25) * 110;
+      const ey = my + Math.sin(a - 0.25) * 85;
+
+      c.strokeStyle = PALETTE.outline;
+      c.lineWidth = 8.5;
+      c.beginPath();
+      c.moveTo(sx, sy);
+      c.lineTo(mx, my);
+      c.lineTo(ex, ey);
+      c.stroke();
+
+      c.strokeStyle = pal.crackColor;
+      c.lineWidth = 3.8;
+      c.beginPath();
+      c.moveTo(sx, sy);
+      c.lineTo(mx, my);
+      c.lineTo(ex, ey);
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  private drawStaticLayoutIntoCache(c: CanvasRenderingContext2D, arena: ArenaSystem): void {
+    const pal = arena.getPalette();
+
+    // Draw fixed Hazard Pits (lava/venom pools)
+    for (let i = 0; i < arena.hazardPits.length; i++) {
+      const pit = arena.hazardPits[i];
+      const isLava = pit.kind === 'lava';
+      c.save();
+      c.translate(pit.x, pit.y);
+
+      // Thick black ink border rim
+      c.fillStyle = PALETTE.outline;
+      c.beginPath();
+      c.ellipse(0, 0, pit.rx + 7, pit.ry + 7, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Matte rocky lip
+      c.fillStyle = pal.rockShadow;
+      c.beginPath();
+      c.ellipse(0, 0, pit.rx + 3, pit.ry + 3, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Inner pool base
+      c.fillStyle = isLava ? '#a83419' : '#2d6e35';
+      c.beginPath();
+      c.ellipse(0, 0, pit.rx - 4, pit.ry - 4, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Flat inner molten/venom highlight blob
+      c.fillStyle = isLava ? '#d96b27' : '#59a64c';
+      c.beginPath();
+      c.ellipse(-pit.rx * 0.14, -pit.ry * 0.12, pit.rx * 0.58, pit.ry * 0.52, -0.2, 0, Math.PI * 2);
+      c.fill();
+
+      c.restore();
+    }
+
+    // Draw static Rock Pillars & Cross Corner Blocks with thick 3.5px black ink outline
+    for (let i = 0; i < arena.pillars.length; i++) {
+      const p = arena.pillars[i];
+      c.save();
+      c.translate(p.x, p.y);
+
+      // Flat drop shadow
+      c.fillStyle = 'rgba(11, 10, 12, 0.36)';
+      c.beginPath();
+      c.ellipse(0, p.radius * 0.18 + 8, p.radius + 6, p.radius * 0.94, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Base rock body
+      c.fillStyle = pal.rockShadow;
+      c.strokeStyle = PALETTE.outline;
+      c.lineWidth = 4.2;
+      c.beginPath();
+      c.arc(0, 0, p.radius, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+
+      // Mid stone cap
+      c.fillStyle = pal.rockFill;
+      c.strokeStyle = PALETTE.outline;
+      c.lineWidth = 3.0;
+      c.beginPath();
+      c.arc(0, -p.radius * 0.1, p.radius * 0.86, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+
+      // Flat highlight bevel
+      c.fillStyle = pal.rockHighlight;
+      c.beginPath();
+      c.ellipse(-p.radius * 0.22, -p.radius * 0.26, p.radius * 0.42, p.radius * 0.28, -0.4, 0, Math.PI * 2);
+      c.fill();
+
+      // Small moss/ember accent patch
+      c.fillStyle = pal.mossHi;
+      c.beginPath();
+      c.ellipse(p.radius * 0.28, -p.radius * 0.18, p.radius * 0.2, p.radius * 0.13, 0.5, 0, Math.PI * 2);
+      c.fill();
+
+      c.restore();
+    }
   }
 
   public render(ctx: CanvasRenderingContext2D, camera: Camera, world: RenderWorldState): void {
@@ -191,12 +333,12 @@ export class RenderSystem {
     const h = camera.viewportHeight;
     const { bounds } = world;
 
-    // Bake Offscreen Static Arena Cache strictly when wave or arenaBounds actually change!
-    this.ensureArenaCache(bounds, world.wave, world.time, world.isGuest);
+    // Bake Offscreen Static Arena Cache strictly when wave, layout, biome or arenaBounds actually change!
+    this.ensureArenaCache(bounds, world.wave, world.time, world.isGuest, world.arena);
 
     // Screen-space base fill
     camera.resetTransform(ctx);
-    ctx.fillStyle = PALETTE.voidBg;
+    ctx.fillStyle = world.arena ? world.arena.getPalette().wallOuter : PALETTE.voidBg;
     ctx.fillRect(0, 0, w, h);
 
     // Enter world space

@@ -61,6 +61,24 @@ export interface ArenaBounds {
   scale: number;
 }
 
+export type ArenaLayout = 'open' | 'pillars' | 'cross' | 'pits';
+export type BiomeId = 'fungal' | 'ember' | 'venom';
+
+export interface ArenaPillar {
+  x: number;
+  y: number;
+  radius: number;
+  kind: 'pillar' | 'corner';
+}
+
+export interface ArenaHazardPit {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  kind: 'lava' | 'venom';
+}
+
 export type EnemyArchetypeId =
   | 'swarmer'
   | 'charger'
