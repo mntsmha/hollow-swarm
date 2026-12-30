@@ -179,6 +179,22 @@ export interface TranslationBundle {
   };
   portraitHint: string;
   enemies: Record<EnemyArchetypeId, string>;
+  elites: {
+    shielded: string;
+    splitter: string;
+    sniper: string;
+  };
+  layouts: {
+    open: string;
+    pillars: string;
+    cross: string;
+    pits: string;
+  };
+  biomes: {
+    fungal: string;
+    ember: string;
+    venom: string;
+  };
   weapons: Record<WeaponId, string>;
   weaponStats: {
     damage: (n: number) => string;
@@ -361,6 +377,22 @@ const AR: TranslationBundle = {
     flyer: 'دبور الجمر',
     drone: 'الدرون المفخّخ',
     boss_brood_queen: 'ملكة الخنافس المدرّعة',
+  },
+  elites: {
+    shielded: 'نخبة مدرّعة',
+    splitter: 'نخبة منقسمة',
+    sniper: 'نخبة قنّاصة',
+  },
+  layouts: {
+    open: 'ساحة مفتوحة',
+    pillars: 'ساحة الأعمدة',
+    cross: 'ممر الصليب',
+    pits: 'الحُفر الخطرة',
+  },
+  biomes: {
+    fungal: 'الأعماق الفطرية',
+    ember: 'أعماق الجمر',
+    venom: 'أعماق السم',
   },
   weapons: {
     mushroom_spear: 'عصا فطرية',
@@ -678,6 +710,22 @@ const EN: TranslationBundle = {
     flyer: 'Ember Flyer',
     drone: 'Blast Drone',
     boss_brood_queen: 'Brood Queen',
+  },
+  elites: {
+    shielded: 'Shielded Elite',
+    splitter: 'Splitter Elite',
+    sniper: 'Sniper Elite',
+  },
+  layouts: {
+    open: 'Open Arena',
+    pillars: 'Four Pillars',
+    cross: 'Cross Corridor',
+    pits: 'Hazard Pits',
+  },
+  biomes: {
+    fungal: 'Fungal Depths',
+    ember: 'Ember Depths',
+    venom: 'Venom Depths',
   },
   weapons: {
     mushroom_spear: 'Shroom Spear',
