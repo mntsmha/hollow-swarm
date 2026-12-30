@@ -1,31 +1,36 @@
 import { EnemyArchetypeId, UpgradeId, WeaponId } from '../core/types';
 
+const SPRITE_VERSION = 'v07';
+
 const ENEMY_SPRITE_URLS: Record<EnemyArchetypeId, string> = {
-  swarmer: './assets/sprites/enemy_swarmer.png',
-  charger: './assets/sprites/enemy_charger.png',
-  spitter: './assets/sprites/enemy_spitter.png',
+  swarmer: `./assets/sprites/enemy_swarmer.png?${SPRITE_VERSION}`,
+  charger: `./assets/sprites/enemy_charger.png?${SPRITE_VERSION}`,
+  spitter: `./assets/sprites/enemy_spitter.png?${SPRITE_VERSION}`,
+  burrower: `./assets/sprites/enemy_burrower.png?${SPRITE_VERSION}`,
+  flyer: `./assets/sprites/enemy_flyer.png?${SPRITE_VERSION}`,
+  drone: `./assets/sprites/enemy_drone.png?${SPRITE_VERSION}`,
 };
 
 const WEAPON_SPRITE_URLS: Record<WeaponId, string> = {
-  mushroom_spear: './assets/sprites/weapon_mushroom_spear.png',
-  bone_scythe: './assets/sprites/weapon_bone_scythe.png',
-  fast_claw: './assets/sprites/weapon_fast_claw.png',
-  ember_launcher: './assets/sprites/weapon_ember_launcher.png',
-  spine_shooter: './assets/sprites/weapon_spine_shooter.png',
-  venom_wand: './assets/sprites/weapon_venom_wand.png',
+  mushroom_spear: `./assets/sprites/weapon_mushroom_spear.png?${SPRITE_VERSION}`,
+  bone_scythe: `./assets/sprites/weapon_bone_scythe.png?${SPRITE_VERSION}`,
+  fast_claw: `./assets/sprites/weapon_fast_claw.png?${SPRITE_VERSION}`,
+  ember_launcher: `./assets/sprites/weapon_ember_launcher.png?${SPRITE_VERSION}`,
+  spine_shooter: `./assets/sprites/weapon_spine_shooter.png?${SPRITE_VERSION}`,
+  venom_wand: `./assets/sprites/weapon_venom_wand.png?${SPRITE_VERSION}`,
 };
 
 const UPGRADE_SPRITE_URLS: Record<UpgradeId, string> = {
-  attack_speed: './assets/sprites/upgrade_attack_speed.png',
-  max_hp: './assets/sprites/upgrade_max_hp.png',
-  melee_power: './assets/sprites/upgrade_melee_power.png',
-  ranged_power: './assets/sprites/upgrade_ranged_power.png',
-  swift_legs: './assets/sprites/upgrade_swift_legs.png',
-  shard_magnet: './assets/sprites/upgrade_shard_magnet.png',
-  piercing_shots: './assets/sprites/upgrade_piercing_shots.png',
-  all_damage: './assets/sprites/upgrade_all_damage.png',
-  heal_potion: './assets/sprites/upgrade_heal_potion.png',
-  reach_boost: './assets/sprites/upgrade_reach_boost.png',
+  attack_speed: `./assets/sprites/upgrade_attack_speed.png?${SPRITE_VERSION}`,
+  max_hp: `./assets/sprites/upgrade_max_hp.png?${SPRITE_VERSION}`,
+  melee_power: `./assets/sprites/upgrade_melee_power.png?${SPRITE_VERSION}`,
+  ranged_power: `./assets/sprites/upgrade_ranged_power.png?${SPRITE_VERSION}`,
+  swift_legs: `./assets/sprites/upgrade_swift_legs.png?${SPRITE_VERSION}`,
+  shard_magnet: `./assets/sprites/upgrade_shard_magnet.png?${SPRITE_VERSION}`,
+  piercing_shots: `./assets/sprites/upgrade_piercing_shots.png?${SPRITE_VERSION}`,
+  all_damage: `./assets/sprites/upgrade_all_damage.png?${SPRITE_VERSION}`,
+  heal_potion: `./assets/sprites/upgrade_heal_potion.png?${SPRITE_VERSION}`,
+  reach_boost: `./assets/sprites/upgrade_reach_boost.png?${SPRITE_VERSION}`,
 };
 
 export function getWeaponSpriteUrl(id: WeaponId): string {

@@ -1,5 +1,4 @@
-import { ProjectileStyle } from '../core/types';
-import { ARENA_CONFIG } from '../data/config';
+import { ArenaBounds, ProjectileStyle } from '../core/types';
 
 export type ProjectileOwner = 'player' | 'enemy';
 
@@ -74,7 +73,7 @@ export class Projectile {
     this.angle = Math.atan2(init.vy, init.vx);
   }
 
-  public update(dt: number): void {
+  public update(dt: number, bounds: ArenaBounds): void {
     if (!this.alive) return;
     this.prevX = this.x;
     this.prevY = this.y;
@@ -84,10 +83,10 @@ export class Projectile {
     this.lifetime -= dt;
 
     const hitWall =
-      this.x < ARENA_CONFIG.wallPadding - 6 ||
-      this.x > ARENA_CONFIG.width - ARENA_CONFIG.wallPadding + 6 ||
-      this.y < ARENA_CONFIG.wallPadding - 6 ||
-      this.y > ARENA_CONFIG.height - ARENA_CONFIG.wallPadding + 6;
+      this.x < bounds.left - 6 ||
+      this.x > bounds.right + 6 ||
+      this.y < bounds.top - 6 ||
+      this.y > bounds.bottom + 6;
 
     if (this.lifetime <= 0 || hitWall) {
       this.alive = false;

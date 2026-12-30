@@ -369,7 +369,7 @@ export class UIManager {
       if (w) {
         const def = WEAPONS[w.weaponId];
         const tierColor = TIER_COLORS[Math.max(0, Math.min(3, w.tier - 1))];
-        const refund = Math.max(8, Math.round(def.baseCost * w.tier * 0.55));
+        const refund = Math.max(8, Math.round(def.baseCost * w.tier * 0.45));
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'weapon-slot-box filled';

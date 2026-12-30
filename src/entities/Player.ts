@@ -1,5 +1,13 @@
-import { UpgradeId, WeaponId, WeaponInstance, clamp, normalize, wrapAngleDiff } from '../core/types';
-import { ARENA_CONFIG, PLAYER_CONFIG } from '../data/config';
+import {
+  ArenaBounds,
+  UpgradeId,
+  WeaponId,
+  WeaponInstance,
+  clamp,
+  normalize,
+  wrapAngleDiff,
+} from '../core/types';
+import { PLAYER_CONFIG } from '../data/config';
 import { WEAPONS, getWeaponTierCooldown, getWeaponTierDamage } from '../data/weapons';
 
 export interface LevelUpResult {
@@ -66,20 +74,21 @@ export class Player {
     const atk = this.getUpgradeStacks('attack_speed');
     const reach = this.getUpgradeStacks('reach_boost');
     const allDmg = this.getUpgradeStacks('all_damage');
-    return Math.max(0.55, 1 + atk * 0.15 + reach * 0.1 - allDmg * 0.05);
+    const lvlBonus = (this.level - 1) * 0.04;
+    return Math.max(0.55, 1 + atk * 0.15 + reach * 0.1 - allDmg * 0.05 + lvlBonus);
   }
 
   public get meleeDamageMult(): number {
     const mp = this.getUpgradeStacks('melee_power');
     const ad = this.getUpgradeStacks('all_damage');
-    const lvl = 1 + (this.level - 1) * 0.05;
+    const lvl = 1 + (this.level - 1) * 0.08;
     return (1 + mp * 0.25 + ad * 0.2) * lvl;
   }
 
   public get rangedDamageMult(): number {
     const rp = this.getUpgradeStacks('ranged_power');
     const ad = this.getUpgradeStacks('all_damage');
-    const lvl = 1 + (this.level - 1) * 0.05;
+    const lvl = 1 + (this.level - 1) * 0.08;
     return (1 + rp * 0.25 + ad * 0.2) * lvl;
   }
 
@@ -98,7 +107,8 @@ export class Player {
   public get moveSpeed(): number {
     const swift = this.getUpgradeStacks('swift_legs');
     const heavy = this.getUpgradeStacks('melee_power');
-    return PLAYER_CONFIG.moveSpeed * Math.max(0.72, 1 + swift * 0.14 - heavy * 0.04);
+    const lvlBonus = Math.min(0.2, (this.level - 1) * 0.025);
+    return PLAYER_CONFIG.moveSpeed * Math.max(0.72, 1 + swift * 0.14 - heavy * 0.04 + lvlBonus);
   }
 
   public get dashCooldownDuration(): number {
@@ -206,7 +216,7 @@ export class Player {
     const removed = this.weapons.splice(idx, 1)[0];
     this.updateWeaponSlots();
     const def = WEAPONS[removed.weaponId];
-    return Math.max(8, Math.round(def.baseCost * removed.tier * 0.55));
+    return Math.max(8, Math.round(def.baseCost * removed.tier * 0.45));
   }
 
   public applyUpgrade(id: UpgradeId): number {
@@ -284,10 +294,15 @@ export class Player {
     return true;
   }
 
+  public clampToBounds(bounds: ArenaBounds): void {
+    this.x = clamp(this.x, bounds.left + this.radius, bounds.right - this.radius);
+    this.y = clamp(this.y, bounds.top + this.radius, bounds.bottom - this.radius);
+  }
+
   /**
    * Returns true if a tiny cartoon footstep dust puff should be emitted on this tick.
    */
-  public update(dt: number, moveX: number, moveY: number): boolean {
+  public update(dt: number, moveX: number, moveY: number, bounds: ArenaBounds): boolean {
     if (this.invulnTimer > 0) {
       this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     }
@@ -328,10 +343,7 @@ export class Player {
 
     this.x += this.vx * dt;
     this.y += this.vy * dt;
-
-    const pad = ARENA_CONFIG.wallPadding + this.radius;
-    this.x = clamp(this.x, pad, ARENA_CONFIG.width - pad);
-    this.y = clamp(this.y, pad, ARENA_CONFIG.height - pad);
+    this.clampToBounds(bounds);
 
     const speedMag = Math.hypot(this.vx, this.vy);
     const targetStride = this.isDashing ? 0.35 : clamp(speedMag / Math.max(1, this.moveSpeed), 0, 1);
@@ -367,7 +379,7 @@ export class Player {
   public addXpAndShards(rawXp: number, rawShards: number): LevelUpResult {
     const mult = this.xpAndShardMult;
     const gainedXp = Math.max(1, Math.round(rawXp * mult));
-    const gainedShards = Math.max(1, Math.round(rawShards * mult));
+    const gainedShards = rawShards > 0 ? Math.max(1, Math.round(rawShards * mult)) : 0;
 
     this.shards += gainedShards;
     this.xp += gainedXp;
@@ -380,8 +392,9 @@ export class Player {
       this.xpToNext = Math.round(
         PLAYER_CONFIG.baseXpToLevel * Math.pow(PLAYER_CONFIG.xpLevelGrowth, this.level - 1)
       );
-      this.maxHp += 4;
-      this.hp = Math.min(this.maxHp, this.hp + 10);
+      // Tangible free mushroom stat reward on every Level Up (+8 Max HP, +18 Heal, +8% DMG, +4% ATK SPD, +2.5% Move SPD)
+      this.maxHp += 8;
+      this.hp = Math.min(this.maxHp, this.hp + 18);
     }
 
     return {

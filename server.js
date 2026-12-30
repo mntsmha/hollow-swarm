@@ -58,9 +58,15 @@ const server = http.createServer((req, res) => {
       res.end('Internal Server Error');
       return;
     }
+    const isHashedBundle = /-[A-Za-z0-9_-]{8,}\.(js|css)$/i.test(safePath);
     res.writeHead(200, {
       'Content-Type': contentType,
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
+      'Cache-Control':
+        ext === '.html'
+          ? 'no-cache'
+          : isHashedBundle
+            ? 'public, max-age=31536000, immutable'
+            : 'public, max-age=0, must-revalidate',
     });
     res.end(content);
   });

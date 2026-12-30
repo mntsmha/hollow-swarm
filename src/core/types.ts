@@ -11,7 +11,23 @@ export type GameState =
   | 'PAUSED'
   | 'GAMEOVER';
 
-export type EnemyArchetypeId = 'swarmer' | 'charger' | 'spitter';
+export interface ArenaBounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+  scale: number;
+}
+
+export type EnemyArchetypeId =
+  | 'swarmer'
+  | 'charger'
+  | 'spitter'
+  | 'burrower'
+  | 'flyer'
+  | 'drone';
 
 export type EnemyBehaviorState =
   | 'chase'
@@ -19,13 +35,23 @@ export type EnemyBehaviorState =
   | 'charge'
   | 'recover'
   | 'aim'
-  | 'retreat';
+  | 'retreat'
+  | 'burrow_dive'
+  | 'burrowed'
+  | 'burrow_warn'
+  | 'prime';
 
 export type WeaponKind = 'melee' | 'ranged';
 
 export type MeleeStyle = 'thrust' | 'sweep' | 'slash';
 
-export type ProjectileStyle = 'ember' | 'spine' | 'venom' | 'enemy_acid';
+export type ProjectileStyle =
+  | 'ember'
+  | 'spine'
+  | 'venom'
+  | 'enemy_acid'
+  | 'enemy_ember'
+  | 'enemy_pebble';
 
 export type WeaponId =
   | 'mushroom_spear'
@@ -117,6 +143,7 @@ export interface EnemyDefinition {
   shardValue: number;
   xpTier: 'small' | 'medium' | 'large';
   knockbackResist: number;
+  isFlying?: boolean;
   bodyColor: string;
   highlightColor: string;
   shadeColor: string;
@@ -139,6 +166,29 @@ export interface EnemyDefinition {
   acidPuddleRadius?: number;
   acidPuddleDuration?: number;
   acidPuddleDps?: number;
+  // Burrower-specific params
+  burrowSurfaceDuration?: number;
+  burrowDiveDuration?: number;
+  burrowSpeedMult?: number;
+  burrowMaxDuration?: number;
+  burrowWarnDuration?: number;
+  burrowEmergeRange?: number;
+  burrowEmergeDamage?: number;
+  burrowPebbleSpeed?: number;
+  burrowPebbleDamage?: number;
+  // Ember Flyer-specific params
+  emberWindup?: number;
+  emberCooldown?: number;
+  emberProjectileSpeed?: number;
+  emberProjectileDamage?: number;
+  // Kamikaze Drone-specific params
+  droneAccelRate?: number;
+  droneMaxSpeedMult?: number;
+  droneTriggerRange?: number;
+  dronePrimeDuration?: number;
+  droneBlastRadius?: number;
+  droneBlastPlayerDamage?: number;
+  droneBlastEnemyDamage?: number;
 }
 
 export interface UpgradeDefinition {
@@ -173,6 +223,37 @@ export interface WaveLiveCaps {
   maxTotal: number;
   maxChargers: number;
   maxSpitters: number;
+  maxBurrowers: number;
+  maxFlyers: number;
+  maxDrones: number;
+}
+
+export interface MeteorHazardConfig {
+  intervalMin: number;
+  intervalMax: number;
+  countMin: number;
+  countMax: number;
+  fireChance: number;
+  radius: number;
+  rockDamage: number;
+  fireDamage: number;
+  telegraphDuration: number;
+}
+
+export interface TrackingBeamHazardConfig {
+  initialDelay: number;
+  cooldown: number;
+  telegraphDuration: number;
+  activeDuration: number;
+  beamRadius: number;
+  trackSpeed: number;
+  tickDamage: number;
+  tickInterval: number;
+}
+
+export interface WaveHazardConfig {
+  meteors?: MeteorHazardConfig;
+  trackingBeam?: TrackingBeamHazardConfig;
 }
 
 export interface FormationUnit {
@@ -189,9 +270,11 @@ export interface WaveBeat {
 export interface WaveDefinition {
   wave: number;
   duration: number;
+  arenaScale: number;
   hpMultiplier: number;
   speedMultiplier: number;
   caps: WaveLiveCaps;
+  hazards?: WaveHazardConfig;
   beats: WaveBeat[];
 }
 

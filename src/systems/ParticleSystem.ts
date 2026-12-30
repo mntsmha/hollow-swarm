@@ -1,4 +1,4 @@
-import { randRange } from '../core/types';
+import { ArenaBounds, randRange } from '../core/types';
 import { GAME_FEEL_CONFIG, PALETTE } from '../data/config';
 
 export type ParticleShape = 'droplet' | 'dust' | 'spark' | 'ring_pop';
@@ -78,6 +78,16 @@ export interface FloorDecal {
   blobs: { ox: number; oy: number; r: number }[];
 }
 
+export interface BurrowTrailMark {
+  x: number;
+  y: number;
+  angle: number;
+  size: number;
+  lifetime: number;
+  maxLifetime: number;
+  seed: number;
+}
+
 export class ParticleSystem {
   public readonly particles: Particle[] = [];
   public readonly shockwaves: Shockwave[] = [];
@@ -85,6 +95,7 @@ export class ParticleSystem {
   public readonly thrustLines: ThrustLine[] = [];
   public readonly floatingTexts: FloatingText[] = [];
   public readonly decals: FloorDecal[] = [];
+  public readonly burrowMarks: BurrowTrailMark[] = [];
 
   public clear(): void {
     this.particles.length = 0;
@@ -93,6 +104,7 @@ export class ParticleSystem {
     this.thrustLines.length = 0;
     this.floatingTexts.length = 0;
     this.decals.length = 0;
+    this.burrowMarks.length = 0;
   }
 
   public update(dt: number): void {
@@ -156,6 +168,14 @@ export class ParticleSystem {
       d.lifetime -= dt;
       if (d.lifetime <= 0) {
         this.decals.splice(i, 1);
+      }
+    }
+
+    for (let i = this.burrowMarks.length - 1; i >= 0; i--) {
+      const m = this.burrowMarks[i];
+      m.lifetime -= dt;
+      if (m.lifetime <= 0) {
+        this.burrowMarks.splice(i, 1);
       }
     }
   }
@@ -494,16 +514,16 @@ export class ParticleSystem {
   }
 
   public spawnLevelUpSparks(x: number, y: number): void {
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + randRange(-0.15, 0.15);
-      const sp = randRange(75, 155);
-      const life = randRange(0.24, 0.38);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + randRange(-0.15, 0.15);
+      const sp = randRange(80, 175);
+      const life = randRange(0.26, 0.44);
       this.pushParticle({
         x: x + Math.cos(a) * 10,
         y: y + Math.sin(a) * 10,
         vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp - 24,
-        size: randRange(3.2, 5.2),
+        vy: Math.sin(a) * sp - 28,
+        size: randRange(3.4, 5.6),
         color: i % 2 === 0 ? PALETTE.amberBright : PALETTE.amberGold,
         outlined: true,
         alpha: 1,
@@ -512,6 +532,207 @@ export class ParticleSystem {
         drag: 5.5,
         shape: 'droplet',
         layer: 'top',
+      });
+    }
+  }
+
+  public spawnLevelUpCallout(x: number, y: number, label: string): void {
+    this.spawnLevelUpSparks(x, y);
+    this.spawnShockwave(x, y, 76, PALETTE.amberBright, 4.2, 0.34, 'ground');
+    if (this.floatingTexts.length >= GAME_FEEL_CONFIG.maxDamageNumbers) {
+      this.floatingTexts.shift();
+    }
+    this.floatingTexts.push({
+      x,
+      y: y - 34,
+      vx: 0,
+      vy: -38,
+      text: label,
+      color: PALETTE.amberBright,
+      scale: 1.15,
+      lifetime: 1.25,
+      maxLifetime: 1.25,
+    });
+  }
+
+  public spawnBurrowTrail(x: number, y: number, dirX: number, dirY: number): void {
+    if (this.burrowMarks.length >= 64) {
+      this.burrowMarks.shift();
+    }
+    this.burrowMarks.push({
+      x: x + randRange(-4, 4),
+      y: y + randRange(-4, 4),
+      angle: Math.atan2(dirY, dirX),
+      size: randRange(13, 18),
+      lifetime: 1.9,
+      maxLifetime: 1.9,
+      seed: Math.random() * Math.PI * 2,
+    });
+
+    for (let i = 0; i < 4; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = randRange(35, 95);
+      const life = randRange(0.2, 0.36);
+      this.pushParticle({
+        x: x + randRange(-6, 6),
+        y: y + randRange(-4, 4),
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 18,
+        size: randRange(3.2, 5.4),
+        color: i % 2 === 0 ? PALETTE.dirtMid : PALETTE.dirtLight,
+        outlined: true,
+        alpha: 0.95,
+        lifetime: life,
+        maxLifetime: life,
+        drag: 6.2,
+        shape: 'droplet',
+        layer: 'ground',
+      });
+    }
+  }
+
+  public spawnBurrowErupt(x: number, y: number): void {
+    this.spawnShockwave(x, y, 52, PALETTE.dirtLight, 3.6, 0.24, 'ground');
+    this.spawnFloorDecal(x, y, 22, PALETTE.dirtDark);
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = randRange(75, 220);
+      const life = randRange(0.24, 0.42);
+      this.pushParticle({
+        x: x + randRange(-5, 5),
+        y: y + randRange(-5, 5),
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 35,
+        size: randRange(3.6, 6.4),
+        color: i % 3 === 0 ? PALETTE.rockHighlight : i % 2 === 0 ? PALETTE.dirtMid : PALETTE.dirtLight,
+        outlined: true,
+        alpha: 1,
+        lifetime: life,
+        maxLifetime: life,
+        drag: 5.4,
+        shape: 'droplet',
+        layer: 'top',
+      });
+    }
+  }
+
+  public spawnRockShatter(x: number, y: number, radius: number): void {
+    this.spawnShockwave(x, y, radius * 1.15, PALETTE.warmBone, 4.2, 0.24, 'ground');
+    this.spawnFloorDecal(x, y, radius * 0.72, PALETTE.crackDark);
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = randRange(65, radius * 3.8);
+      const life = randRange(0.22, 0.42);
+      this.pushParticle({
+        x: x + randRange(-8, 8),
+        y: y + randRange(-8, 8),
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 24,
+        size: randRange(3.6, 6.8),
+        color: i % 3 === 0 ? PALETTE.rockHighlight : i % 2 === 0 ? PALETTE.rockBase : '#d4cabf',
+        outlined: i % 3 !== 2,
+        alpha: 1,
+        lifetime: life,
+        maxLifetime: life,
+        drag: 5.2,
+        shape: i % 3 === 2 ? 'dust' : 'droplet',
+        layer: 'top',
+      });
+    }
+  }
+
+  public spawnScorchDecal(x: number, y: number, radius: number): void {
+    this.spawnFloorDecal(x, y, radius, '#1d161b');
+  }
+
+  public spawnEmberPop(x: number, y: number): void {
+    for (let i = 0; i < 6; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = randRange(50, 140);
+      const life = randRange(0.14, 0.26);
+      this.pushParticle({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        size: randRange(2.8, 4.8),
+        color: i % 2 === 0 ? PALETTE.emberBright : PALETTE.ember,
+        outlined: true,
+        alpha: 1,
+        lifetime: life,
+        maxLifetime: life,
+        drag: 7.2,
+        shape: 'droplet',
+        layer: 'top',
+      });
+    }
+  }
+
+  public spawnLaserSparks(x: number, y: number): void {
+    for (let i = 0; i < 3; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = randRange(80, 195);
+      const life = randRange(0.14, 0.26);
+      this.pushParticle({
+        x: x + randRange(-7, 7),
+        y: y + randRange(-5, 5),
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 42,
+        size: randRange(2.5, 4.4),
+        color: i === 0 ? PALETTE.laserCore : PALETTE.laserScorch,
+        outlined: true,
+        alpha: 1,
+        lifetime: life,
+        maxLifetime: life,
+        drag: 6.5,
+        shape: 'droplet',
+        layer: 'top',
+      });
+    }
+  }
+
+  public spawnWallShrinkDust(bounds: ArenaBounds): void {
+    // Emit falling cave-in dust puffs & pebbles along all 4 closing arena walls
+    for (let i = 0; i < 4; i++) {
+      const side = i % 4;
+      let px = bounds.left;
+      let py = bounds.top;
+      let vx = 0;
+      let vy = 0;
+      if (side === 0) {
+        px = randRange(bounds.left + 20, bounds.right - 20);
+        py = bounds.top + randRange(0, 12);
+        vy = randRange(40, 110);
+      } else if (side === 1) {
+        px = randRange(bounds.left + 20, bounds.right - 20);
+        py = bounds.bottom - randRange(0, 12);
+        vy = -randRange(40, 110);
+      } else if (side === 2) {
+        px = bounds.left + randRange(0, 12);
+        py = randRange(bounds.top + 20, bounds.bottom - 20);
+        vx = randRange(40, 110);
+      } else {
+        px = bounds.right - randRange(0, 12);
+        py = randRange(bounds.top + 20, bounds.bottom - 20);
+        vx = -randRange(40, 110);
+      }
+
+      const isPebble = Math.random() < 0.45;
+      const life = randRange(0.28, 0.5);
+      this.pushParticle({
+        x: px,
+        y: py,
+        vx: vx + randRange(-25, 25),
+        vy: vy + randRange(-25, 25),
+        size: isPebble ? randRange(3.2, 5.4) : randRange(5.0, 8.5),
+        color: isPebble ? PALETTE.rockHighlight : '#b8aea5',
+        outlined: isPebble,
+        alpha: isPebble ? 1 : 0.78,
+        lifetime: life,
+        maxLifetime: life,
+        drag: 5.0,
+        shape: isPebble ? 'droplet' : 'dust',
+        layer: isPebble ? 'top' : 'ground',
       });
     }
   }

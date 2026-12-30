@@ -280,40 +280,38 @@ interface BugLegSpec {
   far: boolean;
 }
 
+// Clean, well-staggered 4-leg cartoon silhouettes (zero overlapping/crowded double legs!)
 const SWARMER_LEGS: readonly BugLegSpec[] = [
-  // Far-side tripod legs (darker shade, drawn behind near legs)
-  { hipX: -11, hipY: 7.5, footX: -15.5, footY: 16.5, kneeBiasX: -2.2, kneeLift: 2.2, phaseOffset: Math.PI, strideX: 6.5, liftY: 4.8, far: true },
-  { hipX: -2, hipY: 8.5, footX: -2.5, footY: 17.0, kneeBiasX: 0.4, kneeLift: 2.4, phaseOffset: 0, strideX: 6.5, liftY: 4.8, far: true },
-  { hipX: 7, hipY: 7.5, footX: 11.5, footY: 16.5, kneeBiasX: 2.4, kneeLift: 2.2, phaseOffset: Math.PI, strideX: 6.5, liftY: 4.8, far: true },
-  // Near-side tripod legs (warm rust-orange, cleanly alternating)
-  { hipX: -12, hipY: 8.5, footX: -17.5, footY: 18.0, kneeBiasX: -2.6, kneeLift: 2.4, phaseOffset: 0, strideX: 7.2, liftY: 5.4, far: false },
-  { hipX: -2, hipY: 9.0, footX: -1.5, footY: 18.5, kneeBiasX: 0.6, kneeLift: 2.5, phaseOffset: Math.PI, strideX: 7.2, liftY: 5.4, far: false },
-  { hipX: 8, hipY: 8.0, footX: 13.5, footY: 18.0, kneeBiasX: 2.8, kneeLift: 2.4, phaseOffset: 0, strideX: 7.2, liftY: 5.4, far: false },
+  { hipX: -12, hipY: 7.5, footX: -17.5, footY: 16.5, kneeBiasX: -2.6, kneeLift: 2.2, phaseOffset: Math.PI, strideX: 6.8, liftY: 4.8, far: true },
+  { hipX: 5, hipY: 7.5, footX: 10.0, footY: 16.5, kneeBiasX: 2.4, kneeLift: 2.2, phaseOffset: 0, strideX: 6.8, liftY: 4.8, far: true },
+  { hipX: -6, hipY: 8.5, footX: -10.0, footY: 18.2, kneeBiasX: -1.8, kneeLift: 2.4, phaseOffset: 0, strideX: 7.4, liftY: 5.4, far: false },
+  { hipX: 10, hipY: 8.0, footX: 15.5, footY: 18.0, kneeBiasX: 3.0, kneeLift: 2.4, phaseOffset: Math.PI, strideX: 7.4, liftY: 5.4, far: false },
 ];
 
 const CHARGER_LEGS: readonly BugLegSpec[] = [
-  // Far-side heavy rhino-beetle legs
-  { hipX: -20, hipY: 12, footX: -25.5, footY: 25.0, kneeBiasX: -3.2, kneeLift: 2.8, phaseOffset: Math.PI, strideX: 9.0, liftY: 6.2, far: true },
-  { hipX: 10, hipY: 12, footX: 15.5, footY: 25.0, kneeBiasX: 3.2, kneeLift: 2.8, phaseOffset: 0, strideX: 9.0, liftY: 6.2, far: true },
-  // Near-side heavy rhino-beetle legs
-  { hipX: -13, hipY: 13.5, footX: -17.0, footY: 27.0, kneeBiasX: -2.8, kneeLift: 3.0, phaseOffset: 0, strideX: 10.0, liftY: 6.8, far: false },
-  { hipX: 15, hipY: 13.0, footX: 22.0, footY: 27.0, kneeBiasX: 3.6, kneeLift: 3.0, phaseOffset: Math.PI, strideX: 10.0, liftY: 6.8, far: false },
+  { hipX: -20, hipY: 12, footX: -26.0, footY: 25.0, kneeBiasX: -3.2, kneeLift: 2.8, phaseOffset: Math.PI, strideX: 9.0, liftY: 6.2, far: true },
+  { hipX: 9, hipY: 12, footX: 14.5, footY: 25.0, kneeBiasX: 3.2, kneeLift: 2.8, phaseOffset: 0, strideX: 9.0, liftY: 6.2, far: true },
+  { hipX: -12, hipY: 13.5, footX: -16.5, footY: 27.2, kneeBiasX: -2.8, kneeLift: 3.0, phaseOffset: 0, strideX: 10.0, liftY: 6.8, far: false },
+  { hipX: 15, hipY: 13.0, footX: 22.5, footY: 27.2, kneeBiasX: 3.6, kneeLift: 3.0, phaseOffset: Math.PI, strideX: 10.0, liftY: 6.8, far: false },
 ];
 
 const SPITTER_LEGS: readonly BugLegSpec[] = [
-  // Far-side agile slate-chitin legs
-  { hipX: -17, hipY: 8.5, footX: -21.5, footY: 19.0, kneeBiasX: -2.8, kneeLift: 2.6, phaseOffset: Math.PI, strideX: 6.5, liftY: 4.8, far: true },
-  { hipX: -5, hipY: 9.5, footX: -6.0, footY: 19.5, kneeBiasX: -0.5, kneeLift: 2.6, phaseOffset: 0, strideX: 6.5, liftY: 4.8, far: true },
-  { hipX: 9, hipY: 9.0, footX: 14.5, footY: 19.0, kneeBiasX: 2.8, kneeLift: 2.6, phaseOffset: Math.PI, strideX: 6.5, liftY: 4.8, far: true },
-  // Near-side agile slate-chitin legs
-  { hipX: -13, hipY: 9.5, footX: -17.5, footY: 21.0, kneeBiasX: -2.8, kneeLift: 2.8, phaseOffset: 0, strideX: 7.2, liftY: 5.4, far: false },
-  { hipX: -1, hipY: 10.0, footX: -1.5, footY: 21.5, kneeBiasX: 0.4, kneeLift: 2.8, phaseOffset: Math.PI, strideX: 7.2, liftY: 5.4, far: false },
-  { hipX: 12, hipY: 9.5, footX: 18.5, footY: 21.0, kneeBiasX: 3.2, kneeLift: 2.8, phaseOffset: 0, strideX: 7.2, liftY: 5.4, far: false },
+  { hipX: -17, hipY: 8.5, footX: -22.5, footY: 19.0, kneeBiasX: -2.8, kneeLift: 2.6, phaseOffset: Math.PI, strideX: 6.6, liftY: 4.8, far: true },
+  { hipX: 6, hipY: 9.0, footX: 11.5, footY: 19.0, kneeBiasX: 2.6, kneeLift: 2.6, phaseOffset: 0, strideX: 6.6, liftY: 4.8, far: true },
+  { hipX: -8, hipY: 9.8, footX: -12.0, footY: 21.2, kneeBiasX: -2.0, kneeLift: 2.8, phaseOffset: 0, strideX: 7.2, liftY: 5.4, far: false },
+  { hipX: 13, hipY: 9.5, footX: 19.5, footY: 21.0, kneeBiasX: 3.2, kneeLift: 2.8, phaseOffset: Math.PI, strideX: 7.2, liftY: 5.4, far: false },
+];
+
+const BURROWER_LEGS: readonly BugLegSpec[] = [
+  { hipX: -14, hipY: 8.5, footX: -20.0, footY: 18.0, kneeBiasX: -3.0, kneeLift: 2.5, phaseOffset: Math.PI, strideX: 7.0, liftY: 5.0, far: true },
+  { hipX: 6, hipY: 8.5, footX: 11.5, footY: 18.0, kneeBiasX: 2.8, kneeLift: 2.5, phaseOffset: 0, strideX: 7.0, liftY: 5.0, far: true },
+  { hipX: -6, hipY: 9.5, footX: -10.5, footY: 20.0, kneeBiasX: -2.2, kneeLift: 2.8, phaseOffset: 0, strideX: 7.6, liftY: 5.6, far: false },
+  { hipX: 12, hipY: 9.0, footX: 18.0, footY: 20.0, kneeBiasX: 3.4, kneeLift: 2.8, phaseOffset: Math.PI, strideX: 7.6, liftY: 5.6, far: false },
 ];
 
 /**
- * Draws articulated cartoon insect legs with an exact 3px solid black ink outline (#0b0a0c)
- * synced smoothly at 60 FPS to enemy locomotion speed.
+ * Draws articulated cartoon insect legs with crisp solid black ink outline (#0b0a0c)
+ * synced smoothly at 60 FPS to ground enemy locomotion speed.
  */
 function drawAnimatedInsectLegs(
   ctx: CanvasRenderingContext2D,
@@ -327,26 +325,43 @@ function drawAnimatedInsectLegs(
       ? CHARGER_LEGS
       : e.archetype === 'spitter'
         ? SPITTER_LEGS
-        : SWARMER_LEGS;
+        : e.archetype === 'burrower'
+          ? BURROWER_LEGS
+          : SWARMER_LEGS;
 
   const farColor =
     e.archetype === 'charger'
       ? '#5c1120'
       : e.archetype === 'spitter'
         ? '#26343e'
-        : '#59230b';
+        : e.archetype === 'burrower'
+          ? '#4a3015'
+          : '#59230b';
   const nearColor =
     e.archetype === 'charger'
       ? '#a8223a'
       : e.archetype === 'spitter'
         ? '#4a6273'
-        : '#bf4d19';
+        : e.archetype === 'burrower'
+          ? '#96652f'
+          : '#bf4d19';
 
-  const innerWidth = e.archetype === 'charger' ? 4.8 : e.archetype === 'spitter' ? 3.5 : 3.2;
-  // Exact 3px solid black border around each side of the leg: innerWidth + 2 * 3px
-  const outlineWidth = innerWidth + 6;
+  const innerWidth =
+    e.archetype === 'charger'
+      ? 4.6
+      : e.archetype === 'spitter' || e.archetype === 'burrower'
+        ? 3.4
+        : 3.0;
+  const outlineWidth = innerWidth + 5.6;
   const strideAmp = clamp(e.moveSpeedRatio, 0, e.state === 'charge' ? 1.45 : 1.25);
-  const phaseRate = e.archetype === 'charger' ? 1.25 : e.archetype === 'spitter' ? 1.35 : 1.45;
+  const phaseRate =
+    e.archetype === 'charger'
+      ? 1.25
+      : e.archetype === 'spitter'
+        ? 1.35
+        : e.archetype === 'burrower'
+          ? 1.42
+          : 1.45;
   const braceSpread = e.archetype === 'spitter' ? e.spitChargeRatio * 3.2 : 0;
 
   ctx.save();
@@ -360,10 +375,14 @@ function drawAnimatedInsectLegs(
     let liftY = 0;
 
     if (e.archetype === 'charger' && e.state === 'windup' && i === legs.length - 1) {
-      // Front-near leg angrily scrapes/paws the cavern floor before charging!
       const paw = Math.sin(time * 22);
       swingX = paw * 6.5;
       liftY = Math.max(0, -Math.cos(time * 22)) * 4.5;
+    } else if (e.archetype === 'burrower' && e.state === 'burrow_dive') {
+      // Frantically scratching dirt while diving underground!
+      const dig = Math.sin(time * 34 + i * 1.6);
+      swingX = dig * 6.0;
+      liftY = Math.max(0, -Math.cos(time * 34 + i * 1.6)) * 4.0;
     } else {
       const cycle = e.animPhase * phaseRate + leg.phaseOffset;
       swingX = Math.sin(cycle) * leg.strideX * strideAmp;
@@ -378,7 +397,7 @@ function drawAnimatedInsectLegs(
     const kneeX = (hipX + footX) * 0.5 + leg.kneeBiasX;
     const kneeY = (hipY + footY) * 0.5 - leg.kneeLift - liftY * 0.3;
 
-    // 1. Thick 3px solid black ink outline pass
+    // 1. Thick solid black ink outline pass
     ctx.strokeStyle = OUTLINE;
     ctx.lineWidth = outlineWidth;
     ctx.beginPath();
@@ -399,27 +418,90 @@ function drawAnimatedInsectLegs(
 }
 
 /**
- * Draws the 3 cartoon insect enemies:
- * - Animated procedural legs with thick 3px black outline striding underneath at 60 FPS
- * - Clean legless 2D PNG carapace/eyes sprite bouncing naturally on top
- * - Guaranteed horizontal facing toward target (zero moonwalk!)
+ * Draws fast flapping cartoon insect wings for flying enemies (Ember Flyer & Kamikaze Drone).
+ * Pass `layer: 'back' | 'front'` so the far wing sits cleanly behind the body and the near wing in front.
+ */
+function drawFlappingInsectWing(
+  ctx: CanvasRenderingContext2D,
+  e: Enemy,
+  layer: 'back' | 'front'
+): void {
+  const isDrone = e.archetype === 'drone';
+  const flap = Math.sin(e.wingPhase + (layer === 'back' ? 0.55 : 0));
+  const rootX = isDrone ? (layer === 'back' ? -2 : 2) : layer === 'back' ? -2 : 3;
+  const rootY = isDrone ? (layer === 'back' ? -14 : -10) : layer === 'back' ? -13 : -9;
+  const baseAngle = layer === 'back' ? -2.25 : -1.92;
+  const flapAngle = baseAngle + flap * (isDrone ? 0.58 : 0.72);
+  const wingLen = isDrone ? (layer === 'back' ? 20 : 23) : layer === 'back' ? 22 : 26;
+  const wingThick = isDrone ? 7.2 : 8.5;
+
+  ctx.save();
+  ctx.translate(rootX, rootY);
+  ctx.rotate(flapAngle);
+  ctx.lineJoin = 'round';
+
+  // Translucent tinted wing membrane + crisp black cartoon outline
+  ctx.fillStyle = isDrone
+    ? layer === 'back'
+      ? 'rgba(255, 194, 150, 0.76)'
+      : 'rgba(255, 224, 196, 0.88)'
+    : layer === 'back'
+      ? 'rgba(255, 212, 145, 0.76)'
+      : 'rgba(255, 238, 186, 0.9)';
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 3.2;
+
+  ctx.beginPath();
+  ctx.ellipse(wingLen * 0.52, 0, wingLen * 0.55, wingThick * (0.78 + Math.abs(flap) * 0.22), 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Crisp inner cartoon wing vein
+  ctx.strokeStyle = isDrone ? 'rgba(180, 48, 36, 0.55)' : 'rgba(204, 102, 24, 0.55)';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(3, 0);
+  ctx.lineTo(wingLen * 0.78, -1.5);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Draws all 6 cartoon insect enemies:
+ * - Ground bugs (Swarmer, Charger, Spitter, Burrower): animated procedural legs + legless 2D PNG sprite
+ * - Flying bugs (Ember Flyer, Kamikaze Drone): hovering elevation + rapidly flapping wings + clean 2D PNG sprite
  */
 export function drawCartoonEnemyLocal(
   ctx: CanvasRenderingContext2D,
   e: Enemy,
   time: number
 ): void {
+  // Underground burrower renders as dirt mound / tremble warning in RenderSystem, not above-ground body!
+  if (e.archetype === 'burrower' && (e.state === 'burrowed' || e.state === 'burrow_warn')) {
+    return;
+  }
+
   const hitSquash = e.squashTimer > 0 ? (e.squashTimer / 0.11) * 0.18 : 0;
   const popScale = e.spawnPopTimer > 0 ? 1 - (e.spawnPopTimer / 0.16) * 0.45 : 1;
   const strideAmp = clamp(e.moveSpeedRatio, 0, e.state === 'charge' ? 1.4 : 1.2);
-  const phaseRate = e.archetype === 'charger' ? 1.25 : e.archetype === 'spitter' ? 1.35 : 1.45;
-  const wobble = Math.sin(e.animPhase * phaseRate) * 0.065 * strideAmp;
+  const phaseRate =
+    e.archetype === 'charger' ? 1.25 : e.archetype === 'spitter' ? 1.35 : 1.45;
+  const wobble = e.isFlying
+    ? Math.sin(time * 8 + e.weaveSeed) * 0.08
+    : Math.sin(e.animPhase * phaseRate) * 0.065 * strideAmp;
   const hopAmp = e.archetype === 'charger' ? 2.4 : 2.9;
-  const bobY = -Math.abs(Math.sin(e.animPhase * phaseRate)) * hopAmp * strideAmp;
+
+  // Flying insects hover ~21px above their ground shadow with gentle bobbing!
+  const hoverLift = e.isFlying ? -21 - Math.sin(time * 9.5 + e.weaveSeed) * 4.2 : 0;
+  const bobY = e.isFlying
+    ? hoverLift
+    : -Math.abs(Math.sin(e.animPhase * phaseRate)) * hopAmp * strideAmp;
 
   let sx = (1 + hitSquash) * popScale;
   let sy = (1 - hitSquash * 0.8) * popScale;
   let shiftX = 0;
+  let diveSinkY = 0;
 
   if (e.archetype === 'charger') {
     if (e.state === 'windup') {
@@ -443,44 +525,83 @@ export function drawCartoonEnemyLocal(
       sy *= 1 + rec * 0.15;
       shiftX = -rec * 4;
     }
+  } else if (e.archetype === 'burrower' && e.state === 'burrow_dive') {
+    const p = e.burrowDiveProgress;
+    diveSinkY = p * 22;
+    sx *= 1 - p * 0.28;
+    sy *= 1 - p * 0.35;
+  } else if (e.archetype === 'flyer' && e.emberChargeRatio > 0.05) {
+    const pulse = 1 + e.emberChargeRatio * 0.12;
+    sx *= pulse;
+    sy *= pulse;
+  } else if (e.archetype === 'drone') {
+    if (e.state === 'prime') {
+      const throb = 1 + e.primeProgress * 0.32 + Math.sin(time * 48) * 0.08;
+      sx *= throb;
+      sy *= throb;
+    } else {
+      const rushTilt = clamp((e.droneAccel - 0.85) * 0.18, 0, 0.14);
+      sx *= 1 + rushTilt;
+      sy *= 1 - rushTilt * 0.5;
+    }
   }
 
-  // 1. Articulated cartoon insect legs rendered underneath the carapace (scaled with popScale)
-  ctx.save();
-  ctx.scale(popScale, popScale);
-  drawAnimatedInsectLegs(ctx, e, time, bobY, shiftX);
-  ctx.restore();
+  // 1. Ground bugs: articulated cartoon legs rendered cleanly underneath the legless PNG body
+  if (!e.isFlying) {
+    ctx.save();
+    ctx.translate(0, diveSinkY * 0.55);
+    ctx.scale(popScale, popScale);
+    drawAnimatedInsectLegs(ctx, e, time, bobY, shiftX);
+    ctx.restore();
+  }
 
-  // 2. Legless insect carapace, shell & eyes sprite hopping cleanly atop the legs
+  // 2. Clean 2D insect PNG sprite + animated wings (for flyers/drones) + combat telegraphs
   ctx.save();
-  ctx.translate(shiftX * e.facingSign, bobY);
+  ctx.translate(shiftX * e.facingSign, bobY + diveSinkY);
   ctx.rotate(wobble * e.facingSign);
   ctx.scale(sx * e.facingSign, sy);
+
+  // Far flapping wing behind flying insect body
+  if (e.isFlying) {
+    drawFlappingInsectWing(ctx, e, 'back');
+  }
 
   const sprite = spriteAtlas.getEnemy(e.archetype);
   if (sprite) {
     let drawSize = 52;
     let ox = 0;
-    let oy = -4;
+    let oy = -2;
     if (e.archetype === 'charger') {
       drawSize = 84;
       ox = 3;
-      oy = -7;
+      oy = -4;
     } else if (e.archetype === 'spitter') {
       drawSize = 64;
       ox = 0;
-      oy = -5;
+      oy = -3;
+    } else if (e.archetype === 'burrower') {
+      drawSize = 58;
+      ox = 1;
+      oy = -3;
+    } else if (e.archetype === 'flyer') {
+      drawSize = 60;
+      ox = 1;
+      oy = 0;
+    } else if (e.archetype === 'drone') {
+      drawSize = 58;
+      ox = 0;
+      oy = -1;
     }
 
     ctx.drawImage(sprite, -drawSize * 0.5 + ox, -drawSize * 0.5 + oy, drawSize, drawSize);
 
-    // Animated gameplay telegraph overlays synced to sprite anatomy
+    // Animated gameplay telegraph overlays synced cleanly to each enemy's anatomy
     if (e.archetype === 'charger' && e.state === 'windup') {
       const ragePulse = 0.5 + 0.5 * Math.sin(time * 36);
       ctx.fillStyle = ragePulse > 0.5 ? '#fff2a6' : '#e84338';
       ctx.globalAlpha = 0.6 + e.telegraphProgress * 0.35;
       ctx.beginPath();
-      ctx.arc(13, -8, 3.4 + e.telegraphProgress * 3.0, 0, Math.PI * 2);
+      ctx.arc(13, -5, 3.4 + e.telegraphProgress * 3.0, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
     } else if (e.archetype === 'spitter' && e.spitChargeRatio > 0.08) {
@@ -489,12 +610,40 @@ export function drawCartoonEnemyLocal(
       ctx.strokeStyle = OUTLINE;
       ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(22, 1.5, glowR, 0, Math.PI * 2);
+      ctx.arc(22, 3.0, glowR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+    } else if (e.archetype === 'flyer' && e.emberChargeRatio > 0.06) {
+      // Glowing fireball charging right inside the Ember Flyer's open mouth!
+      const glowR = 3.0 + e.emberChargeRatio * 6.2;
+      ctx.fillStyle = PALETTE.ember;
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(22, 5.5, glowR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = PALETTE.emberBright;
+      ctx.beginPath();
+      ctx.arc(22.5, 5.5, glowR * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (e.archetype === 'drone') {
+      // Volatile pulsing core indicator on the Kamikaze Drone's bomb sac
+      const isPriming = e.state === 'prime';
+      const blink = isPriming
+        ? Math.floor(time * (14 + e.primeProgress * 22)) % 2 === 0
+        : Math.sin(time * 12 + e.weaveSeed) > 0.25;
+      if (blink) {
+        ctx.fillStyle = isPriming ? '#fff6cc' : '#ffbd42';
+        ctx.globalAlpha = isPriming ? 0.92 : 0.65;
+        ctx.beginPath();
+        ctx.arc(-7, -2, isPriming ? 7.5 + e.primeProgress * 4.5 : 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
     }
   } else {
-    // Ultra-brief fallback while PNG sprite decodes on first frame
     ctx.fillStyle = e.def.bodyColor;
     ctx.strokeStyle = OUTLINE;
     ctx.lineWidth = 3.5;
@@ -502,6 +651,11 @@ export function drawCartoonEnemyLocal(
     ctx.arc(0, 0, e.radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+  }
+
+  // Near flapping wing drawn cleanly over the shoulder of flying enemies
+  if (e.isFlying) {
+    drawFlappingInsectWing(ctx, e, 'front');
   }
 
   ctx.restore();
@@ -771,6 +925,48 @@ export function drawCartoonProjectile(
     ctx.fillStyle = PALETTE.venomBright;
     ctx.beginPath();
     ctx.arc(-2.2, -2.2, p.radius * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.style === 'enemy_ember') {
+    // Ember Flyer's molten flame-bolt (bright hot crimson-orange fireball with blazing gold core)
+    const flicker = 1 + Math.sin(time * 36 + p.x * 0.12) * 0.12;
+    ctx.fillStyle = '#ff4b1f';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(p.radius * 1.25, 0);
+    ctx.quadraticCurveTo(p.radius * 0.4, -p.radius * 1.15, -p.radius * 1.75 * flicker, -p.radius * 0.45);
+    ctx.lineTo(-p.radius * 1.05, 0);
+    ctx.lineTo(-p.radius * 1.75 * flicker, p.radius * 0.45);
+    ctx.quadraticCurveTo(p.radius * 0.4, p.radius * 1.15, p.radius * 1.25, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffe566';
+    ctx.beginPath();
+    ctx.arc(1.8, 0, p.radius * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.style === 'enemy_pebble') {
+    // Tunnel Burrower's tumbling jagged cavern gravel/stone shard
+    ctx.rotate(time * 14);
+    ctx.fillStyle = PALETTE.dirtLight;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 3.0;
+    const r = p.radius;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.1, -r * 0.25);
+    ctx.lineTo(r * 0.35, -r * 1.05);
+    ctx.lineTo(-r * 0.95, -r * 0.55);
+    ctx.lineTo(-r * 0.85, r * 0.72);
+    ctx.lineTo(r * 0.45, r * 0.95);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle stone highlight facet
+    ctx.fillStyle = '#c4a482';
+    ctx.beginPath();
+    ctx.arc(-r * 0.2, -r * 0.25, r * 0.32, 0, Math.PI * 2);
     ctx.fill();
   } else {
     // Enemy acid spit blob (distinct bright toxic lime-yellow droplet with thick black outline)

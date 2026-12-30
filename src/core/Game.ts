@@ -1,12 +1,13 @@
 import { AudioEngine } from '../audio/AudioEngine';
-import { ARENA_CONFIG, GAME_FEEL_CONFIG, PALETTE } from '../data/config';
+import { ARENA_CONFIG, GAME_FEEL_CONFIG, PALETTE, computeArenaBounds } from '../data/config';
 import { rollShopOffers } from '../data/upgrades';
-import { Enemy } from '../entities/Enemy';
+import { Enemy, EnemyActionEvent } from '../entities/Enemy';
 import { Player } from '../entities/Player';
 import { AcidPuddle, Projectile } from '../entities/Projectile';
 import { XpGem } from '../entities/XpGem';
-import { CollisionSystem } from '../systems/CollisionSystem';
+import { CollisionCallbacks, CollisionSystem } from '../systems/CollisionSystem';
 import { CombatContext, CombatSystem } from '../systems/CombatSystem';
+import { HazardSystem } from '../systems/HazardSystem';
 import { ParticleSystem } from '../systems/ParticleSystem';
 import { RenderSystem } from '../systems/RenderSystem';
 import { WaveSystem } from '../systems/WaveSystem';
@@ -14,7 +15,17 @@ import { UIManager } from '../ui/UIManager';
 import { Camera } from './Camera';
 import { GameLoop } from './GameLoop';
 import { InputManager } from './InputManager';
-import { EnemyArchetypeId, GameState, RunStats, ShopOffer, clamp, normalize, randRange } from './types';
+import {
+  ArenaBounds,
+  EnemyArchetypeId,
+  GameState,
+  RunStats,
+  ShopOffer,
+  clamp,
+  distSq,
+  normalize,
+  randRange,
+} from './types';
 
 let nextAttractBurrowId = 90000;
 
@@ -32,7 +43,8 @@ export class Game {
   private readonly particles: ParticleSystem;
   private readonly combat: CombatSystem;
   private readonly collision: CollisionSystem;
-  private readonly waves: WaveSystem;
+  public readonly waves: WaveSystem;
+  public readonly hazards: HazardSystem;
 
   private state: GameState = 'MENU';
   private elapsedTime = 0;
@@ -42,6 +54,14 @@ export class Game {
   private dashesUsed = 0;
   private waveClearTimer = 0;
   private damageVignetteAlpha = 0;
+
+  // Shrinking Arena dynamic state
+  private arenaScale = 1.0;
+  private arenaScaleFrom = 1.0;
+  private arenaScaleTarget = 1.0;
+  private arenaShrinkTimer = 0;
+  private arenaShrinkDustTimer = 0;
+  public arenaBounds: ArenaBounds = computeArenaBounds(1.0);
 
   // Live Start Screen Attract-Mode state
   private attractSpawnTimer = 0.8;
@@ -72,6 +92,7 @@ export class Game {
     this.combat = new CombatSystem();
     this.collision = new CollisionSystem();
     this.waves = new WaveSystem();
+    this.hazards = new HazardSystem();
 
     this.player = new Player(ARENA_CONFIG.width * 0.5, ARENA_CONFIG.height * 0.5);
 
@@ -125,17 +146,63 @@ export class Game {
     this.loop.start();
   }
 
+  private setArenaScaleImmediate(scale: number): void {
+    this.arenaScale = scale;
+    this.arenaScaleFrom = scale;
+    this.arenaScaleTarget = scale;
+    this.arenaShrinkTimer = 0;
+    this.arenaBounds = computeArenaBounds(scale);
+  }
+
+  private beginArenaShrink(targetScale: number): void {
+    this.arenaScaleFrom = this.arenaScale;
+    this.arenaScaleTarget = targetScale;
+    if (Math.abs(targetScale - this.arenaScale) > 0.002) {
+      this.arenaShrinkTimer = ARENA_CONFIG.shrinkAnimDuration;
+      this.arenaShrinkDustTimer = 0;
+      this.audio.playArenaShrink();
+      this.camera.addTrauma(0.24);
+    } else {
+      this.setArenaScaleImmediate(targetScale);
+    }
+  }
+
+  private updateArenaShrink(dt: number): void {
+    if (this.arenaShrinkTimer <= 0) return;
+
+    this.arenaShrinkTimer = Math.max(0, this.arenaShrinkTimer - dt);
+    const t = clamp(1 - this.arenaShrinkTimer / ARENA_CONFIG.shrinkAnimDuration, 0, 1);
+    const eased = 1 - Math.pow(1 - t, 3);
+    this.arenaScale = this.arenaScaleFrom + (this.arenaScaleTarget - this.arenaScaleFrom) * eased;
+    this.arenaBounds = computeArenaBounds(this.arenaScale);
+
+    // Emit crumbling dust & falling rock pebbles along all 4 closing walls + subtle seismic rumble
+    this.arenaShrinkDustTimer -= dt;
+    if (this.arenaShrinkDustTimer <= 0) {
+      this.arenaShrinkDustTimer = 0.06;
+      this.particles.spawnWallShrinkDust(this.arenaBounds);
+      this.camera.addTrauma(0.032);
+    }
+
+    // Keep all entities strictly inside the closing cave walls!
+    this.player.clampToBounds(this.arenaBounds);
+    for (let i = 0; i < this.enemies.length; i++) {
+      this.enemies[i].clampToBounds(this.arenaBounds);
+    }
+    this.waves.clampPendingBurrows(this.arenaBounds);
+    this.hazards.clampToBounds(this.arenaBounds);
+  }
+
   /**
    * Initializes a lively, self-playing arena battle in the Start Screen background
-   * showcasing the Grumpy Cave Shroom, real 2D weapon sprites, tapered scythe slashes,
-   * and all 3 cartoon insect enemies!
+   * showcasing the Grumpy Cave Shroom, real 2D weapon sprites, and cartoon cave insects!
    */
   private setupMenuAttractMode(): void {
+    this.setArenaScaleImmediate(1.0);
     const cx = ARENA_CONFIG.width * 0.5;
     const cy = ARENA_CONFIG.height * 0.5;
 
     this.player = new Player(cx, cy);
-    // Showcase a rich 4-weapon loadout (Bone Scythe, Ember Launcher, Mushroom Spear, Venom Wand)
     this.player.weapons.length = 0;
     this.player.addWeapon('bone_scythe', 2);
     this.player.addWeapon('ember_launcher', 1);
@@ -149,16 +216,16 @@ export class Game {
     this.xpGems = [];
     this.particles.clear();
     this.waves.clearBurrows();
+    this.hazards.clear();
     this.attractSpawnTimer = 0.7;
     this.attractOrbitAngle = 0.4;
     this.attractWaveIdx = 0;
 
-    // Seed an immediate lively ring of cartoon insects so the very first frame is in motion
     const initialSpawns: { arch: EnemyArchetypeId; angle: number; dist: number }[] = [
       { arch: 'swarmer', angle: 2.3, dist: 210 },
       { arch: 'swarmer', angle: 3.1, dist: 245 },
-      { arch: 'swarmer', angle: -2.2, dist: 225 },
-      { arch: 'spitter', angle: -1.4, dist: 290 },
+      { arch: 'burrower', angle: -2.2, dist: 230 },
+      { arch: 'flyer', angle: -1.4, dist: 270 },
       { arch: 'charger', angle: 1.65, dist: 295 },
     ];
     for (const s of initialSpawns) {
@@ -169,18 +236,20 @@ export class Game {
           cy + Math.sin(s.angle) * s.dist,
           0.95,
           0.9,
-          cx
+          cx,
+          2
         )
       );
     }
 
-    this.camera.snapTo(this.player.x + 120, this.player.y, ARENA_CONFIG);
+    this.camera.snapTo(this.player.x + 120, this.player.y, this.arenaBounds);
   }
 
   public startNewRun(): void {
     this.audio.unlock();
     this.loop.clearHitStop();
 
+    this.setArenaScaleImmediate(1.0);
     this.player = new Player(ARENA_CONFIG.width * 0.5, ARENA_CONFIG.height * 0.5);
     this.enemies = [];
     this.projectiles = [];
@@ -190,6 +259,7 @@ export class Game {
     this.rerollCount = 0;
     this.particles.clear();
     this.waves.clearBurrows();
+    this.hazards.clear();
     this.ui.resetHudState();
 
     this.runTimeSurvived = 0;
@@ -199,8 +269,10 @@ export class Game {
     this.waveClearTimer = 0;
     this.damageVignetteAlpha = 0;
 
-    this.waves.startWave(1);
-    this.camera.snapTo(this.player.x, this.player.y, ARENA_CONFIG);
+    const waveDef = this.waves.startWave(1);
+    this.setArenaScaleImmediate(waveDef.arenaScale);
+    this.hazards.configureForWave(waveDef.hazards);
+    this.camera.snapTo(this.player.x, this.player.y, this.arenaBounds);
 
     this.setState('PLAYING');
     this.audio.playWaveStart();
@@ -231,12 +303,13 @@ export class Game {
   }
 
   private getCurrentRerollCost(): number {
-    return 5 + this.rerollCount * 3;
+    const wave = this.waves.currentWave;
+    return 8 + wave * 3 + this.rerollCount * (5 + wave);
   }
 
   private openShop(): void {
-    // Wave clear shard bonus so the player can always grab new weapons or upgrades right away!
-    this.player.shards += 24 + this.waves.currentWave * 4;
+    // Tighter, rewarding wave-clear bonus so every shop purchase is a genuine strategic decision!
+    this.player.shards += 10 + this.waves.currentWave * 3;
     this.rerollCount = 0;
     this.shopOffers = rollShopOffers(
       this.player.weapons,
@@ -313,8 +386,8 @@ export class Game {
     if (this.state !== 'UPGRADE') return;
     this.audio.unlock();
 
-    // Small between-wave breath heal + clear battlefield
-    this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.25));
+    // Modest between-wave breath heal (15%) + reset center position
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.15));
     this.projectiles = [];
     this.acidPuddles = [];
     this.player.x = ARENA_CONFIG.width * 0.5;
@@ -323,8 +396,11 @@ export class Game {
     this.player.vy = 0;
     this.player.updateWeaponSlots();
 
-    this.waves.startWave(this.waves.currentWave + 1);
-    this.camera.snapTo(this.player.x, this.player.y, ARENA_CONFIG);
+    const nextDef = this.waves.startWave(this.waves.currentWave + 1);
+    this.hazards.configureForWave(nextDef.hazards);
+    // Physically slide the rocky cave walls inward to the new shrunk wave size!
+    this.beginArenaShrink(nextDef.arenaScale);
+    this.camera.snapTo(this.player.x, this.player.y, this.arenaBounds);
 
     this.setState('PLAYING');
     this.audio.playWaveStart();
@@ -340,6 +416,7 @@ export class Game {
     this.camera.addTrauma(0.14);
 
     this.waves.clearBurrows();
+    this.hazards.clear();
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
       if (!e.alive) continue;
@@ -361,7 +438,7 @@ export class Game {
           e.x,
           e.y,
           Math.max(2, Math.round(e.def.xpValue * 0.5)),
-          Math.max(1, Math.round(e.def.shardValue * 0.6)),
+          Math.max(1, Math.round(e.def.shardValue * 0.5)),
           'small'
         )
       );
@@ -378,7 +455,14 @@ export class Game {
   private triggerGameOver(): void {
     this.audio.playGameOver();
     this.camera.addTrauma(0.55);
-    this.particles.spawnExplosion(this.player.x, this.player.y, 110, PALETTE.fungalCrimson, PALETTE.warmBone);
+    this.hazards.clear();
+    this.particles.spawnExplosion(
+      this.player.x,
+      this.player.y,
+      110,
+      PALETTE.fungalCrimson,
+      PALETTE.warmBone
+    );
 
     const stats: RunStats = {
       wave: this.waves.currentWave,
@@ -394,18 +478,42 @@ export class Game {
     this.setState('GAMEOVER');
   }
 
+  private createCombatContext(): CombatContext {
+    return {
+      time: this.elapsedTime,
+      bounds: this.arenaBounds,
+      player: this.player,
+      enemies: this.enemies,
+      projectiles: this.projectiles,
+      acidPuddles: this.acidPuddles,
+      xpGems: this.xpGems,
+      particles: this.particles,
+      camera: this.camera,
+      loop: this.loop,
+      audio: this.audio,
+      onKill: () => {
+        if (this.state === 'PLAYING') {
+          this.kills += 1;
+        }
+      },
+      onDamageDealt: (amt) => {
+        if (this.state === 'PLAYING') {
+          this.damageDealt += amt;
+        }
+      },
+    };
+  }
+
   private updateMenuAttractMode(dt: number): void {
     const cx = ARENA_CONFIG.width * 0.5;
     const cy = ARENA_CONFIG.height * 0.5;
     this.attractOrbitAngle += dt * 0.65;
 
-    // Gentle figure-8 patrol target around arena center
     const targetX = cx + Math.cos(this.attractOrbitAngle) * 195;
     const targetY = cy + Math.sin(this.attractOrbitAngle * 2) * 105;
     let steerX = (targetX - this.player.x) * 0.012;
     let steerY = (targetY - this.player.y) * 0.012;
 
-    // Smart kiting repulsion from nearby enemies & enemy acid projectiles
     let closestThreatDist = Infinity;
     let threatX = 0;
     let threatY = 0;
@@ -452,43 +560,60 @@ export class Game {
       }
     }
 
-    // Move at calm ~74% speed so the background combat feels graceful and pleasant to watch
-    const emitStepDust = this.player.update(dt, move.x * 0.74, move.y * 0.74);
+    const emitStepDust = this.player.update(dt, move.x * 0.74, move.y * 0.74, this.arenaBounds);
     if (emitStepDust) {
       this.particles.spawnFootstepDust(this.player.x, this.player.y, this.player.vx, this.player.vy);
     }
 
-    // Update pulsing red-X spawn markers in background battle
     for (let i = this.waves.pendingBurrows.length - 1; i >= 0; i--) {
       const b = this.waves.pendingBurrows[i];
       b.elapsed += dt;
       if (b.elapsed >= b.duration) {
-        const enemy = new Enemy(b.archetype, b.x, b.y, b.hpMultiplier, b.speedMultiplier, this.player.x);
+        const enemy = new Enemy(
+          b.archetype,
+          b.x,
+          b.y,
+          b.hpMultiplier,
+          b.speedMultiplier,
+          this.player.x,
+          2
+        );
         this.enemies.push(enemy);
         this.particles.spawnSpawnPop(b.x, b.y, enemy.def.accentColor, enemy.radius);
         this.waves.pendingBurrows.splice(i, 1);
       }
     }
 
-    // Maintain a lively stream of 5–7 cartoon bugs in the showcase arena
     this.attractSpawnTimer -= dt;
     const totalActive = this.enemies.length + this.waves.pendingBurrows.length;
     if (this.attractSpawnTimer <= 0 && totalActive < 7) {
       this.attractSpawnTimer = 1.65;
       const toSpawn = Math.min(2, 7 - totalActive);
-      const pad = ARENA_CONFIG.wallPadding + 48;
+      const margin = 48;
       for (let s = 0; s < toSpawn; s++) {
         this.attractWaveIdx += 1;
         const arch: EnemyArchetypeId =
-          this.attractWaveIdx % 7 === 0
+          this.attractWaveIdx % 8 === 0
             ? 'charger'
-            : this.attractWaveIdx % 4 === 0
-              ? 'spitter'
-              : 'swarmer';
+            : this.attractWaveIdx % 5 === 0
+              ? 'flyer'
+              : this.attractWaveIdx % 4 === 0
+                ? 'burrower'
+                : this.attractWaveIdx % 3 === 0
+                  ? 'spitter'
+                  : 'swarmer';
         const ang = Math.random() * Math.PI * 2;
         const d = randRange(220, 320);
-        const sx = clamp(this.player.x + Math.cos(ang) * d, pad, ARENA_CONFIG.width - pad);
-        const sy = clamp(this.player.y + Math.sin(ang) * d, pad, ARENA_CONFIG.height - pad);
+        const sx = clamp(
+          this.player.x + Math.cos(ang) * d,
+          this.arenaBounds.left + margin,
+          this.arenaBounds.right - margin
+        );
+        const sy = clamp(
+          this.player.y + Math.sin(ang) * d,
+          this.arenaBounds.top + margin,
+          this.arenaBounds.bottom - margin
+        );
         this.waves.pendingBurrows.push({
           id: nextAttractBurrowId++,
           archetype: arch,
@@ -503,61 +628,55 @@ export class Game {
       }
     }
 
-    // Enemy AI
+    const combatCtx = this.createCombatContext();
+    const attractCallbacks: CollisionCallbacks = {
+      onPlayerDamaged: () => {
+        this.player.hp = this.player.maxHp;
+        this.damageVignetteAlpha = 0;
+      },
+      onPlayerLevelUp: () => undefined,
+    };
+
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (!e.alive) {
         this.enemies.splice(i, 1);
         continue;
       }
-      const ev = e.update(dt, this.player.x, this.player.y, this.player.vx, this.player.vy);
+      const ev = e.update(
+        dt,
+        this.player.x,
+        this.player.y,
+        this.player.vx,
+        this.player.vy,
+        this.arenaBounds
+      );
       if (ev) {
-        this.handleEnemyAction(ev);
+        this.handleEnemyAction(ev, combatCtx, attractCallbacks);
+      }
+      if (!e.alive) {
+        this.enemies.splice(i, 1);
       }
     }
-
-    // Real combat, projectiles & pickups in attract mode (no game over, no trauma spam)
-    const combatCtx: CombatContext = {
-      time: this.elapsedTime,
-      player: this.player,
-      enemies: this.enemies,
-      projectiles: this.projectiles,
-      acidPuddles: this.acidPuddles,
-      xpGems: this.xpGems,
-      particles: this.particles,
-      camera: this.camera,
-      loop: this.loop,
-      audio: this.audio,
-      onKill: () => undefined,
-      onDamageDealt: () => undefined,
-    };
 
     this.combat.update(dt, combatCtx);
 
     for (let i = 0; i < this.projectiles.length; i++) {
-      this.projectiles[i].update(dt);
+      this.projectiles[i].update(dt, this.arenaBounds);
     }
     for (let i = 0; i < this.xpGems.length; i++) {
-      this.xpGems[i].update(dt, this.player.x, this.player.y, 175);
+      this.xpGems[i].update(dt, this.player.x, this.player.y, 175, this.arenaBounds);
     }
 
-    this.collision.update(dt, combatCtx, this.combat, {
-      onPlayerDamaged: () => {
-        // Keep attract-mode mushroom healthy & zero red vignette on title screen
-        this.player.hp = this.player.maxHp;
-        this.damageVignetteAlpha = 0;
-      },
-      onPlayerLevelUp: () => undefined,
-    });
+    this.collision.update(dt, combatCtx, this.combat, attractCallbacks);
     this.player.hp = this.player.maxHp;
 
-    // Keep gem count tidy in long menu idle sessions
     if (this.xpGems.length > 18) {
       this.xpGems.splice(0, this.xpGems.length - 18);
     }
 
     this.particles.update(dt);
-    this.camera.update(dt, this.player.x + 120, this.player.y, 0, 0, ARENA_CONFIG);
+    this.camera.update(dt, this.player.x + 120, this.player.y, 0, 0, this.arenaBounds);
   }
 
   private fixedUpdate(dt: number): void {
@@ -578,6 +697,9 @@ export class Game {
       return;
     }
 
+    // Animate closing cave walls smoothly at the start of each shrunk wave!
+    this.updateArenaShrink(dt);
+
     this.input.update(dt);
     const move = this.input.getMoveVector();
 
@@ -596,40 +718,35 @@ export class Game {
       }
     }
 
-    const emitStepDust = this.player.update(dt, move.x, move.y);
+    const emitStepDust = this.player.update(dt, move.x, move.y, this.arenaBounds);
     if (emitStepDust) {
       this.particles.spawnFootstepDust(this.player.x, this.player.y, this.player.vx, this.player.vy);
     }
 
-    const combatCtx: CombatContext = {
-      time: this.elapsedTime,
-      player: this.player,
-      enemies: this.enemies,
-      projectiles: this.projectiles,
-      acidPuddles: this.acidPuddles,
-      xpGems: this.xpGems,
-      particles: this.particles,
-      camera: this.camera,
-      loop: this.loop,
-      audio: this.audio,
-      onKill: () => {
-        this.kills += 1;
+    const combatCtx = this.createCombatContext();
+    const collisionCallbacks: CollisionCallbacks = {
+      onPlayerDamaged: () => {
+        this.damageVignetteAlpha = 1;
+        if (this.player.hp <= 0) {
+          this.triggerGameOver();
+        }
       },
-      onDamageDealt: (amt) => {
-        this.damageDealt += amt;
+      onPlayerLevelUp: () => {
+        this.camera.addTrauma(0.14);
       },
     };
 
     if (this.state === 'PLAYING') {
       this.runTimeSurvived += dt;
 
-      // 1. Wave Director & 0.8s Pulsing Red X Telegraphs
+      // 1. Wave Director & 0.8s Pulsing Red X Telegraphs (strictly inside shrunk arenaBounds)
       const waveRes = this.waves.update(
         dt,
         this.player.x,
         this.player.y,
         this.enemies,
-        this.particles
+        this.particles,
+        this.arenaBounds
       );
       if (waveRes.waveCompleted) {
         this.triggerWaveClear();
@@ -637,7 +754,7 @@ export class Game {
         return;
       }
 
-      // 2. Enemy AI Updates
+      // 2. Enemy AI Updates (All 6 archetypes!)
       for (let i = this.enemies.length - 1; i >= 0; i--) {
         const enemy = this.enemies[i];
         if (!enemy.alive) {
@@ -650,48 +767,49 @@ export class Game {
           this.player.x,
           this.player.y,
           this.player.vx,
-          this.player.vy
+          this.player.vy,
+          this.arenaBounds
         );
 
         if (event) {
-          this.handleEnemyAction(event);
+          this.handleEnemyAction(event, combatCtx, collisionCallbacks);
+        }
+        if (!enemy.alive) {
+          this.enemies.splice(i, 1);
         }
       }
 
-      // 3. Multi-Weapon Auto-Combat (Strict Melee vs Ranged Separation!)
+      // 3. Wave Hazards (Falling Rocks/Fireballs & Tracking Ceiling Laser Beam)
+      this.hazards.update(dt, this.arenaBounds, combatCtx, this.combat, {
+        onPlayerDamaged: (dmg, sx, sy) => {
+          this.collision.triggerPlayerHurtFeedback(dmg, sx, sy, combatCtx, collisionCallbacks);
+        },
+      });
+
+      // 4. Multi-Weapon Auto-Combat
       this.combat.update(dt, combatCtx);
 
-      // 4. Projectiles & Shards Kinematics
+      // 5. Projectiles & Shards Kinematics (strictly inside shrunk arenaBounds)
       for (let i = 0; i < this.projectiles.length; i++) {
-        this.projectiles[i].update(dt);
+        this.projectiles[i].update(dt, this.arenaBounds);
       }
       const magRadius = this.player.magnetRadius;
       for (let i = 0; i < this.xpGems.length; i++) {
-        this.xpGems[i].update(dt, this.player.x, this.player.y, magRadius);
+        this.xpGems[i].update(dt, this.player.x, this.player.y, magRadius, this.arenaBounds);
       }
 
-      // 5. Swarm Separation, Soft Player Separation, Swept Projectiles, Contact & Pickups
-      this.collision.update(dt, combatCtx, this.combat, {
-        onPlayerDamaged: () => {
-          this.damageVignetteAlpha = 1;
-          if (this.player.hp <= 0) {
-            this.triggerGameOver();
-          }
-        },
-        onPlayerLevelUp: () => {
-          this.camera.addTrauma(0.12);
-        },
-      });
+      // 6. Strong Enemy Separation, Swept Projectiles, Contact & Pickups
+      this.collision.update(dt, combatCtx, this.combat, collisionCallbacks);
     } else if (this.state === 'WAVE_CLEAR') {
       for (let i = 0; i < this.xpGems.length; i++) {
         this.xpGems[i].magnetized = true;
-        this.xpGems[i].update(dt, this.player.x, this.player.y, 9999);
+        this.xpGems[i].update(dt, this.player.x, this.player.y, 9999, this.arenaBounds);
       }
 
       this.collision.update(dt, combatCtx, this.combat, {
         onPlayerDamaged: () => undefined,
         onPlayerLevelUp: () => {
-          this.camera.addTrauma(0.12);
+          this.camera.addTrauma(0.14);
         },
       });
 
@@ -708,11 +826,15 @@ export class Game {
     }
 
     this.particles.update(dt);
-    this.camera.update(dt, this.player.x, this.player.y, move.x, move.y, ARENA_CONFIG);
+    this.camera.update(dt, this.player.x, this.player.y, move.x, move.y, this.arenaBounds);
     this.pushHudUpdate();
   }
 
-  private handleEnemyAction(event: NonNullable<ReturnType<Enemy['update']>>): void {
+  private handleEnemyAction(
+    event: EnemyActionEvent,
+    combatCtx: CombatContext,
+    callbacks: CollisionCallbacks
+  ): void {
     if (event.type === 'charge_telegraph') {
       this.audio.playChargerTelegraph();
     } else if (event.type === 'charge_launch') {
@@ -742,6 +864,95 @@ export class Game {
           colorGlow: PALETTE.venom,
         })
       );
+    } else if (event.type === 'burrow_dive') {
+      this.audio.playBurrowDig();
+      this.particles.spawnDustPuff(event.x, event.y, 0, -1, true);
+    } else if (event.type === 'burrow_trail') {
+      this.particles.spawnBurrowTrail(event.x, event.y, event.dirX, event.dirY);
+    } else if (event.type === 'burrow_emerge') {
+      this.audio.playBurrowEmerge();
+      this.particles.spawnBurrowErupt(event.x, event.y);
+      if (this.state === 'PLAYING') {
+        this.camera.addTrauma(0.15);
+      }
+
+      // Surprise ambush AoE hit if the player didn't step out of the 0.5s shaking dirt warning!
+      const emergeReach = 36 + this.player.radius * 0.65;
+      if (
+        distSq(event.x, event.y, this.player.x, this.player.y) <= emergeReach * emergeReach &&
+        !this.player.isInvulnerable
+      ) {
+        if (this.player.takeDamage(event.damage)) {
+          this.collision.triggerPlayerHurtFeedback(
+            event.damage,
+            event.x,
+            event.y,
+            combatCtx,
+            callbacks
+          );
+        }
+      }
+
+      // Scatter 3 gravel/pebble shards in 3 distinct radial directions around the eruption!
+      const baseA = event.aimAngle + randRange(-0.22, 0.22);
+      for (let k = 0; k < 3; k++) {
+        const ang = baseA + (k * Math.PI * 2) / 3 + randRange(-0.18, 0.18);
+        this.projectiles.push(
+          new Projectile({
+            owner: 'enemy',
+            style: 'enemy_pebble',
+            x: event.x + Math.cos(ang) * 14,
+            y: event.y + Math.sin(ang) * 14,
+            vx: Math.cos(ang) * event.pebbleSpeed,
+            vy: Math.sin(ang) * event.pebbleSpeed,
+            radius: 6.2,
+            damage: event.pebbleDamage,
+            knockback: 0,
+            lifetime: 1.05,
+            pierce: 0,
+            colorCore: PALETTE.dirtLight,
+            colorGlow: PALETTE.dirtMid,
+          })
+        );
+      }
+    } else if (event.type === 'ember_fire') {
+      this.audio.playEmberSpit();
+      this.projectiles.push(
+        new Projectile({
+          owner: 'enemy',
+          style: 'enemy_ember',
+          x: event.x,
+          y: event.y,
+          vx: event.dirX * event.speed,
+          vy: event.dirY * event.speed,
+          radius: 7.5,
+          damage: event.damage,
+          knockback: 0,
+          lifetime: 1.45,
+          pierce: 0,
+          colorCore: '#ffe566',
+          colorGlow: '#ff4b1f',
+        })
+      );
+    } else if (event.type === 'drone_buzz') {
+      this.audio.playDroneBuzz();
+    } else if (event.type === 'drone_beep') {
+      this.audio.playDroneBeep(event.progress);
+    } else if (event.type === 'drone_explode') {
+      this.combat.triggerDroneExplosion(
+        event.x,
+        event.y,
+        event.radius,
+        event.playerDamage,
+        event.enemyDamage,
+        event.xpValue,
+        event.shardValue,
+        event.enemyId,
+        combatCtx,
+        (dmg, sx, sy) => {
+          this.collision.triggerPlayerHurtFeedback(dmg, sx, sy, combatCtx, callbacks);
+        }
+      );
     }
   }
 
@@ -769,6 +980,7 @@ export class Game {
 
     this.renderer.render(this.ctx, this.camera, {
       time: this.elapsedTime,
+      bounds: this.arenaBounds,
       player: this.player,
       enemies: this.enemies,
       pendingBurrows: this.waves.pendingBurrows,
@@ -776,6 +988,9 @@ export class Game {
       acidPuddles: this.acidPuddles,
       xpGems: this.xpGems,
       particles: this.particles,
+      meteors: this.hazards.meteors,
+      beam: this.hazards.beam,
+      scorchTrail: this.hazards.scorchTrail,
       joystick: this.input.joystick,
       damageVignetteAlpha: this.damageVignetteAlpha,
       isMenuPreview: this.state === 'MENU',

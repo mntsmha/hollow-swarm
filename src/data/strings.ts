@@ -19,6 +19,7 @@ export const STRINGS = {
     arenaAria: 'ساحة اللعب',
     statusAria: 'الحالة',
     level: (lvl: number) => `مستوى ${lvl}`,
+    levelUpBoost: (lvl: number) => `مستوى ${lvl}! +صحة +ضرر +سرعة`,
     wave: (w: number) => `الموجة ${w}`,
     pauseAria: 'إيقاف مؤقت',
     muteAria: 'الصوت',
@@ -62,6 +63,9 @@ export const STRINGS = {
     swarmer: 'خنفساء',
     charger: 'جعل مدرّع',
     spitter: 'حشرة سم',
+    burrower: 'نملة الأنفاق',
+    flyer: 'دبور الجمر',
+    drone: 'الدرون المفخّخ',
   } as Record<EnemyArchetypeId, string>,
   weapons: {
     mushroom_spear: 'عصا فطرية',

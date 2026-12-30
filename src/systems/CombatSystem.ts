@@ -2,6 +2,7 @@ import { AudioEngine } from '../audio/AudioEngine';
 import { Camera } from '../core/Camera';
 import { GameLoop } from '../core/GameLoop';
 import {
+  ArenaBounds,
   WeaponInstance,
   angleBetween,
   clamp,
@@ -22,6 +23,7 @@ import { ParticleSystem } from './ParticleSystem';
 
 export interface CombatContext {
   time: number;
+  bounds: ArenaBounds;
   player: Player;
   enemies: Enemy[];
   projectiles: Projectile[];
@@ -39,8 +41,8 @@ export interface CombatContext {
  * Multi-Weapon Combat System (up to 6 independent weapons):
  * - Strict separation between Melee (physical thrust / sweep / fast slash, ZERO projectiles)
  *   and Ranged (aim + recoil + projectile launch with origin-0 collision sweep).
- * - Guaranteed point-blank hits: melee tests from player center (distance = 0) with an
- *   unconditional safety circle around the player; ranged starts collision sweep at player center.
+ * - Respects untargetable states (burrowed Tunnel Burrowers, primed Kamikaze Drones).
+ * - Supports Kamikaze Drone friendly-fire blast damaging nearby enemies!
  */
 export class CombatSystem {
   public update(dt: number, ctx: CombatContext): void {
@@ -57,9 +59,10 @@ export class CombatSystem {
     color: string = PALETTE.white,
     scale = 1
   ): void {
-    if (!enemy.alive) return;
+    if (!enemy.isTargetable) return;
 
     const actualDamage = Math.max(1, Math.round(amount));
+    const wasPrimedBefore = enemy.state === 'prime';
     const killed = enemy.takeDamage(actualDamage, knockDirX, knockDirY, knockForce);
     ctx.onDamageDealt(actualDamage);
 
@@ -81,6 +84,9 @@ export class CombatSystem {
 
     if (killed) {
       this.handleEnemyDeath(enemy, knockDirX, knockDirY, ctx);
+    } else if (!wasPrimedBefore && enemy.state === 'prime') {
+      // Kamikaze Drone just entered 0.55s self-destruct countdown upon lethal blow!
+      ctx.audio.playDroneBeep(0);
     } else {
       ctx.audio.playHit(enemy.archetype === 'charger');
     }
@@ -105,7 +111,7 @@ export class CombatSystem {
     const splashDmg = Math.max(1, Math.round(damage * 0.72));
     for (let i = 0; i < ctx.enemies.length; i++) {
       const other = ctx.enemies[i];
-      if (!other.alive || other.id === excludeEnemyId) continue;
+      if (!other.isTargetable || other.id === excludeEnemyId) continue;
       const reach = radius + other.radius;
       if (distSq(x, y, other.x, other.y) <= reach * reach) {
         const away = normalize(other.x - x, other.y - y);
@@ -120,6 +126,63 @@ export class CombatSystem {
           ctx,
           coreColor,
           1.05
+        );
+      }
+    }
+  }
+
+  /**
+   * Kamikaze Drone detonation:
+   * - Deals heavy blast damage to the player if inside radius (dodgeable with Dash!).
+   * - SMART MECHANIC: Also blasts and damages ALL nearby enemies inside the explosion radius!
+   */
+  public triggerDroneExplosion(
+    x: number,
+    y: number,
+    radius: number,
+    playerDamage: number,
+    enemyDamage: number,
+    xpValue: number,
+    shardValue: number,
+    sourceEnemyId: number,
+    ctx: CombatContext,
+    onPlayerDamaged: (amount: number, sourceX: number, sourceY: number) => void
+  ): void {
+    ctx.onKill();
+    ctx.audio.playDroneExplode();
+    ctx.camera.addTrauma(0.38);
+    ctx.loop.triggerHitStop(GAME_FEEL_CONFIG.hitStopHeavy);
+
+    ctx.particles.spawnExplosion(x, y, radius, '#e63737', PALETTE.emberBright);
+    ctx.particles.spawnScorchDecal(x, y, radius * 0.56);
+    ctx.xpGems.push(new XpGem(x, y, xpValue, shardValue, 'medium'));
+
+    // 1. Check player inside blast circle (respects Dash i-frames!)
+    const { player, enemies } = ctx;
+    const pReach = radius + player.radius * 0.52;
+    if (distSq(x, y, player.x, player.y) <= pReach * pReach && !player.isInvulnerable) {
+      if (player.takeDamage(playerDamage)) {
+        onPlayerDamaged(playerDamage, x, y);
+      }
+    }
+
+    // 2. Friendly-fire collateral blast to all nearby targetable enemies!
+    for (let i = 0; i < enemies.length; i++) {
+      const other = enemies[i];
+      if (!other.isTargetable || other.id === sourceEnemyId) continue;
+      const eReach = radius + other.radius;
+      if (distSq(x, y, other.x, other.y) <= eReach * eReach) {
+        const away = normalize(other.x - x, other.y - y);
+        const dx = away.x === 0 && away.y === 0 ? 1 : away.x;
+        this.damageEnemy(
+          other,
+          enemyDamage,
+          dx,
+          away.y,
+          340,
+          ctx,
+          PALETTE.emberBright,
+          1.18
         );
       }
     }
@@ -164,12 +227,12 @@ export class CombatSystem {
   private updateWeapons(dt: number, ctx: CombatContext): void {
     const { player, enemies } = ctx;
 
-    // Update Grumpy Shroom's expressive eyes to glance at the closest enemy
+    // Update Grumpy Shroom's expressive eyes to glance at the closest active enemy
     let closestOverall: Enemy | null = null;
     let closestOverallDistSq = 460 * 460;
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
-      if (!e.alive) continue;
+      if (!e.isTargetable) continue;
       const dSq = distSq(player.x, player.y, e.x, e.y);
       if (dSq < closestOverallDistSq) {
         closestOverallDistSq = dSq;
@@ -235,7 +298,7 @@ export class CombatSystem {
 
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
-      if (!e.alive) continue;
+      if (!e.isTargetable) continue;
       const dSq = distSq(px, py, e.x, e.y);
       const maxReach = range + e.radius;
       if (dSq <= maxReach * maxReach && dSq < bestDistSq) {
@@ -376,7 +439,7 @@ export class CombatSystem {
 
       for (let i = 0; i < enemies.length; i++) {
         const e = enemies[i];
-        if (!e.alive || w.hitEnemyIds.has(e.id)) continue;
+        if (!e.isTargetable || w.hitEnemyIds.has(e.id)) continue;
 
         // 1. Unconditional point-blank safety circle around player center
         const pbR = pointBlankBase + e.radius;
@@ -406,7 +469,7 @@ export class CombatSystem {
     const halfArc = (def.meleeArcSpan ?? Math.PI * 0.85) * 0.5;
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
-      if (!e.alive || w.hitEnemyIds.has(e.id)) continue;
+      if (!e.isTargetable || w.hitEnemyIds.has(e.id)) continue;
 
       const d = dist(player.x, player.y, e.x, e.y);
       const maxReach = w.attackReach + e.radius;

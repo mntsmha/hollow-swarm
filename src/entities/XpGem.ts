@@ -1,5 +1,5 @@
-import { clamp, dist, normalize } from '../core/types';
-import { ARENA_CONFIG, PALETTE } from '../data/config';
+import { ArenaBounds, clamp, dist, normalize } from '../core/types';
+import { PALETTE } from '../data/config';
 
 export type XpGemTier = 'small' | 'medium' | 'large';
 
@@ -33,7 +33,13 @@ export class XpGem {
     this.bobOffset = Math.random() * Math.PI * 2;
   }
 
-  public update(dt: number, playerX: number, playerY: number, magnetRadius: number): void {
+  public update(
+    dt: number,
+    playerX: number,
+    playerY: number,
+    magnetRadius: number,
+    bounds: ArenaBounds
+  ): void {
     if (!this.alive) return;
     this.age += dt;
 
@@ -57,9 +63,9 @@ export class XpGem {
       this.vx *= drag;
       this.vy *= drag;
 
-      const pad = ARENA_CONFIG.wallPadding + 14;
-      this.x = clamp(this.x, pad, ARENA_CONFIG.width - pad);
-      this.y = clamp(this.y, pad, ARENA_CONFIG.height - pad);
+      const margin = 14;
+      this.x = clamp(this.x, bounds.left + margin, bounds.right - margin);
+      this.y = clamp(this.y, bounds.top + margin, bounds.bottom - margin);
     }
   }
 }

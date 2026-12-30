@@ -1,12 +1,8 @@
-import { clamp, lerp } from './types';
-
-export interface CameraBounds {
-  width: number;
-  height: number;
-}
+import { ArenaBounds, clamp, lerp } from './types';
 
 /**
- * Smooth-following 2D camera with dynamic landscape zoom scaling and trauma-based screen shake.
+ * Smooth-following 2D camera with dynamic landscape zoom scaling, shrinking-arena framing,
+ * and trauma-based screen shake.
  */
 export class Camera {
   public x = 0;
@@ -38,7 +34,7 @@ export class Camera {
     this.zoom = clamp(Math.min(heightZoom, widthZoom * 1.12), 0.68, 1.38);
   }
 
-  public snapTo(targetX: number, targetY: number, bounds: CameraBounds): void {
+  public snapTo(targetX: number, targetY: number, bounds: ArenaBounds): void {
     this.x = targetX;
     this.y = targetY;
     this.clampToBounds(bounds);
@@ -59,7 +55,7 @@ export class Camera {
     targetY: number,
     lookAheadX: number,
     lookAheadY: number,
-    bounds: CameraBounds
+    bounds: ArenaBounds
   ): void {
     const desiredX = targetX + lookAheadX * 42;
     const desiredY = targetY + lookAheadY * 32;
@@ -122,21 +118,26 @@ export class Camera {
     );
   }
 
-  private clampToBounds(bounds: CameraBounds): void {
-    const pad = 70;
+  private clampToBounds(bounds: ArenaBounds): void {
+    // Allow seeing a generous 130px band of layered rocky cave walls beyond the current shrunk boundary
+    const wallPeek = 135;
     const halfW = this.visibleWorldWidth * 0.5;
     const halfH = this.visibleWorldHeight * 0.5;
+    const spanW = bounds.width + wallPeek * 2;
+    const spanH = bounds.height + wallPeek * 2;
+    const cx = (bounds.left + bounds.right) * 0.5;
+    const cy = (bounds.top + bounds.bottom) * 0.5;
 
-    if (halfW * 2 >= bounds.width + pad * 2) {
-      this.x = bounds.width * 0.5;
+    if (halfW * 2 >= spanW) {
+      this.x = cx;
     } else {
-      this.x = clamp(this.x, halfW - pad, bounds.width - halfW + pad);
+      this.x = clamp(this.x, bounds.left - wallPeek + halfW, bounds.right + wallPeek - halfW);
     }
 
-    if (halfH * 2 >= bounds.height + pad * 2) {
-      this.y = bounds.height * 0.5;
+    if (halfH * 2 >= spanH) {
+      this.y = cy;
     } else {
-      this.y = clamp(this.y, halfH - pad, bounds.height - halfH + pad);
+      this.y = clamp(this.y, bounds.top - wallPeek + halfH, bounds.bottom + wallPeek - halfH);
     }
   }
 }

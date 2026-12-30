@@ -165,31 +165,24 @@ body {
   position: relative;
   z-index: 2;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   line-height: 1;
-  gap: 1px;
-}
-
-.level-orb-label {
-  font-size: 9px;
-  font-weight: 800;
-  color: var(--amber-bright);
-  letter-spacing: 0.02em;
 }
 
 .level-orb-num {
-  font-size: 21px;
+  font-size: 28px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
   color: var(--bone-bright);
+  line-height: 1;
+  transform: translateY(1px);
   text-shadow:
-    -1.5px -1.5px 0 var(--outline),
-    1.5px -1.5px 0 var(--outline),
-    -1.5px 1.5px 0 var(--outline),
-    1.5px 1.5px 0 var(--outline),
-    0 2px 0 var(--outline);
+    -2px -2px 0 var(--outline),
+    2px -2px 0 var(--outline),
+    -2px 2px 0 var(--outline),
+    2px 2px 0 var(--outline),
+    0 2.5px 0 var(--outline);
 }
 
 /* Flat Matte Organic Health Bar branching from the Level Medallion */
@@ -207,7 +200,7 @@ body {
   position: relative;
   width: min(196px, 31vw);
   height: 25px;
-  background: var(--stone-deep);
+  background: #1a1621;
   border: 3px solid var(--outline);
   border-radius: 16px 4px 20px 6px;
   overflow: hidden;
@@ -260,14 +253,14 @@ body {
   gap: 5px;
   height: 26px;
   padding: 0 9px 0 10px;
-  background: var(--stone);
+  background: #1a1621;
   border: 2.5px solid var(--outline);
   border-radius: 999px;
   box-shadow: 0 3px 0 var(--outline);
 }
 
 .mini-badge.amber-badge {
-  background: var(--stone);
+  background: #1a1621;
 }
 
 .mini-icon {
@@ -288,7 +281,7 @@ body {
   color: var(--amber-bright);
 }
 
-/* Top-Center: Compact Sculpted Flat-Matte Wave Crest/Shield */
+/* Top-Center: Unified Flat Charcoal-Purple Wave Plaque (Matches Pause Plaque Style Exactly!) */
 .hud-center {
   display: flex;
   flex-direction: column;
@@ -297,29 +290,20 @@ body {
 
 .wave-crest {
   position: relative;
-  min-width: 112px;
-  padding: 5px 18px 7px;
-  background: var(--stone);
+  min-width: 122px;
+  padding: 5px 16px 6px;
+  background: #1a1621;
   border: 3px solid var(--outline);
-  border-radius: 10px 10px 22px 22px;
-  box-shadow: 0 4px 0 var(--outline);
+  border-radius: 12px;
+  box-shadow:
+    inset 0 0 0 2px #2c2636,
+    0 4px 0 var(--outline);
   display: flex;
   flex-direction: column;
   align-items: center;
   line-height: 1;
-  gap: 2px;
+  gap: 4px;
   transition: transform 0.18s ease, background-color 0.18s ease;
-}
-
-.wave-crest::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 16px;
-  right: 16px;
-  height: 4px;
-  border-radius: 0 0 3px 3px;
-  background: var(--amber);
 }
 
 .wave-crest.wave-pulse {
@@ -329,29 +313,50 @@ body {
 @keyframes waveCrestPulse {
   0% {
     transform: scale(1);
-    background-color: var(--stone);
+    background-color: #1a1621;
   }
   30% {
-    transform: scale(1.12);
-    background-color: var(--stone-hover);
+    transform: scale(1.1);
+    background-color: #292334;
   }
   100% {
     transform: scale(1);
-    background-color: var(--stone);
+    background-color: #1a1621;
   }
 }
 
+.wave-crest-top {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.wave-mini-cap {
+  width: 20px;
+  height: 13px;
+  flex-shrink: 0;
+  display: block;
+}
+
 .wave-crest-label {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 900;
   color: var(--amber-bright);
   white-space: nowrap;
-  margin-top: 2px;
   text-shadow: 0 1.5px 0 var(--outline);
 }
 
+.wave-crest-divider {
+  width: 82%;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--amber);
+  border: 1.5px solid var(--outline);
+}
+
 .wave-crest-timer {
-  font-size: 27px;
+  font-size: 26px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
   color: var(--bone-bright);
@@ -381,7 +386,7 @@ body {
   height: 38px;
   border: 3px solid var(--outline);
   border-radius: 10px;
-  background: var(--stone);
+  background: #1a1621;
   color: var(--bone);
   box-shadow: 0 3px 0 var(--outline);
   display: inline-flex;
@@ -392,7 +397,7 @@ body {
 }
 
 .fungal-tool-btn:hover {
-  background: var(--stone-hover);
+  background: #2b2436;
   color: var(--bone-bright);
 }
 
@@ -406,7 +411,7 @@ body {
   height: 18px;
 }
 
-/* ==================== FLAT MATTE TOUCH CONTROLS (ICON-ONLY DASH) ==================== */
+/* ==================== FLAT MATTE TOUCH CONTROLS (BOLD LARGE-ICON DASH) ==================== */
 .controls-layer {
   position: fixed;
   inset: 0;
@@ -419,11 +424,11 @@ body {
   position: fixed;
   right: max(18px, env(safe-area-inset-right));
   bottom: max(20px, env(safe-area-inset-bottom));
-  width: 72px;
-  height: 72px;
+  width: 76px;
+  height: 76px;
   border-radius: 50%;
   border: 3px solid var(--outline);
-  background: rgba(43, 38, 47, 0.78);
+  background: rgba(26, 22, 33, 0.84);
   color: rgba(240, 230, 210, 0.55);
   box-shadow: 0 4px 0 var(--outline);
   cursor: pointer;
@@ -435,7 +440,7 @@ body {
 }
 
 .dash-btn.ready {
-  background: rgba(55, 49, 61, 0.92);
+  background: rgba(26, 22, 33, 0.94);
   color: var(--bone-bright);
   box-shadow: 0 4px 0 var(--outline);
 }
@@ -458,21 +463,21 @@ body {
 
 .dash-ring-track {
   fill: none;
-  stroke: rgba(11, 10, 12, 0.55);
-  stroke-width: 4.5;
+  stroke: rgba(11, 10, 12, 0.6);
+  stroke-width: 4.8;
 }
 
 .dash-ring-progress {
   fill: none;
   stroke: var(--amber);
-  stroke-width: 4.5;
+  stroke-width: 4.8;
   stroke-linecap: butt;
   transition: stroke-dashoffset 0.04s linear;
 }
 
 .dash-icon-svg {
-  width: 32px;
-  height: 32px;
+  width: 46px;
+  height: 46px;
 }
 
 /* ==================== FLAT MATTE INK CARTOON BUTTONS (ZERO GRADIENTS / ZERO NEON) ==================== */
@@ -987,13 +992,13 @@ body {
   text-align: center;
   gap: 14px;
   padding: 28px 32px 24px;
-  background: var(--stone);
-  border: 4px solid var(--outline);
-  border-radius: 18px 15px 20px 16px;
+  background: #1a1621;
+  border: 3.5px solid var(--outline);
+  border-radius: 16px;
   box-shadow:
-    inset 0 0 0 3px #3f3845,
-    inset 0 0 0 5px var(--outline),
-    0 7px 0 var(--outline);
+    inset 0 0 0 2.5px #2c2636,
+    inset 0 0 0 4.5px var(--outline),
+    0 6px 0 var(--outline);
   overflow: visible;
 }
 
@@ -1048,7 +1053,7 @@ body {
 
 .plaque-divider {
   width: 78%;
-  height: 4px;
+  height: 7px;
   border-radius: 99px;
   background: var(--amber);
   border: 2px solid var(--outline);
@@ -1165,16 +1170,12 @@ body {
   }
 
   .level-orb {
-    width: 50px;
-    height: 50px;
-  }
-
-  .level-orb-label {
-    font-size: 8px;
+    width: 52px;
+    height: 52px;
   }
 
   .level-orb-num {
-    font-size: 18px;
+    font-size: 24px;
   }
 
   .hp-branch-wrap {
@@ -1213,13 +1214,19 @@ body {
   }
 
   .wave-crest {
-    min-width: 96px;
-    padding: 4px 14px 5px;
-    border-radius: 8px 8px 18px 18px;
+    min-width: 106px;
+    padding: 4px 13px 5px;
+    border-radius: 10px;
+    gap: 3px;
+  }
+
+  .wave-mini-cap {
+    width: 17px;
+    height: 11px;
   }
 
   .wave-crest-label {
-    font-size: 11px;
+    font-size: 11.5px;
   }
 
   .wave-crest-timer {
@@ -1237,15 +1244,15 @@ body {
   }
 
   .dash-btn {
-    width: 64px;
-    height: 64px;
+    width: 68px;
+    height: 68px;
     right: max(14px, env(safe-area-inset-right));
     bottom: max(14px, env(safe-area-inset-bottom));
   }
 
   .dash-icon-svg {
-    width: 28px;
-    height: 28px;
+    width: 42px;
+    height: 42px;
   }
 
   .title-shroom-crest {

@@ -1,6 +1,6 @@
 import { ShopOffer, UpgradeDefinition, UpgradeId, WeaponId, WeaponInstance } from '../core/types';
 import { PLAYER_CONFIG } from './config';
-import { WEAPONS, WEAPON_IDS, getWeaponTierCost } from './weapons';
+import { WEAPONS, WEAPON_IDS, getWaveShopPriceScale, getWeaponTierCost } from './weapons';
 
 /**
  * Direct Brotato-style stat upgrades with crisp positive (#5ce063) & trade-off (#ff5a5a) lines.
@@ -10,7 +10,7 @@ export const UPGRADES: readonly UpgradeDefinition[] = [
     id: 'attack_speed',
     name: 'سرعة هجوم',
     maxStacks: 6,
-    cost: 20,
+    cost: 28,
     accentColor: '#ffd447',
     stats: [{ text: '+15% سرعة هجوم', kind: 'pos' }],
   },
@@ -18,7 +18,7 @@ export const UPGRADES: readonly UpgradeDefinition[] = [
     id: 'max_hp',
     name: 'صحة قصوى',
     maxStacks: 6,
-    cost: 18,
+    cost: 26,
     accentColor: '#e84848',
     stats: [
       { text: '+20 صحة قصوى', kind: 'pos' },
@@ -29,7 +29,7 @@ export const UPGRADES: readonly UpgradeDefinition[] = [
     id: 'melee_power',
     name: 'قوة القريب',
     maxStacks: 5,
-    cost: 22,
+    cost: 30,
     accentColor: '#f08646',
     stats: [
       { text: '+25% ضرر قريب', kind: 'pos' },
@@ -40,7 +40,7 @@ export const UPGRADES: readonly UpgradeDefinition[] = [
     id: 'ranged_power',
     name: 'قوة البعيد',
     maxStacks: 5,
-    cost: 22,
+    cost: 30,
     accentColor: '#5cb8ff',
     stats: [
       { text: '+25% ضرر بعيد', kind: 'pos' },
@@ -51,7 +51,7 @@ export const UPGRADES: readonly UpgradeDefinition[] = [
     id: 'swift_legs',
     name: 'أرجل سريعة',
     maxStacks: 5,
-    cost: 18,
+    cost: 26,
     accentColor: '#5ce063',
     stats: [
       { text: '+14% سرعة حركة', kind: 'pos' },
@@ -62,7 +62,7 @@ export const UPGRADES: readonly UpgradeDefinition[] = [
     id: 'shard_magnet',
     name: 'جذب الشظايا',
     maxStacks: 4,
-    cost: 16,
+    cost: 24,
     accentColor: '#76e883',
     stats: [
       { text: '+50% مدى الجذب', kind: 'pos' },
@@ -73,7 +73,7 @@ export const UPGRADES: readonly UpgradeDefinition[] = [
     id: 'piercing_shots',
     name: 'اختراق الطلقات',
     maxStacks: 4,
-    cost: 24,
+    cost: 34,
     accentColor: '#d4922a',
     stats: [
       { text: '+1 اختراق للطلقات', kind: 'pos' },
@@ -84,7 +84,7 @@ export const UPGRADES: readonly UpgradeDefinition[] = [
     id: 'all_damage',
     name: 'غضب الفطر',
     maxStacks: 6,
-    cost: 24,
+    cost: 34,
     accentColor: '#ff5e6c',
     stats: [
       { text: '+20% ضرر عام', kind: 'pos' },
@@ -95,7 +95,7 @@ export const UPGRADES: readonly UpgradeDefinition[] = [
     id: 'heal_potion',
     name: 'جرعة شفاء',
     maxStacks: 8,
-    cost: 14,
+    cost: 22,
     accentColor: '#4cc952',
     stats: [
       { text: '+45 شفاء فوري', kind: 'pos' },
@@ -106,7 +106,7 @@ export const UPGRADES: readonly UpgradeDefinition[] = [
     id: 'reach_boost',
     name: 'مدى إضافي',
     maxStacks: 4,
-    cost: 20,
+    cost: 28,
     accentColor: '#75d6ff',
     stats: [
       { text: '+15% مدى الأسلحة', kind: 'pos' },
@@ -137,7 +137,7 @@ function shuffle<T>(arr: readonly T[]): T[] {
 }
 
 /**
- * Generates 4 balanced Brotato-style shop offers between waves:
+ * Generates 4 balanced Brotato-style shop offers between waves with progressive wave price scaling:
  * Always guarantees 2 weapons (favoring merge upgrades when slots are full) + 2 stat upgrades.
  */
 export function rollShopOffers(
@@ -148,6 +148,7 @@ export function rollShopOffers(
 ): ShopOffer[] {
   const offers: ShopOffer[] = [];
   const slotsFull = ownedWeapons.length >= PLAYER_CONFIG.maxWeapons;
+  const priceScale = getWaveShopPriceScale(waveCleared);
 
   // Determine weapon pool: if slots are full, favor owned weapons < tier 4 so player can merge!
   const mergeableWeapons = ownedWeapons.filter((w) => w.tier < 4);
@@ -180,7 +181,7 @@ export function rollShopOffers(
       kind: 'weapon',
       weaponId: chosenId,
       tier,
-      cost: getWeaponTierCost(def, tier),
+      cost: getWeaponTierCost(def, tier, waveCleared),
       purchased: false,
     };
   };
@@ -199,7 +200,7 @@ export function rollShopOffers(
       kind: 'weapon',
       weaponId: firstId,
       tier: tier1,
-      cost: getWeaponTierCost(WEAPONS[firstId], tier1),
+      cost: getWeaponTierCost(WEAPONS[firstId], tier1, waveCleared),
       purchased: false,
     });
     offers.push({
@@ -207,7 +208,7 @@ export function rollShopOffers(
       kind: 'weapon',
       weaponId: secondId,
       tier: tier2,
-      cost: getWeaponTierCost(WEAPONS[secondId], tier2),
+      cost: getWeaponTierCost(WEAPONS[secondId], tier2, waveCleared),
       purchased: false,
     });
   } else {
@@ -239,7 +240,7 @@ export function rollShopOffers(
       offerId: `offer_${nextOfferSeq++}`,
       kind: 'upgrade',
       upgradeId: up.id,
-      cost: up.cost,
+      cost: Math.round(up.cost * priceScale),
       purchased: false,
     });
   }

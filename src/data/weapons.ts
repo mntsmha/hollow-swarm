@@ -2,9 +2,13 @@ import { StatLine, WeaponDefinition, WeaponId } from '../core/types';
 import { PALETTE } from './config';
 import { STRINGS } from './strings';
 
-export const TIER_DAMAGE_MULT = [1, 1.4, 1.9, 2.55] as const;
+export const TIER_DAMAGE_MULT = [1, 1.45, 2.0, 2.7] as const;
 export const TIER_COOLDOWN_MULT = [1, 0.92, 0.84, 0.76] as const;
-export const TIER_COST_MULT = [1, 1.8, 3.0, 4.6] as const;
+export const TIER_COST_MULT = [1, 1.85, 3.1, 4.7] as const;
+
+export function getWaveShopPriceScale(waveCleared: number): number {
+  return 1 + Math.max(0, waveCleared - 1) * 0.18;
+}
 
 /**
  * 6 distinct weapons with strict physical separation between Melee and Ranged:
@@ -17,11 +21,11 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     name: STRINGS.weapons.mushroom_spear,
     kind: 'melee',
     meleeStyle: 'thrust',
-    baseDamage: 15,
-    baseCooldown: 0.74,
+    baseDamage: 13,
+    baseCooldown: 0.76,
     range: 145,
     knockback: 215,
-    baseCost: 18,
+    baseCost: 28,
     accentColor: '#d97a4a',
     meleeHitWidth: 24,
   },
@@ -30,11 +34,11 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     name: STRINGS.weapons.bone_scythe,
     kind: 'melee',
     meleeStyle: 'sweep',
-    baseDamage: 17,
-    baseCooldown: 0.94,
+    baseDamage: 15,
+    baseCooldown: 0.96,
     range: 124,
-    knockback: 270,
-    baseCost: 22,
+    knockback: 265,
+    baseCost: 34,
     accentColor: PALETTE.bone,
     meleeHitWidth: 26,
     meleeArcSpan: (165 * Math.PI) / 180,
@@ -44,11 +48,11 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     name: STRINGS.weapons.fast_claw,
     kind: 'melee',
     meleeStyle: 'slash',
-    baseDamage: 10,
-    baseCooldown: 0.44,
+    baseDamage: 9,
+    baseCooldown: 0.45,
     range: 96,
     knockback: 145,
-    baseCost: 20,
+    baseCost: 28,
     accentColor: '#d44b5e',
     meleeHitWidth: 24,
     meleeArcSpan: (140 * Math.PI) / 180,
@@ -58,11 +62,11 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     name: STRINGS.weapons.ember_launcher,
     kind: 'ranged',
     projectileStyle: 'ember',
-    baseDamage: 18,
-    baseCooldown: 1.05,
+    baseDamage: 16,
+    baseCooldown: 1.08,
     range: 340,
     knockback: 215,
-    baseCost: 26,
+    baseCost: 38,
     accentColor: PALETTE.ember,
     projectileSpeed: 540,
     projectileRadius: 9.5,
@@ -76,11 +80,11 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     name: STRINGS.weapons.spine_shooter,
     kind: 'ranged',
     projectileStyle: 'spine',
-    baseDamage: 12,
-    baseCooldown: 0.5,
+    baseDamage: 10,
+    baseCooldown: 0.54,
     range: 365,
-    knockback: 175,
-    baseCost: 20,
+    knockback: 170,
+    baseCost: 26,
     accentColor: '#e6d8b5',
     projectileSpeed: 760,
     projectileRadius: 6,
@@ -93,11 +97,11 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     name: STRINGS.weapons.venom_wand,
     kind: 'ranged',
     projectileStyle: 'venom',
-    baseDamage: 13,
-    baseCooldown: 0.86,
+    baseDamage: 11,
+    baseCooldown: 0.88,
     range: 345,
     knockback: 155,
-    baseCost: 24,
+    baseCost: 34,
     accentColor: PALETTE.venom,
     projectileSpeed: 560,
     projectileRadius: 8.5,
@@ -127,9 +131,9 @@ export function getWeaponTierCooldown(def: WeaponDefinition, tier: number): numb
   return Number((def.baseCooldown * TIER_COOLDOWN_MULT[idx]).toFixed(2));
 }
 
-export function getWeaponTierCost(def: WeaponDefinition, tier: number): number {
+export function getWeaponTierCost(def: WeaponDefinition, tier: number, waveCleared = 1): number {
   const idx = Math.max(0, Math.min(3, tier - 1));
-  return Math.round(def.baseCost * TIER_COST_MULT[idx]);
+  return Math.round(def.baseCost * TIER_COST_MULT[idx] * getWaveShopPriceScale(waveCleared));
 }
 
 export function getWeaponStatLines(weaponId: WeaponId, tier: number): StatLine[] {
