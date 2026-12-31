@@ -146,8 +146,8 @@ export class CollisionSystem {
         const tx = -ny * tangentSign * 0.28;
         const ty = nx * tangentSign * 0.28;
 
-        const aMobility = a.archetype === 'boss_brood_queen' ? 0.05 : a.archetype === 'charger' ? 0.42 : 1;
-        const bMobility = b.archetype === 'boss_brood_queen' ? 0.05 : b.archetype === 'charger' ? 0.42 : 1;
+        const aMobility = a.archetype === 'charger' ? 0.42 : 1;
+        const bMobility = b.archetype === 'charger' ? 0.42 : 1;
 
         a.sepVx = clamp(a.sepVx - (nx + tx) * pushAccel * aMobility, -maxSepSpeed, maxSepSpeed);
         a.sepVy = clamp(a.sepVy - (ny + ty) * pushAccel * aMobility, -maxSepSpeed, maxSepSpeed);
@@ -156,8 +156,8 @@ export class CollisionSystem {
 
         if (d < minShell) {
           const overlap = (minShell - d) * 0.82;
-          const aWeight = a.state === 'charge' || a.state === 'boss_charge' ? 0.08 : aMobility;
-          const bWeight = b.state === 'charge' || b.state === 'boss_charge' ? 0.08 : bMobility;
+          const aWeight = a.state === 'charge' ? 0.08 : aMobility;
+          const bWeight = b.state === 'charge' ? 0.08 : bMobility;
           const sum = Math.max(0.01, aWeight + bWeight);
 
           a.x -= nx * overlap * (aWeight / sum) * 2;
@@ -165,8 +165,20 @@ export class CollisionSystem {
           b.x += nx * overlap * (bWeight / sum) * 2;
           b.y += ny * overlap * (bWeight / sum) * 2;
 
-          a.clampToBounds(bounds);
-          b.clampToBounds(bounds);
+          if (ctx.arena && !a.isFlying) {
+            const ra = ctx.arena.resolveArenaConstraints(a.x, a.y, a.radius, bounds);
+            a.x = ra.x;
+            a.y = ra.y;
+          } else {
+            a.clampToBounds(bounds);
+          }
+          if (ctx.arena && !b.isFlying) {
+            const rb = ctx.arena.resolveArenaConstraints(b.x, b.y, b.radius, bounds);
+            b.x = rb.x;
+            b.y = rb.y;
+          } else {
+            b.clampToBounds(bounds);
+          }
         }
       }
     }
@@ -191,8 +203,17 @@ export class CollisionSystem {
         a.y -= ny * push;
         b.x += nx * push;
         b.y += ny * push;
-        a.clampToBounds(bounds);
-        b.clampToBounds(bounds);
+        if (ctx.arena) {
+          const ra = ctx.arena.resolveArenaConstraints(a.x, a.y, a.radius, bounds);
+          a.x = ra.x;
+          a.y = ra.y;
+          const rb = ctx.arena.resolveArenaConstraints(b.x, b.y, b.radius, bounds);
+          b.x = rb.x;
+          b.y = rb.y;
+        } else {
+          a.clampToBounds(bounds);
+          b.clampToBounds(bounds);
+        }
       }
     }
   }
@@ -229,6 +250,11 @@ export class CollisionSystem {
           const push = (minSeparation - d) * 0.68;
           e.x = clamp(e.x + nx * push, bounds.left + e.radius, bounds.right - e.radius);
           e.y = clamp(e.y + ny * push, bounds.top + e.radius, bounds.bottom - e.radius);
+          if (ctx.arena && !e.isFlying) {
+            const re = ctx.arena.resolveArenaConstraints(e.x, e.y, e.radius, bounds);
+            e.x = re.x;
+            e.y = re.y;
+          }
         }
       }
     }

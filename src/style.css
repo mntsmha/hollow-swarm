@@ -1655,102 +1655,7 @@ body {
   flex-shrink: 0;
 }
 
-/* ==================== v0.9 BOSS HEALTH BAR, FPS PILL & TOUCH LARGE ==================== */
-.wave-crest-timer.boss-tag {
-  font-size: 15px;
-  color: var(--amber-bright);
-  letter-spacing: 0.04em;
-}
-
-.boss-hud-bar {
-  margin-top: 6px;
-  width: min(368px, 48vw);
-  padding: 5px 10px 7px;
-  background: #1a1621;
-  border: 3px solid var(--outline);
-  border-radius: 12px;
-  box-shadow: 0 4px 0 var(--outline);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.boss-hud-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 7px;
-}
-
-.boss-hud-crown {
-  display: inline-flex;
-  flex-shrink: 0;
-}
-
-.boss-crown-svg {
-  width: 22px;
-  height: 15px;
-  display: block;
-}
-
-.boss-hud-name {
-  font-size: 13px;
-  font-weight: 900;
-  color: var(--bone-bright);
-  flex: 1;
-  text-align: start;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.boss-hud-hp-num {
-  font-size: 12px;
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-  color: var(--amber-bright);
-  flex-shrink: 0;
-}
-
-.boss-hp-track {
-  position: relative;
-  width: 100%;
-  height: 13px;
-  background: #281c28;
-  border: 2.5px solid var(--outline);
-  border-radius: 7px;
-  overflow: hidden;
-}
-
-.boss-hp-fill {
-  position: absolute;
-  top: 0;
-  inset-inline-start: 0;
-  bottom: 0;
-  width: 100%;
-  background: #a8244b;
-  border-inline-end: 2px solid var(--outline);
-  transition: width 0.1s ease-out;
-}
-
-.boss-hp-fill.enraged {
-  background: #d92638;
-}
-
-.boss-hp-fill.armor-broken {
-  background: #d4922a;
-}
-
-.boss-phase-tick {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--outline);
-  pointer-events: none;
-  z-index: 2;
-}
-
+/* ==================== FPS PILL & TOUCH LARGE ==================== */
 .hud-fps-pill {
   height: 30px;
   padding: 0 9px;
@@ -2870,20 +2775,6 @@ body {
 
   .hud-teammate {
     padding-inline-start: 15px;
-  }
-
-  .boss-hud-bar {
-    margin-top: 4px;
-    width: min(320px, 46vw);
-    padding: 4px 8px 5px;
-  }
-
-  .boss-hud-name {
-    font-size: 11.5px;
-  }
-
-  .boss-hp-track {
-    height: 10px;
   }
 
   .controls-layer.touch-large .dash-btn {

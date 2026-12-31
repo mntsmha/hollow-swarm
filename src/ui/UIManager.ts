@@ -91,10 +91,6 @@ export class UIManager {
   private readonly waveCrestEl: HTMLElement;
   private readonly waveLabelEl: HTMLElement;
   private readonly waveTimerEl: HTMLElement;
-  private readonly bossBarEl: HTMLElement;
-  private readonly bossNameEl: HTMLElement;
-  private readonly bossHpTextEl: HTMLElement;
-  private readonly bossHpFillEl: HTMLElement;
   private readonly fpsEl: HTMLElement;
 
   private readonly dashBtnEl: HTMLButtonElement;
@@ -195,7 +191,6 @@ export class UIManager {
   private lastShards = -1;
   private lastRevives = -1;
   private lastFps = -1;
-  private lastBossKey = '';
   private lastPowerUpKey = '';
   private lastTeammateKey = '';
 
@@ -233,10 +228,6 @@ export class UIManager {
     this.waveCrestEl = this.mustGet('hud-wave-crest');
     this.waveLabelEl = this.mustGet('hud-wave-label');
     this.waveTimerEl = this.mustGet('hud-wave-timer');
-    this.bossBarEl = this.mustGet('hud-boss-bar');
-    this.bossNameEl = this.mustGet('hud-boss-name');
-    this.bossHpTextEl = this.mustGet('hud-boss-hp-text');
-    this.bossHpFillEl = this.mustGet('hud-boss-hp-fill');
     this.fpsEl = this.mustGet('hud-fps');
 
     this.dashBtnEl = this.mustGet('btn-dash') as HTMLButtonElement;
@@ -344,7 +335,6 @@ export class UIManager {
     this.mustGet('icon-set-sfx').innerHTML = UI_SVG.sfx;
     this.mustGet('icon-set-joy').innerHTML = UI_SVG.joystick;
     this.mustGet('icon-set-touch').innerHTML = UI_SVG.touchSize;
-    this.mustGet('hud-boss-crown').innerHTML = UI_SVG.bossCrown;
   }
 
   public applySettings(settings: GameSettings): void {
@@ -379,7 +369,6 @@ export class UIManager {
 
     // Refresh dynamic panels so every word updates instantly
     this.lastWave = -1;
-    this.lastBossKey = '';
     this.lastHpText = '';
     this.lastTeammateKey = '';
     this.lastPowerUpKey = '';
@@ -753,12 +742,10 @@ export class UIManager {
     this.lastShards = -1;
     this.lastRevives = -1;
     this.lastFps = -1;
-    this.lastBossKey = '';
     this.lastPowerUpKey = '';
     this.lastTeammateKey = '';
     this.powerUpsEl.innerHTML = '';
     this.teammateWrapEl.classList.add('hidden');
-    this.bossBarEl.classList.add('hidden');
     this.reviveBadgeEl.classList.add('hidden');
     this.xpRingEl.style.strokeDashoffset = `${XP_RING_CIRCUMFERENCE}`;
   }
@@ -1246,34 +1233,13 @@ export class UIManager {
       this.lastWave = snapshot.wave;
     }
 
-    const timerText = snapshot.isBossWave
-      ? tr.hud.bossWaveTag
-      : `${Math.max(0, Math.ceil(snapshot.waveTimeRemaining))}`;
+    const secs = Math.max(0, Math.ceil(snapshot.waveTimeRemaining));
+    const timerText = `${secs}`;
     if (timerText !== this.lastTimerText) {
       this.waveTimerEl.textContent = timerText;
-      this.waveTimerEl.classList.toggle('boss-tag', snapshot.isBossWave);
-      const secs = Math.ceil(snapshot.waveTimeRemaining);
-      this.waveTimerEl.classList.toggle('urgent', !snapshot.isBossWave && secs > 0 && secs <= 5);
+      this.waveTimerEl.classList.remove('boss-tag');
+      this.waveTimerEl.classList.toggle('urgent', secs > 0 && secs <= 5);
       this.lastTimerText = timerText;
-    }
-
-    // Wide Flat Matte Boss Health Bar right under Wave Crest
-    if (snapshot.boss) {
-      const bHp = Math.max(0, Math.ceil(snapshot.boss.hp));
-      const bMax = Math.max(1, Math.round(snapshot.boss.maxHp));
-      const bKey = `${snapshot.boss.tier}:${bHp}/${bMax}:${snapshot.boss.enraged ? 1 : 0}:${snapshot.boss.armorBroken ? 1 : 0}`;
-      if (bKey !== this.lastBossKey) {
-        this.lastBossKey = bKey;
-        this.bossBarEl.classList.remove('hidden');
-        this.bossNameEl.textContent = tr.hud.bossTierLabel(snapshot.boss.tier);
-        this.bossHpTextEl.textContent = `${bHp} / ${bMax}`;
-        this.bossHpFillEl.style.width = `${((bHp / bMax) * 100).toFixed(1)}%`;
-        this.bossHpFillEl.classList.toggle('enraged', Boolean(snapshot.boss.enraged));
-        this.bossHpFillEl.classList.toggle('armor-broken', Boolean(snapshot.boss.armorBroken));
-      }
-    } else if (this.lastBossKey !== '') {
-      this.lastBossKey = '';
-      this.bossBarEl.classList.add('hidden');
     }
 
     if (snapshot.kills !== this.lastKills) {
@@ -1410,7 +1376,7 @@ export class UIManager {
     this.rerollBtnEl.disabled = shards < rerollCost || Boolean(coopReadyState?.selfReady);
 
     const nextWaveNum = clearedWave + 1;
-    const isNextBoss = nextWaveNum > 0 && nextWaveNum % 5 === 0;
+    const isNextChallenge = nextWaveNum > 0 && nextWaveNum % 5 === 0;
 
     if (coopReadyState?.isCoop) {
       this.nextWaveBtnEl.textContent = coopReadyState.selfReady
@@ -1424,8 +1390,8 @@ export class UIManager {
         this.shopCoopStatusEl.classList.add('hidden');
       }
     } else {
-      this.nextWaveBtnEl.textContent = isNextBoss
-        ? tr.shop.bossNextWave(nextWaveNum)
+      this.nextWaveBtnEl.textContent = isNextChallenge
+        ? tr.shop.challengeNextWave(nextWaveNum)
         : tr.shop.nextWave(nextWaveNum);
       this.nextWaveBtnEl.disabled = false;
       this.shopCoopStatusEl.classList.add('hidden');

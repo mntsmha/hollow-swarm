@@ -1,4 +1,4 @@
-import { ArenaBounds, randRange } from '../core/types';
+import { randRange } from '../core/types';
 import { GAME_FEEL_CONFIG, PALETTE } from '../data/config';
 
 export type ParticleShape = 'droplet' | 'dust' | 'spark' | 'ring_pop';
@@ -756,50 +756,6 @@ export class ParticleSystem {
     }
   }
 
-  public spawnWallShrinkDust(bounds: ArenaBounds): void {
-    for (let i = 0; i < 3; i++) {
-      const side = Math.floor(Math.random() * 4);
-      let px = bounds.left;
-      let py = bounds.top;
-      let vx = 0;
-      let vy = 0;
-      if (side === 0) {
-        px = randRange(bounds.left + 20, bounds.right - 20);
-        py = bounds.top + randRange(0, 10);
-        vy = randRange(40, 100);
-      } else if (side === 1) {
-        px = randRange(bounds.left + 20, bounds.right - 20);
-        py = bounds.bottom - randRange(0, 10);
-        vy = -randRange(40, 100);
-      } else if (side === 2) {
-        px = bounds.left + randRange(0, 10);
-        py = randRange(bounds.top + 20, bounds.bottom - 20);
-        vx = randRange(40, 100);
-      } else {
-        px = bounds.right - randRange(0, 10);
-        py = randRange(bounds.top + 20, bounds.bottom - 20);
-        vx = -randRange(40, 100);
-      }
-
-      const isPebble = Math.random() < 0.45;
-      const life = randRange(0.24, 0.4);
-      this.emitParticle(
-        px,
-        py,
-        vx + randRange(-20, 20),
-        vy + randRange(-20, 20),
-        isPebble ? randRange(3.0, 4.8) : randRange(4.5, 7.2),
-        isPebble ? PALETTE.rockHighlight : '#b8aea5',
-        isPebble,
-        isPebble ? 1 : 0.72,
-        life,
-        5.2,
-        isPebble ? 'droplet' : 'dust',
-        isPebble ? 'top' : 'ground'
-      );
-    }
-  }
-
   public spawnShockwave(
     x: number,
     y: number,
@@ -853,32 +809,7 @@ export class ParticleSystem {
     });
   }
 
-  public spawnBossSlamBurst(x: number, y: number, radius: number): void {
-    this.spawnShockwave(x, y, radius, '#e35d6b', 6.2, 0.32, 'ground');
-    this.spawnShockwave(x, y, radius * 0.72, PALETTE.amberBright, 4.0, 0.24, 'top');
-    this.spawnFloorDecal(x, y, radius * 0.45, PALETTE.crackDark);
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + randRange(-0.15, 0.15);
-      const sp = randRange(120, 290);
-      const life = randRange(0.24, 0.42);
-      this.emitParticle(
-        x + Math.cos(a) * 18,
-        y + Math.sin(a) * 18,
-        Math.cos(a) * sp,
-        Math.sin(a) * sp - 24,
-        randRange(4.0, 6.8),
-        i % 3 === 0 ? PALETTE.amberBright : i % 2 === 0 ? PALETTE.rockHighlight : '#8f2956',
-        true,
-        1,
-        life,
-        5.2,
-        'droplet',
-        'top'
-      );
-    }
-  }
-
-  public spawnBossChestBurst(x: number, y: number): void {
+  public spawnLootChestBurst(x: number, y: number): void {
     this.spawnShockwave(x, y, 88, PALETTE.amberBright, 5.0, 0.32, 'top');
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2 + randRange(-0.15, 0.15);
@@ -902,22 +833,24 @@ export class ParticleSystem {
   }
 
   public spawnSporeTrailPuff(x: number, y: number): void {
-    for (let i = 0; i < 3; i++) {
+    // Organic scattering drifting spore motes (soft billowing dust + rising glowing lime & violet specks)
+    for (let i = 0; i < 5; i++) {
       const a = Math.random() * Math.PI * 2;
-      const sp = randRange(24, 70);
+      const sp = randRange(18, 68);
+      const isMote = i < 2;
       this.emitParticle(
-        x + randRange(-8, 8),
-        y + randRange(-6, 6),
+        x + randRange(-14, 14),
+        y + randRange(-10, 10),
         Math.cos(a) * sp,
-        Math.sin(a) * sp - 12,
-        randRange(3.0, 4.8),
-        i === 0 ? '#a5e862' : '#8063bf',
-        true,
-        0.92,
-        randRange(0.22, 0.36),
-        5.5,
-        'droplet',
-        'ground'
+        Math.sin(a) * sp - randRange(14, 34),
+        isMote ? randRange(2.2, 3.6) : randRange(4.8, 7.6),
+        i === 0 ? '#b7f56e' : i === 1 ? '#d7b8ff' : '#7b54b8',
+        isMote,
+        isMote ? 0.95 : 0.62,
+        randRange(0.32, 0.56),
+        3.6,
+        isMote ? 'spark' : 'dust',
+        isMote ? 'top' : 'ground'
       );
     }
   }

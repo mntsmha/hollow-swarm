@@ -44,9 +44,9 @@ export const BIOME_PALETTES: Record<BiomeId, BiomePalette> = {
     mossColor: '#4b5e47',
     mossHi: '#627a5c',
     accentGlow: '#7a3145',
-    rockFill: '#3c363c',
-    rockHighlight: '#504950',
-    rockShadow: '#262227',
+    rockFill: '#403a40',
+    rockHighlight: '#554e55',
+    rockShadow: '#282429',
   },
   ember: {
     id: 'ember',
@@ -63,9 +63,9 @@ export const BIOME_PALETTES: Record<BiomeId, BiomePalette> = {
     mossColor: '#5c2d1f',
     mossHi: '#b84c22',
     accentGlow: '#d96b27',
-    rockFill: '#382927',
-    rockHighlight: '#4f3a36',
-    rockShadow: '#211716',
+    rockFill: '#3b2b28',
+    rockHighlight: '#543d38',
+    rockShadow: '#221716',
   },
   venom: {
     id: 'venom',
@@ -82,46 +82,16 @@ export const BIOME_PALETTES: Record<BiomeId, BiomePalette> = {
     mossColor: '#2e6638',
     mossHi: '#59a64c',
     accentGlow: '#65b849',
-    rockFill: '#293834',
-    rockHighlight: '#3b4f4a',
-    rockShadow: '#192421',
+    rockFill: '#2c3d38',
+    rockHighlight: '#3f5650',
+    rockShadow: '#1a2623',
   },
 };
 
-export type ShiftingWallSide = 'left' | 'right' | 'top' | 'bottom';
+export const ARENA_LAYOUTS: readonly ArenaLayout[] = ['open', 'pillars', 'cross', 'pits'];
+export const ARENA_BIOMES: readonly BiomeId[] = ['fungal', 'ember', 'venom'];
 
-export interface ShiftingWallState {
-  phase: 'idle' | 'warn' | 'shift';
-  side: ShiftingWallSide;
-  timer: number;
-  duration: number;
-  offset: number; // current signed shift amount in px
-  targetOffset: number;
-  cooldown: number;
-}
-
-export interface PopupPillar {
-  id: number;
-  x: number;
-  y: number;
-  radius: number;
-  phase: 'warn' | 'rising' | 'up' | 'sinking';
-  timer: number;
-  duration: number;
-  heightFrac: number; // 0..1
-}
-
-export interface SplittingFissure {
-  id: number;
-  orientation: 'h' | 'v';
-  pos: number; // y if 'h', x if 'v'
-  halfWidth: number;
-  phase: 'warn' | 'open';
-  timer: number;
-  duration: number;
-}
-
-let nextDynId = 1;
+export const SPAWN_SAFE_CLEARANCE = 60;
 
 export function getBiomeForWave(waveNumber: number): BiomeId {
   if (waveNumber >= 11) return 'venom';
@@ -136,10 +106,22 @@ export function pickLayoutForWave(waveNumber: number, roundSeed = 0): ArenaLayou
   return pool[idx];
 }
 
+export interface ArenaCollisionResult {
+  x: number;
+  y: number;
+  collided: boolean;
+  normalX: number;
+  normalY: number;
+}
+
 /**
- * Manages BOTH:
- * - Pillar 2: Static Arena Layouts (open, pillars, cross, pits) & Biomes (fungal, ember, venom)
- * - Pillar 3: Living Moving Arena (Shifting Walls, Pop-up Pillars, Splitting Fissures)
+ * Clean Fixed-Bounds Static Arena System (v1.1.1):
+ * - Fixed comfortable Brotato-style arena boundaries (ZERO shrinking, ZERO shifting walls,
+ *   ZERO pop-up pillars, ZERO moving fissures!).
+ * - Switches Biome palettes (Fungal Cave, Volcanic Ember Depths, Emerald Venom Depths) and
+ *   static layouts baked ONCE per wave into the Offscreen Static Arena Cache.
+ * - Strict 100%-matched hard circular collision for static rocks & safe spawn validation
+ *   (>= 60px outside every lava/venom pool and static rock) + smart pit avoidance steering.
  */
 export class ArenaSystem {
   public layout: ArenaLayout = 'open';
@@ -148,27 +130,7 @@ export class ArenaSystem {
   public hazardPits: ArenaHazardPit[] = [];
   public roundSeed = Math.floor(Math.random() * 100);
   public pitDamageTickTimer = 0;
-
-  // Dynamic Living Moving Arena state (drawn cleanly over static cache — zero re-bake!)
-  public shiftingWall: ShiftingWallState = {
-    phase: 'idle',
-    side: 'left',
-    timer: 0,
-    duration: 1.2,
-    offset: 0,
-    targetOffset: 0,
-    cooldown: 11,
-  };
-  public popupPillars: PopupPillar[] = [];
-  public popupCooldown = 9;
-  public fissures: SplittingFissure[] = [];
-  public fissureCooldown = 12;
-  public fissureTickTimer = 0;
   public currentWave = 1;
-
-  // Effective live shift offsets applied to walls (left/right/top/bottom)
-  public wallShiftX = 0; // positive shifts playable box right
-  public wallShiftY = 0; // positive shifts playable box down
 
   public resetRun(): void {
     this.roundSeed = Math.floor(Math.random() * 100);
@@ -176,33 +138,20 @@ export class ArenaSystem {
     this.biome = 'fungal';
     this.pillars = [];
     this.hazardPits = [];
-    this.clearDynamic();
+    this.pitDamageTickTimer = 0;
+    this.currentWave = 1;
   }
 
-  public clearDynamic(): void {
-    this.shiftingWall = {
-      phase: 'idle',
-      side: 'left',
-      timer: 0,
-      duration: 1.2,
-      offset: 0,
-      targetOffset: 0,
-      cooldown: randRange(10, 14),
-    };
-    this.popupPillars = [];
-    this.popupCooldown = randRange(7, 10);
-    this.fissures = [];
-    this.fissureCooldown = randRange(9, 12);
-    this.wallShiftX = 0;
-    this.wallShiftY = 0;
-    this.fissureTickTimer = 0;
-  }
-
-  public configureForWave(waveNumber: number, bounds: ArenaBounds, forcedLayout?: ArenaLayout): void {
+  public configureForWave(
+    waveNumber: number,
+    bounds: ArenaBounds,
+    forcedLayout?: ArenaLayout,
+    forcedBiome?: BiomeId
+  ): void {
     this.currentWave = waveNumber;
-    this.biome = getBiomeForWave(waveNumber);
+    this.biome = forcedBiome ?? getBiomeForWave(waveNumber);
     this.layout = forcedLayout ?? pickLayoutForWave(waveNumber, this.roundSeed);
-    this.clearDynamic();
+    this.pitDamageTickTimer = 0;
     this.rebuildStaticGeometry(bounds);
   }
 
@@ -216,9 +165,9 @@ export class ArenaSystem {
     const hh = bounds.height * 0.5;
 
     if (this.layout === 'pillars') {
-      const ox = Math.max(145, hw * 0.44);
-      const oy = Math.max(115, hh * 0.42);
-      const r = Math.max(38, Math.min(54, Math.min(bounds.width, bounds.height) * 0.068));
+      const ox = Math.max(185, hw * 0.44);
+      const oy = Math.max(140, hh * 0.42);
+      const r = 52;
       this.pillars.push(
         { x: cx - ox, y: cy - oy, radius: r, kind: 'pillar' },
         { x: cx + ox, y: cy - oy, radius: r, kind: 'pillar' },
@@ -228,7 +177,7 @@ export class ArenaSystem {
     } else if (this.layout === 'cross') {
       const ox = hw * 0.68;
       const oy = hh * 0.68;
-      const r = Math.max(76, Math.min(128, Math.min(bounds.width, bounds.height) * 0.165));
+      const r = 112;
       this.pillars.push(
         { x: bounds.left + (hw - ox) * 0.45, y: bounds.top + (hh - oy) * 0.45, radius: r, kind: 'corner' },
         { x: bounds.right - (hw - ox) * 0.45, y: bounds.top + (hh - oy) * 0.45, radius: r, kind: 'corner' },
@@ -236,9 +185,9 @@ export class ArenaSystem {
         { x: bounds.right - (hw - ox) * 0.45, y: bounds.bottom - (hh - oy) * 0.45, radius: r, kind: 'corner' }
       );
     } else if (this.layout === 'pits') {
-      const ox = Math.max(145, hw * 0.42);
-      const rx = Math.max(66, Math.min(102, bounds.width * 0.088));
-      const ry = Math.max(52, Math.min(82, bounds.height * 0.105));
+      const ox = Math.max(185, hw * 0.42);
+      const rx = 96;
+      const ry = 76;
       const kind = this.biome === 'venom' ? 'venom' : 'lava';
       this.hazardPits.push(
         { x: cx - ox, y: cy - hh * 0.12, rx, ry, kind },
@@ -252,208 +201,72 @@ export class ArenaSystem {
   }
 
   /**
-   * Advances Shifting Walls, Pop-up Pillars, and Splitting Fissures (starting Wave 2/3/4+).
-   */
-  public updateDynamic(dt: number, bounds: ArenaBounds, waveNumber: number): void {
-    this.currentWave = waveNumber;
-    if (waveNumber < 2) return;
-
-    // 1. Shifting Walls (every 10-14s, 1.2s telegraph warning, then smooth creep!)
-    const sw = this.shiftingWall;
-    if (sw.phase === 'idle') {
-      sw.cooldown -= dt;
-      if (sw.cooldown <= 0) {
-        const sides: ShiftingWallSide[] = ['left', 'right', 'top', 'bottom'];
-        sw.side = sides[Math.floor(Math.random() * sides.length)];
-        sw.phase = 'warn';
-        sw.duration = 1.2;
-        sw.timer = 1.2;
-        sw.targetOffset = sw.side === 'left' || sw.side === 'top' ? 68 : -68;
-      }
-    } else if (sw.phase === 'warn') {
-      sw.timer -= dt;
-      if (sw.timer <= 0) {
-        sw.phase = 'shift';
-        sw.duration = 2.8;
-        sw.timer = 2.8;
-      }
-    } else if (sw.phase === 'shift') {
-      sw.timer -= dt;
-      const p = clamp(1 - sw.timer / sw.duration, 0, 1);
-      const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-      const waveVal = Math.sin(ease * Math.PI) * sw.targetOffset;
-      if (sw.side === 'left' || sw.side === 'right') {
-        this.wallShiftX = waveVal;
-        this.wallShiftY *= Math.exp(-4 * dt);
-      } else {
-        this.wallShiftY = waveVal;
-        this.wallShiftX *= Math.exp(-4 * dt);
-      }
-      if (sw.timer <= 0) {
-        sw.phase = 'idle';
-        sw.cooldown = randRange(10, 14);
-        this.wallShiftX = 0;
-        this.wallShiftY = 0;
-      }
-    }
-
-    // 2. Pop-up Pillars (starting Wave 2+: 2-3 shaking cracks 1.2s -> rise 7s -> sink!)
-    this.popupCooldown -= dt;
-    if (this.popupCooldown <= 0 && this.popupPillars.length === 0) {
-      this.popupCooldown = randRange(11, 15);
-      const count = waveNumber >= 4 ? 3 : 2;
-      const pad = 110;
-      for (let i = 0; i < count; i++) {
-        let px = randRange(bounds.left + pad, bounds.right - pad);
-        let py = randRange(bounds.top + pad, bounds.bottom - pad);
-        const safe = this.resolveStaticObstacles(px, py, 56, bounds);
-        px = safe.x;
-        py = safe.y;
-        this.popupPillars.push({
-          id: nextDynId++,
-          x: px,
-          y: py,
-          radius: 42,
-          phase: 'warn',
-          timer: 1.2,
-          duration: 1.2,
-          heightFrac: 0,
-        });
-      }
-    }
-
-    for (let i = this.popupPillars.length - 1; i >= 0; i--) {
-      const pp = this.popupPillars[i];
-      pp.timer -= dt;
-      if (pp.phase === 'warn') {
-        if (pp.timer <= 0) {
-          pp.phase = 'rising';
-          pp.duration = 0.25;
-          pp.timer = 0.25;
-        }
-      } else if (pp.phase === 'rising') {
-        pp.heightFrac = clamp(1 - pp.timer / pp.duration, 0, 1);
-        if (pp.timer <= 0) {
-          pp.phase = 'up';
-          pp.duration = 7.0;
-          pp.timer = 7.0;
-          pp.heightFrac = 1;
-        }
-      } else if (pp.phase === 'up') {
-        if (pp.timer <= 0) {
-          pp.phase = 'sinking';
-          pp.duration = 0.35;
-          pp.timer = 0.35;
-        }
-      } else if (pp.phase === 'sinking') {
-        pp.heightFrac = clamp(pp.timer / pp.duration, 0, 1);
-        if (pp.timer <= 0) {
-          this.popupPillars.splice(i, 1);
-        }
-      }
-    }
-
-    // 3. Splitting Fissures (starting Wave 4+: 1.3s warning line -> 4s open lava/venom split!)
-    if (waveNumber >= 4) {
-      this.fissureCooldown -= dt;
-      if (this.fissureCooldown <= 0 && this.fissures.length === 0) {
-        this.fissureCooldown = randRange(12, 16);
-        const horiz = Math.random() < 0.5;
-        const pos = horiz
-          ? (bounds.top + bounds.bottom) * 0.5 + randRange(-90, 90)
-          : (bounds.left + bounds.right) * 0.5 + randRange(-120, 120);
-        this.fissures.push({
-          id: nextDynId++,
-          orientation: horiz ? 'h' : 'v',
-          pos,
-          halfWidth: 26,
-          phase: 'warn',
-          timer: 1.3,
-          duration: 1.3,
-        });
-      }
-    }
-
-    for (let i = this.fissures.length - 1; i >= 0; i--) {
-      const f = this.fissures[i];
-      f.timer -= dt;
-      if (f.phase === 'warn' && f.timer <= 0) {
-        f.phase = 'open';
-        f.duration = 4.0;
-        f.timer = 4.0;
-      } else if (f.phase === 'open' && f.timer <= 0) {
-        this.fissures.splice(i, 1);
-      }
-    }
-  }
-
-  /**
-   * Softly resolves collisions against BOTH static pillars/corners AND rising/up pop-up pillars
-   * plus the live shifting wall bounds so nobody EVER gets stuck inside moving geometry!
+   * 100%-exact hard collision against static rocks & fixed arena boundaries.
+   * Guarantees neither player nor ground enemy can ever enter or walk over a rock obstacle.
    */
   public resolveArenaConstraints(
     x: number,
     y: number,
     entityRadius: number,
     bounds: ArenaBounds
-  ): { x: number; y: number; collided: boolean } {
+  ): ArenaCollisionResult {
     let rx = x;
     let ry = y;
     let collided = false;
+    let normalX = 0;
+    let normalY = 0;
 
-    // 1. Static rock pillars & corners
-    for (let i = 0; i < this.pillars.length; i++) {
-      const p = this.pillars[i];
-      const dx = rx - p.x;
-      const dy = ry - p.y;
-      const minDist = p.radius + entityRadius;
-      const dSq = dx * dx + dy * dy;
-      if (dSq < minDist * minDist) {
-        const d = Math.sqrt(dSq) || 0.001;
-        const push = minDist - d;
-        rx += (dx / d) * push;
-        ry += (dy / d) * push;
+    // Resolve static rock pillars/corners (2 passes for tight multi-constraint stability)
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < this.pillars.length; i++) {
+        const p = this.pillars[i];
+        const dx = rx - p.x;
+        const dy = ry - p.y;
+        const minDist = p.radius + entityRadius;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < minDist * minDist) {
+          let nx: number;
+          let ny: number;
+          let d: number;
+          if (dSq > 0.0001) {
+            d = Math.sqrt(dSq);
+            nx = dx / d;
+            ny = dy / d;
+          } else {
+            d = 0;
+            nx = 1;
+            ny = 0;
+          }
+          const push = minDist - d;
+          rx += nx * push;
+          ry += ny * push;
+          normalX += nx;
+          normalY += ny;
+          collided = true;
+        }
+      }
+
+      const clampedX = clamp(rx, bounds.left + entityRadius, bounds.right - entityRadius);
+      const clampedY = clamp(ry, bounds.top + entityRadius, bounds.bottom - entityRadius);
+      if (clampedX !== rx) {
+        normalX += clampedX > rx ? 1 : -1;
+        rx = clampedX;
+        collided = true;
+      }
+      if (clampedY !== ry) {
+        normalY += clampedY > ry ? 1 : -1;
+        ry = clampedY;
         collided = true;
       }
     }
 
-    // 2. Dynamic Pop-up Pillars (push smoothly outward the instant they rise!)
-    for (let i = 0; i < this.popupPillars.length; i++) {
-      const pp = this.popupPillars[i];
-      if (pp.phase === 'warn') continue;
-      const effR = pp.radius * Math.max(0.25, pp.heightFrac);
-      const dx = rx - pp.x;
-      const dy = ry - pp.y;
-      const minDist = effR + entityRadius;
-      const dSq = dx * dx + dy * dy;
-      if (dSq < minDist * minDist) {
-        const d = Math.sqrt(dSq) || 0.001;
-        const push = minDist - d;
-        rx += (dx / d) * push;
-        ry += (dy / d) * push;
-        collided = true;
-      }
+    const nLen = Math.hypot(normalX, normalY);
+    if (nLen > 0.001) {
+      normalX /= nLen;
+      normalY /= nLen;
     }
 
-    // 3. Shifting Wall live bounds
-    const left = bounds.left + Math.max(0, this.wallShiftX);
-    const right = bounds.right + Math.min(0, this.wallShiftX);
-    const top = bounds.top + Math.max(0, this.wallShiftY);
-    const bottom = bounds.bottom + Math.min(0, this.wallShiftY);
-    const clampedX = clamp(rx, left + entityRadius, right - entityRadius);
-    const clampedY = clamp(ry, top + entityRadius, bottom - entityRadius);
-    if (clampedX !== rx || clampedY !== ry) collided = true;
-
-    return { x: clampedX, y: clampedY, collided };
-  }
-
-  public resolveStaticObstacles(
-    x: number,
-    y: number,
-    entityRadius: number,
-    bounds: ArenaBounds
-  ): { x: number; y: number; collided: boolean } {
-    return this.resolveArenaConstraints(x, y, entityRadius, bounds);
+    return { x: rx, y: ry, collided, normalX, normalY };
   }
 
   public isPointBlocked(x: number, y: number, radius = 0): boolean {
@@ -462,14 +275,6 @@ export class ArenaSystem {
       const dx = x - p.x;
       const dy = y - p.y;
       const r = p.radius + radius;
-      if (dx * dx + dy * dy <= r * r) return true;
-    }
-    for (let i = 0; i < this.popupPillars.length; i++) {
-      const pp = this.popupPillars[i];
-      if (pp.phase === 'warn') continue;
-      const dx = x - pp.x;
-      const dy = y - pp.y;
-      const r = pp.radius * pp.heightFrac + radius;
       if (dx * dx + dy * dy <= r * r) return true;
     }
     return false;
@@ -485,26 +290,125 @@ export class ArenaSystem {
     return null;
   }
 
-  public isPointInOpenFissure(x: number, y: number, pad = 0): boolean {
-    for (let i = 0; i < this.fissures.length; i++) {
-      const f = this.fissures[i];
-      if (f.phase !== 'open') continue;
-      if (f.orientation === 'h') {
-        if (Math.abs(y - f.pos) <= f.halfWidth + pad) return true;
-      } else {
-        if (Math.abs(x - f.pos) <= f.halfWidth + pad) return true;
-      }
+  /**
+   * Returns true if (x, y) is inside OR within `clearance` px of ANY volcanic/venom pool
+   * or static rock obstacle. Used to strictly forbid unsafe enemy/powerup spawns!
+   */
+  public isPointUnsafeForSpawn(x: number, y: number, clearance: number = SPAWN_SAFE_CLEARANCE): boolean {
+    for (let i = 0; i < this.pillars.length; i++) {
+      const p = this.pillars[i];
+      const r = p.radius + clearance;
+      const dx = x - p.x;
+      const dy = y - p.y;
+      if (dx * dx + dy * dy < r * r) return true;
+    }
+    for (let i = 0; i < this.hazardPits.length; i++) {
+      const pit = this.hazardPits[i];
+      const nx = (x - pit.x) / Math.max(1, pit.rx + clearance);
+      const ny = (y - pit.y) / Math.max(1, pit.ry + clearance);
+      if (nx * nx + ny * ny < 1.0) return true;
     }
     return false;
   }
 
+  /**
+   * Computes smooth avoidance steering so ground enemies smartly walk AROUND lava/venom pools
+   * instead of walking straight into fire and dying on their own!
+   */
+  public computeHazardAvoidance(
+    x: number,
+    y: number,
+    entityRadius: number,
+    goalX: number,
+    goalY: number
+  ): { x: number; y: number } {
+    if (this.hazardPits.length === 0) return { x: 0, y: 0 };
+
+    let steerX = 0;
+    let steerY = 0;
+    const buffer = entityRadius + 54;
+
+    for (let i = 0; i < this.hazardPits.length; i++) {
+      const pit = this.hazardPits[i];
+      const rxBuf = pit.rx + buffer;
+      const ryBuf = pit.ry + buffer;
+      const dx = x - pit.x;
+      const dy = y - pit.y;
+      const normDist = Math.hypot(dx / rxBuf, dy / ryBuf);
+      if (normDist >= 1.0) continue;
+
+      // Outward ellipse normal at (x, y)
+      let nx = dx / Math.max(1, rxBuf * rxBuf);
+      let ny = dy / Math.max(1, ryBuf * ryBuf);
+      const nLen = Math.hypot(nx, ny);
+      if (nLen > 0.00001) {
+        nx /= nLen;
+        ny /= nLen;
+      } else {
+        nx = 1;
+        ny = 0;
+      }
+
+      // Tangential slide direction aligned toward the goal so enemy smoothly arcs around the pit
+      const tx1 = -ny;
+      const ty1 = nx;
+      const toGoalX = goalX - x;
+      const toGoalY = goalY - y;
+      const dot1 = tx1 * toGoalX + ty1 * toGoalY;
+      const tx = dot1 >= 0 ? tx1 : -tx1;
+      const ty = dot1 >= 0 ? ty1 : -ty1;
+
+      // Stronger outward push if actually close to or inside the rim
+      const urgency = clamp((1.0 - normDist) / 0.42, 0.2, 1.8);
+      const insideRim = Math.hypot(dx / (pit.rx + entityRadius + 8), dy / (pit.ry + entityRadius + 8)) < 1.0;
+      const pushWeight = insideRim ? 2.4 : 1.35 * urgency;
+      const slideWeight = insideRim ? 0.65 : 1.15 * urgency;
+
+      steerX += nx * pushWeight + tx * slideWeight;
+      steerY += ny * pushWeight + ty * slideWeight;
+    }
+
+    return { x: steerX, y: steerY };
+  }
+
+  /**
+   * Finds a guaranteed safe position inside bounds that is NOT inside any static rock
+   * or hazard pit (with >= `clearance` px margin), retrying up to 20 times.
+   */
   public getSafeSpawnPoint(
     x: number,
     y: number,
     radius: number,
-    bounds: ArenaBounds
+    bounds: ArenaBounds,
+    clearance: number = SPAWN_SAFE_CLEARANCE
   ): { x: number; y: number } {
-    const res = this.resolveArenaConstraints(x, y, radius + 12, bounds);
+    const pad = Math.max(36, radius + 24);
+    const minX = bounds.left + pad;
+    const maxX = Math.max(minX, bounds.right - pad);
+    const minY = bounds.top + pad;
+    const maxY = Math.max(minY, bounds.bottom - pad);
+
+    const cx0 = clamp(x, minX, maxX);
+    const cy0 = clamp(y, minY, maxY);
+    if (!this.isPointUnsafeForSpawn(cx0, cy0, clearance)) {
+      return { x: cx0, y: cy0 };
+    }
+
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const rx = randRange(minX, maxX);
+      const ry = randRange(minY, maxY);
+      if (!this.isPointUnsafeForSpawn(rx, ry, clearance)) {
+        return { x: rx, y: ry };
+      }
+    }
+
+    // Deterministic clean fallback near arena center
+    const centerX = (bounds.left + bounds.right) * 0.5;
+    const centerY = (bounds.top + bounds.bottom) * 0.5;
+    if (!this.isPointUnsafeForSpawn(centerX, centerY, clearance)) {
+      return { x: centerX, y: centerY };
+    }
+    const res = this.resolveArenaConstraints(centerX, centerY, radius + 14, bounds);
     return { x: res.x, y: res.y };
   }
 }

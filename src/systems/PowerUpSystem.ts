@@ -9,6 +9,7 @@ import {
 } from '../core/types';
 import { PALETTE, POWERUP_CONFIG } from '../data/config';
 import { Player } from '../entities/Player';
+import { ArenaSystem, SPAWN_SAFE_CLEARANCE } from './ArenaSystem';
 import { CombatContext, CombatSystem } from './CombatSystem';
 
 export interface ActiveShroomClone {
@@ -26,20 +27,15 @@ let nextPowerUpId = 1;
 let nextCloneId = 1;
 
 /**
- * Random Map Power-ups System (v0.8):
- * - Spawns 1 random power-up strictly inside the shrunk ArenaBounds every 14–20s
- *   (max 2 simultaneous on map, expires after 12s with blink warning in final 3s).
- * - 4 distinct high-impact abilities:
- *   1. Stealth (5s): semi-transparent violet shroud, enemies lose tracking & zero contact dmg.
- *   2. Shroom Clone (8s): glowing spectral twin w/ identical weapons that fights autonomously.
- *   3. Shield (6s or 3 hits): cartoon protective dome blocking all damage w/ knockback.
- *   4. Mega Bomb (instant): huge cartoon blast wave damaging enemies & deleting enemy shots.
+ * Random Map Power-ups System:
+ * - Spawns 1 random power-up strictly inside clean open arena space (>= 60px from pools & rocks,
+ *   up to 20 retries) every 14–20s (max 2 simultaneous on map, expires after 12s).
  */
 export class PowerUpSystem {
   public readonly items: MapPowerUp[] = [];
   public readonly clones: ActiveShroomClone[] = [];
 
-  private spawnTimer: number = randRange(9, 13); // First drop arrives lively mid-wave, then 14-20s
+  private spawnTimer: number = randRange(9, 13);
   private lastKind: PowerUpKind | null = null;
 
   public clear(): void {
@@ -71,18 +67,19 @@ export class PowerUpSystem {
   }
 
   /**
-   * Forces a specific or random power-up spawn inside bounds (used by timer & debugging/verification).
+   * Spawns a power-up strictly in safe open arena space (>= 60px away from any pool/rock),
+   * retrying up to 20 times before giving up cleanly.
    */
   public spawnPowerUp(
     bounds: ArenaBounds,
     players: readonly Player[],
+    arena?: ArenaSystem,
     forcedKind?: PowerUpKind
   ): MapPowerUp | null {
     if (this.items.length >= POWERUP_CONFIG.maxOnMap) return null;
 
     let kind = forcedKind;
     if (!kind) {
-      // Avoid immediate back-to-back duplicates for exciting variety
       const pool = this.lastKind
         ? ALL_POWERUP_KINDS.filter((k) => k !== this.lastKind)
         : ALL_POWERUP_KINDS;
@@ -90,35 +87,65 @@ export class PowerUpSystem {
     }
     this.lastKind = kind;
 
-    const pad = 54;
+    const pad = 64;
     const minX = bounds.left + pad;
     const maxX = Math.max(minX, bounds.right - pad);
     const minY = bounds.top + pad;
     const maxY = Math.max(minY, bounds.bottom - pad);
 
-    let x = randRange(minX, maxX);
-    let y = randRange(minY, maxY);
+    let x = 0;
+    let y = 0;
+    let found = false;
 
-    // Try a few times to avoid spawning directly on top of a player or existing item
-    for (let attempt = 0; attempt < 8; attempt++) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const cx = randRange(minX, maxX);
+      const cy = randRange(minY, maxY);
+
+      if (arena && arena.isPointUnsafeForSpawn(cx, cy, SPAWN_SAFE_CLEARANCE)) {
+        continue;
+      }
+
       let tooClose = false;
       for (let i = 0; i < players.length; i++) {
-        if (distSq(x, y, players[i].x, players[i].y) < 110 * 110) {
+        if (distSq(cx, cy, players[i].x, players[i].y) < 110 * 110) {
           tooClose = true;
           break;
         }
       }
       if (!tooClose) {
         for (let i = 0; i < this.items.length; i++) {
-          if (distSq(x, y, this.items[i].x, this.items[i].y) < 120 * 120) {
+          if (distSq(cx, cy, this.items[i].x, this.items[i].y) < 120 * 120) {
             tooClose = true;
             break;
           }
         }
       }
-      if (!tooClose) break;
-      x = randRange(minX, maxX);
-      y = randRange(minY, maxY);
+      if (!tooClose || attempt >= 15) {
+        x = cx;
+        y = cy;
+        found = true;
+        break;
+      }
+    }
+
+    if (!found) {
+      if (arena) {
+        const safe = arena.getSafeSpawnPoint(
+          (bounds.left + bounds.right) * 0.5,
+          (bounds.top + bounds.bottom) * 0.5,
+          24,
+          bounds,
+          SPAWN_SAFE_CLEARANCE
+        );
+        if (arena.isPointUnsafeForSpawn(safe.x, safe.y, SPAWN_SAFE_CLEARANCE)) {
+          return null;
+        }
+        x = safe.x;
+        y = safe.y;
+      } else {
+        x = randRange(minX, maxX);
+        y = randRange(minY, maxY);
+      }
     }
 
     const item: MapPowerUp = {
@@ -140,14 +167,15 @@ export class PowerUpSystem {
     bounds: ArenaBounds,
     players: readonly Player[],
     combatCtx: CombatContext,
-    combat: CombatSystem
+    combat: CombatSystem,
+    arena?: ArenaSystem
   ): void {
     // 1. Spawn cadence (14–20s, max 2 active items)
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
       this.spawnTimer = randRange(POWERUP_CONFIG.spawnIntervalMin, POWERUP_CONFIG.spawnIntervalMax);
       if (this.items.length < POWERUP_CONFIG.maxOnMap) {
-        const spawned = this.spawnPowerUp(bounds, players);
+        const spawned = this.spawnPowerUp(bounds, players, arena);
         if (spawned) {
           combatCtx.particles.spawnShockwave(
             spawned.x,

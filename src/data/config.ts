@@ -1,38 +1,18 @@
-import { ArenaBounds, clamp } from '../core/types';
+import { ArenaBounds } from '../core/types';
 
 export const ARENA_CONFIG = {
   width: 1760,
   height: 1120,
   wallPadding: 70,
-  minShrinkScale: 0.58,
-  shrinkAnimDuration: 1.05,
 } as const;
 
-/**
- * Progressive Shrinking Arena scale per wave:
- * Wave 1: 100%, Wave 2: 91%, Wave 3: 83%, Wave 4: 75%, Wave 5: 68%, Wave 6: 63%, Wave 7+: 58% min.
- */
-export const ARENA_WAVE_SCALES: readonly number[] = [
-  1.0,
-  0.91,
-  0.83,
-  0.75,
-  0.68,
-  0.63,
-  0.58,
-];
-
-export function getWaveArenaScale(waveNumber: number): number {
-  const idx = Math.max(0, Math.min(ARENA_WAVE_SCALES.length - 1, Math.floor(waveNumber) - 1));
-  return Math.max(ARENA_CONFIG.minShrinkScale, ARENA_WAVE_SCALES[idx]);
+export function getWaveArenaScale(_waveNumber: number): number {
+  return 1.0;
 }
 
-export function computeArenaBounds(scale: number): ArenaBounds {
-  const s = clamp(scale, ARENA_CONFIG.minShrinkScale, 1.0);
-  const basePlayableW = ARENA_CONFIG.width - ARENA_CONFIG.wallPadding * 2;
-  const basePlayableH = ARENA_CONFIG.height - ARENA_CONFIG.wallPadding * 2;
-  const w = basePlayableW * s;
-  const h = basePlayableH * s;
+export function computeArenaBounds(_scale = 1.0): ArenaBounds {
+  const w = ARENA_CONFIG.width - ARENA_CONFIG.wallPadding * 2;
+  const h = ARENA_CONFIG.height - ARENA_CONFIG.wallPadding * 2;
   const cx = ARENA_CONFIG.width * 0.5;
   const cy = ARENA_CONFIG.height * 0.5;
   return {
@@ -42,7 +22,7 @@ export function computeArenaBounds(scale: number): ArenaBounds {
     bottom: cy + h * 0.5,
     width: w,
     height: h,
-    scale: s,
+    scale: 1.0,
   };
 }
 

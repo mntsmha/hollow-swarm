@@ -17,12 +17,14 @@ import { Enemy } from '../entities/Enemy';
 import { Player } from '../entities/Player';
 import { AcidPuddle, Projectile } from '../entities/Projectile';
 import { XpGem } from '../entities/XpGem';
+import { ArenaSystem } from './ArenaSystem';
 import { getRangedWeaponMuzzle } from './BrotatoArt';
 import { ParticleSystem } from './ParticleSystem';
 
 export interface CombatContext {
   time: number;
   bounds: ArenaBounds;
+  arena?: ArenaSystem;
   player: Player;
   players: Player[];
   enemies: Enemy[];
@@ -34,7 +36,7 @@ export interface CombatContext {
   loop: GameLoop;
   audio: AudioEngine;
   onKill: () => void;
-  onBossKilled?: (boss: Enemy) => void;
+  onEliteKilled?: (elite: Enemy) => void;
   onDamageDealt: (amount: number) => void;
   onNetVfx?: (
     kind: string,
@@ -48,10 +50,13 @@ export interface CombatContext {
 }
 
 /**
- * Multi-Weapon Combat System (v0.8):
- * - Supports Solo, 2-Player Co-op, and autonomous Shroom Clones identically!
- * - Squared-distance range & hitbox checks (zero unnecessary Math.sqrt).
- * - Strict separation between Melee (thrust/sweep/slash) and Ranged (barrel muzzle spawn).
+ * Brotato-Smooth Multi-Weapon Combat System (v1.1.1):
+ * - Smooth shortest-angle aim interpolation toward nearest enemy (gentle return to rest angle).
+ * - Thrusting weapons (Spear & Claw): quick anticipation pullback -> Ease-Out Cubic lunge
+ *   directly into enemy body -> smooth elastic return to spring-following orbit.
+ * - Sweeping weapons (Bone Scythe): windup -> smooth fast arc slash with blade-locked white
+ *   crescent trail -> smooth return to orbit (ZERO angle snapping or gray arcs!).
+ * - Ranged weapons: exact barrel muzzle spawn + spring-damped recoil kickback + cartoon flash.
  */
 export class CombatSystem {
   public update(dt: number, ctx: CombatContext): void {
@@ -65,7 +70,7 @@ export class CombatSystem {
   public updateActorWeapons(dt: number, actor: Player, ctx: CombatContext): void {
     const { enemies } = ctx;
 
-    // Expressive eyes track closest targetable enemy
+    // Expressive eyes track closest targetable enemy smoothly
     let closestOverall: Enemy | null = null;
     let closestOverallDistSq = 460 * 460;
     for (let i = 0; i < enemies.length; i++) {
@@ -91,29 +96,47 @@ export class CombatSystem {
       if (w.cooldown > 0) {
         w.cooldown = Math.max(0, w.cooldown - dt);
       }
-      if (w.recoil > 0) {
-        w.recoil = Math.max(0, w.recoil - dt * 6.5);
+      if (w.muzzleFlashTimer > 0) {
+        w.muzzleFlashTimer = Math.max(0, w.muzzleFlashTimer - dt);
+      }
+
+      // Spring-damped ranged recoil recovery (smooth kickback & elastic return)
+      if (w.recoil !== 0 || w.recoilVel !== 0) {
+        const k = 210;
+        const d = 24;
+        w.recoilVel += (-w.recoil * k - w.recoilVel * d) * dt;
+        w.recoil += w.recoilVel * dt;
+        if (Math.abs(w.recoil) < 0.008 && Math.abs(w.recoilVel) < 0.08) {
+          w.recoil = 0;
+          w.recoilVel = 0;
+        } else {
+          w.recoil = clamp(w.recoil, -0.06, 1.15);
+        }
       }
 
       const effectiveRange = actor.getWeaponRange(w);
       const nearest = this.findNearestEnemyInRange(actor.x, actor.y, effectiveRange, enemies);
 
+      // Smooth shortest-angle aim interpolation (never jumps abruptly!)
       if (nearest) {
         w.hasTarget = true;
         let desiredAngle: number;
-        if (def.kind === 'ranged' && distSq(w.slotX, w.slotY, nearest.x, nearest.y) > 36 * 36) {
-          desiredAngle = angleBetween(w.slotX, w.slotY, nearest.x, nearest.y);
+        if (distSq(w.orbitX, w.orbitY, nearest.x, nearest.y) > 34 * 34) {
+          desiredAngle = angleBetween(w.orbitX, w.orbitY, nearest.x, nearest.y);
         } else {
           desiredAngle =
             distSq(actor.x, actor.y, nearest.x, nearest.y) < 1
               ? actor.facingAngle
               : angleBetween(actor.x, actor.y, nearest.x, nearest.y);
         }
-        w.aimAngle += wrapAngleDiff(desiredAngle, w.aimAngle) * (1 - Math.exp(-22 * dt));
+        const trackRate = def.kind === 'ranged' ? 18 : 16;
+        w.aimAngle += wrapAngleDiff(desiredAngle, w.aimAngle) * (1 - Math.exp(-trackRate * dt));
       } else {
         w.hasTarget = false;
-        const restAngle = actor.facingSign >= 0 ? 0 : Math.PI;
-        w.aimAngle += wrapAngleDiff(restAngle, w.aimAngle) * (1 - Math.exp(-8 * dt));
+        const baseRest = actor.facingSign >= 0 ? 0 : Math.PI;
+        const tilt = Math.sin(w.slotAngle) * 0.16 * actor.facingSign;
+        const restAngle = baseRest + tilt;
+        w.aimAngle += wrapAngleDiff(restAngle, w.aimAngle) * (1 - Math.exp(-6.5 * dt));
       }
 
       if (def.kind === 'melee') {
@@ -162,11 +185,7 @@ export class CombatSystem {
     } else if (!wasPrimedBefore && enemy.state === 'prime') {
       ctx.audio.playDroneBeep(0);
     } else {
-      if (enemy.archetype === 'boss_brood_queen') {
-        ctx.audio.playHit(true);
-      } else {
-        ctx.audio.playHit(enemy.archetype === 'charger');
-      }
+      ctx.audio.playHit(enemy.archetype === 'charger' || enemy.eliteKind !== null);
     }
   }
 
@@ -232,7 +251,6 @@ export class CombatSystem {
     ctx.xpGems.push(new XpGem(x, y, xpValue, shardValue, 'medium'));
     ctx.onNetVfx?.('exp', x, y, radius, 0);
 
-    // 1. Check ALL living players inside blast circle (respects Shield & Dash i-frames!)
     for (let p = 0; p < ctx.players.length; p++) {
       const pl = ctx.players[p];
       if (!pl.isAlive || pl.isInvulnerable) continue;
@@ -242,7 +260,6 @@ export class CombatSystem {
       }
     }
 
-    // 2. Friendly-fire collateral blast to all nearby targetable enemies!
     const { enemies } = ctx;
     for (let i = 0; i < enemies.length; i++) {
       const other = enemies[i];
@@ -251,14 +268,9 @@ export class CombatSystem {
       if (distSq(x, y, other.x, other.y) <= eReach * eReach) {
         const away = normalize(other.x - x, other.y - y);
         const dx = away.x === 0 && away.y === 0 ? 1 : away.x;
-        if (other.isBoss) {
-          other.triggerBossArmorBreak(3.0);
-          ctx.particles.spawnShockwave(other.x, other.y, other.radius + 38, PALETTE.amberBright, 4.5, 0.32, 'ground');
-          ctx.particles.spawnFloatingText(other.x, other.y - other.radius - 16, '-25% ARMOR', PALETTE.amberBright, 1.35);
-        }
         this.damageEnemy(
           other,
-          other.isBoss ? Math.round(enemyDamage * 1.45) : enemyDamage,
+          enemyDamage,
           dx,
           away.y,
           340,
@@ -298,25 +310,20 @@ export class CombatSystem {
               ? 3
               : enemy.archetype === 'flyer'
                 ? 4
-                : enemy.archetype === 'drone'
-                  ? 5
-                  : 6;
+                : 5;
     ctx.onNetVfx?.('die', enemy.x, enemy.y, archIdx);
 
-    if (enemy.archetype === 'boss_brood_queen') {
-      ctx.particles.spawnExplosion(enemy.x, enemy.y, 125, '#8f2956', PALETTE.amberBright);
-      ctx.camera.addTrauma(0.55);
-      ctx.loop.triggerHitStop(0.06);
-      ctx.onBossKilled?.(enemy);
-      return;
-    }
-
-    // Splitter Elite bursts into 3 very fast mini swarmers on death!
+    // Splitter Elite bursts into 3 fast mini-swarmers (clamped safely outside rocks!)
     if (enemy.eliteKind === 'splitter' && !enemy.isMiniSplitter) {
       for (let s = 0; s < 3; s++) {
         const a = (s * Math.PI * 2) / 3 + Math.random() * 0.4;
-        const mx = enemy.x + Math.cos(a) * 20;
-        const my = enemy.y + Math.sin(a) * 20;
+        let mx = enemy.x + Math.cos(a) * 22;
+        let my = enemy.y + Math.sin(a) * 22;
+        if (ctx.arena) {
+          const safe = ctx.arena.resolveArenaConstraints(mx, my, 12, ctx.bounds);
+          mx = safe.x;
+          my = safe.y;
+        }
         const mini = new Enemy('swarmer', mx, my, 0.72, 1.48, ctx.player.x, enemy.waveNumber);
         mini.isMiniSplitter = true;
         mini.radius = Math.max(10, Math.round(mini.radius * 0.76));
@@ -327,18 +334,23 @@ export class CombatSystem {
       ctx.particles.spawnShockwave(enemy.x, enemy.y, 58, '#8a4bc4', 3.5, 0.28, 'ground');
     }
 
+    const isElite = enemy.eliteKind !== null;
     ctx.xpGems.push(
       new XpGem(
         enemy.x,
         enemy.y,
-        enemy.def.xpValue,
-        enemy.def.shardValue,
-        enemy.def.xpTier
+        isElite ? Math.round(enemy.def.xpValue * 2.1) : enemy.def.xpValue,
+        isElite ? Math.max(4, Math.round(enemy.def.shardValue * 2.4)) : enemy.def.shardValue,
+        isElite ? 'large' : enemy.def.xpTier
       )
     );
 
-    if (enemy.archetype === 'charger') {
+    if (isElite) {
       ctx.camera.addTrauma(0.24);
+      ctx.loop.triggerHitStop(GAME_FEEL_CONFIG.hitStopHeavy);
+      ctx.onEliteKilled?.(enemy);
+    } else if (enemy.archetype === 'charger') {
+      ctx.camera.addTrauma(0.22);
       ctx.loop.triggerHitStop(GAME_FEEL_CONFIG.hitStopHeavy);
     } else {
       ctx.camera.addTrauma(0.04);
@@ -377,6 +389,7 @@ export class CombatSystem {
     ctx: CombatContext
   ): void {
     const def = WEAPONS[w.weaponId];
+    const isSweep = def.meleeStyle === 'sweep';
 
     if (w.animPhase === 'idle' && w.cooldown <= 0 && nearest) {
       w.cooldown = actor.getWeaponCooldown(w);
@@ -384,16 +397,38 @@ export class CombatSystem {
       w.attackReach = effectiveRange;
       w.sweepDir = w.sweepDir === 1 ? -1 : 1;
 
-      const dSq = distSq(actor.x, actor.y, nearest.x, nearest.y);
-      w.attackAngle =
-        dSq < 1 ? actor.facingAngle : angleBetween(actor.x, actor.y, nearest.x, nearest.y);
-      w.aimAngle = w.attackAngle;
+      // Capture exact starting state so windup blends with ZERO snapping or teleporting!
+      w.attackStartX = w.orbitX - actor.x;
+      w.attackStartY = w.orbitY - actor.y;
+      w.attackStartAngle = w.aimAngle;
+
+      if (isSweep) {
+        const dSq = distSq(actor.x, actor.y, nearest.x, nearest.y);
+        w.attackAngle =
+          dSq < 1 ? actor.facingAngle : angleBetween(actor.x, actor.y, nearest.x, nearest.y);
+        w.attackTargetDist = effectiveRange;
+      } else {
+        // Thrusting weapons (Spear & Claw): lunge straight from orbit right into enemy body!
+        const distFromOrbit = Math.hypot(nearest.x - w.orbitX, nearest.y - w.orbitY);
+        w.attackAngle =
+          distFromOrbit > 8
+            ? angleBetween(w.orbitX, w.orbitY, nearest.x, nearest.y)
+            : distSq(actor.x, actor.y, nearest.x, nearest.y) > 1
+              ? angleBetween(actor.x, actor.y, nearest.x, nearest.y)
+              : actor.facingAngle;
+        const tipOffset = w.weaponId === 'mushroom_spear' ? 22 : 14;
+        w.attackTargetDist = clamp(
+          distFromOrbit - tipOffset + nearest.radius * 0.25,
+          28,
+          Math.max(42, effectiveRange - 10)
+        );
+      }
 
       const speedScale = clamp(actor.attackSpeedMult, 1, 2.0);
       w.animPhase = 'windup';
       w.animElapsed = 0;
       w.animDuration =
-        (def.meleeStyle === 'slash' ? 0.02 : def.meleeStyle === 'thrust' ? 0.028 : 0.036) /
+        (def.meleeStyle === 'slash' ? 0.038 : def.meleeStyle === 'thrust' ? 0.055 : 0.068) /
         speedScale;
       return;
     }
@@ -408,44 +443,11 @@ export class CombatSystem {
         w.animPhase = 'active';
         w.animElapsed = 0;
         w.animDuration =
-          (def.meleeStyle === 'slash' ? 0.085 : def.meleeStyle === 'thrust' ? 0.1 : 0.13) /
+          (def.meleeStyle === 'slash' ? 0.088 : def.meleeStyle === 'thrust' ? 0.11 : 0.135) /
           speedScale;
 
         ctx.audio.playMeleeSwing(def.meleeStyle ?? 'thrust');
-
-        if (def.meleeStyle === 'thrust') {
-          const sx = actor.x + Math.cos(w.attackAngle) * 16;
-          const sy = actor.y + Math.sin(w.attackAngle) * 16;
-          const tipX = actor.x + Math.cos(w.attackAngle) * w.attackReach;
-          const tipY = actor.y + Math.sin(w.attackAngle) * w.attackReach;
-          ctx.particles.spawnThrustStreak(sx, sy, tipX, tipY, PALETTE.white);
-          ctx.onNetVfx?.('thr', sx, sy, tipX, tipY);
-        } else {
-          const isClaw = def.meleeStyle === 'slash';
-          const span = def.meleeArcSpan ?? Math.PI * 0.85;
-          // Match Bone Scythe cutting crescent tightly to physical blade edge (zero overhanging outer line)
-          const visualRadius = isClaw ? w.attackReach : Math.round(w.attackReach * 0.76);
-          ctx.particles.spawnSlashArc(
-            actor.x,
-            actor.y,
-            w.attackAngle,
-            visualRadius,
-            isClaw ? span : span * 0.86,
-            isClaw ? '#ffdbe3' : '#ffffff',
-            w.sweepDir,
-            isClaw ? 'slash' : 'sweep'
-          );
-          ctx.onNetVfx?.(
-            'sl',
-            actor.x,
-            actor.y,
-            w.attackAngle,
-            visualRadius,
-            isClaw ? w.sweepDir * 2 : w.sweepDir
-          );
-        }
-
-        this.applyMeleeHitbox(actor, w, 0.4, ctx);
+        this.applyMeleeHitbox(actor, w, 0.35, ctx);
       }
       return;
     }
@@ -458,7 +460,7 @@ export class CombatSystem {
         w.animPhase = 'recover';
         w.animElapsed = 0;
         w.animDuration =
-          (def.meleeStyle === 'slash' ? 0.07 : def.meleeStyle === 'thrust' ? 0.13 : 0.12) /
+          (def.meleeStyle === 'slash' ? 0.11 : def.meleeStyle === 'thrust' ? 0.145 : 0.145) /
           speedScale;
       }
       return;
@@ -487,22 +489,26 @@ export class CombatSystem {
     const sin = Math.sin(w.attackAngle);
     const pointBlankBase = actor.radius + hitWidth;
 
-    if (def.meleeStyle === 'thrust') {
-      const currentReach = Math.max(actor.radius + 26, w.attackReach * clamp(progress * 1.15, 0.35, 1));
-      const tipX = actor.x + cos * currentReach;
-      const tipY = actor.y + sin * currentReach;
+    // Both Thrust (Spear) & Fast Lunge-Claw hit cleanly along the lunge vector right into enemy body
+    if (def.meleeStyle === 'thrust' || def.meleeStyle === 'slash') {
+      const easeOut = 1 - Math.pow(1 - progress, 3);
+      const maxHitReach = Math.max(w.attackReach, w.attackTargetDist + 24);
+      const currentReach = Math.max(actor.radius + 26, maxHitReach * clamp(easeOut * 1.08, 0.35, 1));
+      const tipX = w.orbitX + cos * currentReach;
+      const tipY = w.orbitY + sin * currentReach;
+      const extraWidth = def.meleeStyle === 'slash' ? 8 : 0;
 
       for (let i = 0; i < enemies.length; i++) {
         const e = enemies[i];
         if (!e.isTargetable || w.hitEnemyIds.has(e.id)) continue;
 
-        const pbR = pointBlankBase + e.radius;
+        const pbR = pointBlankBase + extraWidth + e.radius;
         const dPlayerSq = distSq(actor.x, actor.y, e.x, e.y);
         let hit = dPlayerSq <= pbR * pbR;
 
         if (!hit) {
-          const seg = pointToSegmentDistSq(e.x, e.y, actor.x, actor.y, tipX, tipY);
-          const segR = hitWidth + e.radius;
+          const seg = pointToSegmentDistSq(e.x, e.y, w.orbitX, w.orbitY, tipX, tipY);
+          const segR = hitWidth + extraWidth + e.radius;
           hit = seg.distSq <= segR * segR;
         }
 
@@ -518,6 +524,7 @@ export class CombatSystem {
       return;
     }
 
+    // Sweeping Scythe arc hitbox
     const halfArc = (def.meleeArcSpan ?? Math.PI * 0.85) * 0.5;
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
@@ -560,17 +567,20 @@ export class CombatSystem {
     const { projectiles } = ctx;
 
     w.cooldown = actor.getWeaponCooldown(w);
-    w.recoil = 1;
+    w.recoil = 1.0;
+    w.recoilVel = 1.5;
+    w.muzzleFlashTimer = 0.075;
 
     let fireAngle: number;
-    if (distSq(w.slotX, w.slotY, nearest.x, nearest.y) > 36 * 36) {
-      fireAngle = angleBetween(w.slotX, w.slotY, nearest.x, nearest.y);
+    if (distSq(w.orbitX, w.orbitY, nearest.x, nearest.y) > 34 * 34) {
+      fireAngle = angleBetween(w.orbitX, w.orbitY, nearest.x, nearest.y);
     } else {
       const dSq = distSq(actor.x, actor.y, nearest.x, nearest.y);
       fireAngle =
         dSq < 1 ? actor.facingAngle : angleBetween(actor.x, actor.y, nearest.x, nearest.y);
     }
-    w.aimAngle = fireAngle;
+    // Smooth alignment nudge instead of jarring hard snap
+    w.aimAngle += wrapAngleDiff(fireAngle, w.aimAngle) * 0.72;
 
     const cos = Math.cos(fireAngle);
     const sin = Math.sin(fireAngle);

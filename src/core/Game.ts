@@ -26,7 +26,7 @@ import { Enemy, EnemyActionEvent } from '../entities/Enemy';
 import { Player } from '../entities/Player';
 import { AcidPuddle, Projectile } from '../entities/Projectile';
 import { XpGem } from '../entities/XpGem';
-import { ArenaSystem } from '../systems/ArenaSystem';
+import { ARENA_BIOMES, ARENA_LAYOUTS, ArenaSystem } from '../systems/ArenaSystem';
 import { CollisionCallbacks, CollisionSystem } from '../systems/CollisionSystem';
 import { CombatContext, CombatSystem } from '../systems/CombatSystem';
 import { HazardSystem, SkyMeteor } from '../systems/HazardSystem';
@@ -35,18 +35,15 @@ import {
   NET_ANIM_PHASES,
   NET_ARCHETYPES,
   NET_BEAM_PHASES,
+  NET_ELITE_KINDS,
   NET_ENEMY_STATES,
   NET_EV_AUTO_REVIVE,
   NET_EV_BOMB,
-  NET_EV_BOSS_CHARGE,
-  NET_EV_BOSS_CHEST,
-  NET_EV_BOSS_INTRO,
-  NET_EV_BOSS_SLAM,
-  NET_EV_BOSS_VOLLEY,
   NET_EV_DASH,
   NET_EV_DIE,
   NET_EV_EXPLODE,
   NET_EV_LEVEL,
+  NET_EV_LOOT_CHEST,
   NET_EV_METEOR,
   NET_EV_POWERUP,
   NET_EV_REVIVE,
@@ -60,11 +57,11 @@ import {
   NET_PROJ_STYLES,
   NET_WEAPON_IDS,
   NetAcidTuple,
-  NetBossChestTuple,
   NetBurrowTuple,
   NetCloneTuple,
   NetEnemyTuple,
   NetGemTuple,
+  NetLootChestTuple,
   NetMeteorTuple,
   NetPacket,
   NetPlayerTuple,
@@ -87,11 +84,13 @@ import { GameLoop } from './GameLoop';
 import { InputManager } from './InputManager';
 import {
   ArenaBounds,
-  BossLootChest,
+  ArenaLayout,
+  BiomeId,
   EnemyArchetypeId,
   GameSettings,
   GameState,
   HeroId,
+  LootChest,
   MapPowerUp,
   MetaProgressionState,
   MetaUpgradeId,
@@ -101,16 +100,18 @@ import {
   RunStats,
   ShopOffer,
   SporeTrailCloud,
+  WeaponId,
   WeaponInstance,
   clamp,
   distSq,
   lerp,
   normalize,
   randRange,
+  wrapAngleDiff,
 } from './types';
 
 let nextAttractBurrowId = 90000;
-let nextBossChestId = 1;
+let nextLootChestId = 1;
 let nextSporeCloudId = 1;
 
 interface GuestInterpTarget {
@@ -138,7 +139,7 @@ export class Game {
   public readonly powerUps: PowerUpSystem;
   public readonly net: NetworkSystem;
 
-  // Persistent v0.9 Settings & Meta-Progression state
+  // Persistent Settings & Meta-Progression state
   private settings: GameSettings;
   private meta: MetaProgressionState;
   private hostLoadout: PlayerLoadout;
@@ -149,20 +150,15 @@ export class Game {
   private elapsedTime = 0;
   private runTimeSurvived = 0;
   private kills = 0;
-  private bossesDefeated = 0;
+  private elitesDefeated = 0;
+  private waveLootChestDropped = false;
   private runChestSpores = 0;
   private damageDealt = 0;
   private dashesUsed = 0;
   private waveClearTimer = 0;
-  private bossChestClearTimer = 0;
   private damageVignetteAlpha = 0;
 
-  // Shrinking Arena dynamic state
-  private arenaScale = 1.0;
-  private arenaScaleFrom = 1.0;
-  private arenaScaleTarget = 1.0;
-  private arenaShrinkTimer = 0;
-  private arenaShrinkDustTimer = 0;
+  // Fixed comfortable Brotato-style arena bounds (NEVER shrinks or shifts!)
   public arenaBounds: ArenaBounds = computeArenaBounds(1.0);
 
   // Live Start Screen Attract-Mode state
@@ -225,7 +221,7 @@ export class Game {
   public projectiles: Projectile[] = [];
   public acidPuddles: AcidPuddle[] = [];
   public xpGems: XpGem[] = [];
-  public bossChests: BossLootChest[] = [];
+  public lootChests: LootChest[] = [];
   public sporeClouds: SporeTrailCloud[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
@@ -420,8 +416,28 @@ export class Game {
         transport: this.net.transport,
         roomCode: this.net.roomCode,
         wave: this.net.role === 'guest' ? this.guestWaveNumber : this.waves.currentWave,
+        isChallengeWave: this.waves.definition.isChallengeWave ?? false,
+        arenaLayout: this.arena.layout,
+        arenaBiome: this.arena.biome,
+        arenaBounds: { ...this.arenaBounds },
+        pillars: this.arena.pillars.map((p, idx) => ({ idx, x: p.x, y: p.y, radius: p.radius })),
+        hazardPits: this.arena.hazardPits.map((p, idx) => ({
+          idx,
+          x: p.x,
+          y: p.y,
+          rx: p.rx,
+          ry: p.ry,
+          kind: p.kind,
+        })),
+        pendingBurrows: this.waves.pendingBurrows.map((b) => ({
+          x: Math.round(b.x),
+          y: Math.round(b.y),
+          archetype: b.archetype,
+        })),
         enemies: this.enemies.length,
-        bossChests: this.bossChests.length,
+        elites: this.enemies.filter((e) => e.alive && e.eliteKind !== null).length,
+        elitesDefeated: this.elitesDefeated,
+        lootChests: this.lootChests.filter((c) => !c.opened).length,
         sporeClouds: this.sporeClouds.length,
         particles: this.particles.activeParticleCount,
         powerUps: this.powerUps.items.length,
@@ -431,12 +447,6 @@ export class Game {
         net: this.net.getNetStats(),
         settings: { ...this.settings },
         meta: { ...this.meta },
-        boss: (() => {
-          const b = this.enemies.find((e) => e.isBoss && e.alive);
-          return b
-            ? { hp: Math.round(b.hp), maxHp: b.maxHp, state: b.state, x: Math.round(b.x), y: Math.round(b.y) }
-            : null;
-        })(),
         p1: {
           heroId: this.player.heroId,
           x: Math.round(this.player.x),
@@ -446,6 +456,15 @@ export class Game {
           stealth: this.player.stealthTimer,
           shield: this.player.shieldHits,
           revives: this.player.revivesRemaining,
+          weapons: this.player.weapons.map((w) => ({
+            id: w.weaponId,
+            phase: w.animPhase,
+            orbitX: Math.round(w.orbitX),
+            orbitY: Math.round(w.orbitY),
+            slotX: Math.round(w.slotX),
+            slotY: Math.round(w.slotY),
+            recoil: Number(w.recoil.toFixed(2)),
+          })),
         },
         p2: this.player2
           ? {
@@ -464,30 +483,77 @@ export class Game {
         return this.meta.goldenSpores;
       },
       spawnPowerUp: (kind?: PowerUpKind) =>
-        this.powerUps.spawnPowerUp(this.arenaBounds, this.getActivePlayers(), kind),
-      jumpToWave: (w: number) => {
+        this.powerUps.spawnPowerUp(this.arenaBounds, this.getActivePlayers(), this.arena, kind),
+      forceLayout: (layout: ArenaLayout, biome?: BiomeId) => {
+        this.arena.configureForWave(this.waves.currentWave, this.arenaBounds, layout, biome);
+        const safe = this.arena.getSafeSpawnPoint(
+          this.player.x,
+          this.player.y,
+          this.player.radius,
+          this.arenaBounds
+        );
+        this.player.x = safe.x;
+        this.player.y = safe.y;
+        this.player.updateWeaponSlots(0, true);
+        this.renderer.invalidateArenaCache();
+        return { layout: this.arena.layout, biome: this.arena.biome };
+      },
+      giveAllWeapons: () => {
+        this.player.weapons.length = 0;
+        const all: WeaponId[] = [
+          'mushroom_spear',
+          'bone_scythe',
+          'fast_claw',
+          'spine_shooter',
+          'ember_launcher',
+          'venom_wand',
+        ];
+        for (const wid of all) {
+          this.player.addWeapon(wid, 1);
+        }
+        this.player.updateWeaponSlots(0, true);
+        return this.player.weapons.length;
+      },
+      switchHero: (heroId: HeroId) => {
+        this.player.heroId = heroId;
+        return this.player.heroId;
+      },
+      triggerDash: (dx = 1, dy = 0) => {
+        this.player.dashCooldownTimer = 0;
+        return this.player.tryDash(dx, dy);
+      },
+      isPointUnsafeForSpawn: (x: number, y: number, clearance = 60) =>
+        this.arena.isPointUnsafeForSpawn(x, y, clearance),
+      jumpToWave: (w: number, layout?: ArenaLayout, biome?: BiomeId) => {
         if (this.state === 'PLAYING' && this.net.role !== 'guest') {
           this.enemies.length = 0;
           this.projectiles.length = 0;
-          this.bossChests.length = 0;
-          this.bossChestClearTimer = 0;
+          this.lootChests.length = 0;
+          this.waveLootChestDropped = false;
           const def = this.waves.startWave(w, this.isCoopActive);
+          this.arena.configureForWave(w, this.arenaBounds, layout, biome);
           this.hazards.configureForWave(def.hazards, this.isCoopActive);
-          this.beginArenaShrink(def.arenaScale);
+          const safe = this.arena.getSafeSpawnPoint(
+            this.player.x,
+            this.player.y,
+            this.player.radius,
+            this.arenaBounds
+          );
+          this.player.x = safe.x;
+          this.player.y = safe.y;
+          this.player.updateWeaponSlots(0, true);
+          this.renderer.invalidateArenaCache();
+          this.audio.setBgmMode(def.isChallengeWave ? 'challenge' : 'combat');
           this.pushHudUpdate();
         }
-      },
-      damageBoss: (amount: number) => {
-        const b = this.enemies.find((e) => e.isBoss && e.alive);
-        if (!b) return false;
-        const combatCtx = this.createCombatContext();
-        this.combat.damageEnemy(b, amount, 1, 0, 20, combatCtx, PALETTE.amberBright, 1.15);
-        return true;
       },
       openShopNow: () => {
         if (this.state === 'PLAYING' && this.net.role !== 'guest') {
           this.openShop();
         }
+      },
+      setLanguage: (lang: 'ar' | 'en') => {
+        this.handleUpdateSettings({ lang });
       },
     };
 
@@ -589,61 +655,12 @@ export class Game {
     return this.player;
   }
 
-  private setArenaScaleImmediate(scale: number): void {
-    this.arenaScale = scale;
-    this.arenaScaleFrom = scale;
-    this.arenaScaleTarget = scale;
-    this.arenaShrinkTimer = 0;
-    this.arenaBounds = computeArenaBounds(scale);
-    this.renderer.invalidateArenaCache();
-  }
-
-  private beginArenaShrink(targetScale: number): void {
-    this.arenaScaleFrom = this.arenaScale;
-    this.arenaScaleTarget = targetScale;
-    if (Math.abs(targetScale - this.arenaScale) > 0.002) {
-      this.arenaShrinkTimer = ARENA_CONFIG.shrinkAnimDuration;
-      this.arenaShrinkDustTimer = 0;
-      this.audio.playArenaShrink();
-      this.camera.addTrauma(0.22);
-    } else {
-      this.setArenaScaleImmediate(targetScale);
-    }
-  }
-
-  private updateArenaShrink(dt: number): void {
-    if (this.arenaShrinkTimer <= 0) return;
-
-    this.arenaShrinkTimer = Math.max(0, this.arenaShrinkTimer - dt);
-    const t = clamp(1 - this.arenaShrinkTimer / ARENA_CONFIG.shrinkAnimDuration, 0, 1);
-    const eased = 1 - Math.pow(1 - t, 3);
-    this.arenaScale = this.arenaScaleFrom + (this.arenaScaleTarget - this.arenaScaleFrom) * eased;
-    this.arenaBounds = computeArenaBounds(this.arenaScale);
-    if (this.arenaShrinkTimer <= 0) {
-      this.renderer.invalidateArenaCache();
-    }
-
-    this.arenaShrinkDustTimer -= dt;
-    if (this.arenaShrinkDustTimer <= 0) {
-      this.arenaShrinkDustTimer = 0.065;
-      this.particles.spawnWallShrinkDust(this.arenaBounds);
-      this.camera.addTrauma(0.03);
-    }
-
-    const players = this.getActivePlayers();
-    for (let i = 0; i < players.length; i++) {
-      players[i].clampToBounds(this.arenaBounds);
-    }
-    for (let i = 0; i < this.enemies.length; i++) {
-      this.enemies[i].clampToBounds(this.arenaBounds);
-    }
-    this.waves.clampPendingBurrows(this.arenaBounds);
-    this.hazards.clampToBounds(this.arenaBounds);
-    this.powerUps.clampToBounds(this.arenaBounds);
-  }
-
   private setupMenuAttractMode(): void {
-    this.setArenaScaleImmediate(1.0);
+    this.arenaBounds = computeArenaBounds(1.0);
+    this.arena.resetRun();
+    this.arena.configureForWave(1, this.arenaBounds, 'open', 'fungal');
+    this.renderer.invalidateArenaCache();
+
     const cx = ARENA_CONFIG.width * 0.5;
     const cy = ARENA_CONFIG.height * 0.5;
 
@@ -654,12 +671,14 @@ export class Game {
     this.player.addWeapon('ember_launcher', 1);
     this.player.addWeapon('mushroom_spear', 1);
     this.player.addWeapon('venom_wand', 1);
-    this.player.updateWeaponSlots();
+    this.player.updateWeaponSlots(0, true);
 
     this.enemies = [];
     this.projectiles = [];
     this.acidPuddles = [];
     this.xpGems = [];
+    this.lootChests = [];
+    this.sporeClouds = [];
     this.particles.clear();
     this.waves.clearBurrows();
     this.hazards.clear();
@@ -701,7 +720,7 @@ export class Game {
     this.ui.hideDisconnectModal();
     this.ui.closeCoopLobby();
 
-    this.setArenaScaleImmediate(1.0);
+    this.arenaBounds = computeArenaBounds(1.0);
     const cx = ARENA_CONFIG.width * 0.5;
     const cy = ARENA_CONFIG.height * 0.5;
 
@@ -731,7 +750,7 @@ export class Game {
     this.projectiles = [];
     this.acidPuddles = [];
     this.xpGems = [];
-    this.bossChests = [];
+    this.lootChests = [];
     this.sporeClouds = [];
     this.shopOffers = [];
     this.guestShopOffers = [];
@@ -757,16 +776,15 @@ export class Game {
 
     this.runTimeSurvived = 0;
     this.kills = 0;
-    this.bossesDefeated = 0;
+    this.elitesDefeated = 0;
+    this.waveLootChestDropped = false;
     this.runChestSpores = 0;
     this.damageDealt = 0;
     this.dashesUsed = 0;
     this.waveClearTimer = 0;
-    this.bossChestClearTimer = 0;
     this.damageVignetteAlpha = 0;
 
     const waveDef = this.waves.startWave(1, coop);
-    this.setArenaScaleImmediate(waveDef.arenaScale);
     this.arena.resetRun();
     this.arena.configureForWave(1, this.arenaBounds);
     this.renderer.invalidateArenaCache();
@@ -822,7 +840,7 @@ export class Game {
     this.ui.hideDisconnectModal();
     this.ui.closeCoopLobby();
     this.net.disconnect(true);
-    this.bossChests.length = 0;
+    this.lootChests.length = 0;
     this.sporeClouds.length = 0;
     this.setupMenuAttractMode();
     this.setState('MENU');
@@ -831,10 +849,10 @@ export class Game {
   private setState(next: GameState): void {
     this.state = next;
     this.input.setGameplayActive((next === 'PLAYING' || next === 'WAVE_CLEAR') && !this.coopPauseMenuOpen);
-    // Continuous BGM: never restarts between Menu, Shop, Combat, and Boss!
+    // Continuous BGM: never restarts between Menu, Shop, Combat, and Challenge waves!
     if (next === 'PLAYING' || next === 'WAVE_CLEAR') {
-      const hasBoss = this.enemies.some((e) => e.isBoss && e.alive);
-      this.audio.setBgmMode(hasBoss ? 'boss' : 'combat');
+      const isChallenge = Boolean(this.waves.definition.isChallengeWave);
+      this.audio.setBgmMode(isChallenge ? 'challenge' : 'combat');
     } else if (next === 'UPGRADE' || next === 'PAUSED') {
       this.audio.setBgmMode('shop');
     } else {
@@ -1089,38 +1107,33 @@ export class Game {
     const cy = ARENA_CONFIG.height * 0.5;
     const players = this.getActivePlayers();
 
+    this.projectiles = [];
+    this.acidPuddles = [];
+    this.lootChests = [];
+    this.sporeClouds = [];
+    this.waveLootChestDropped = false;
+    this.powerUps.resetForWave();
+
+    const nextDef = this.waves.startWave(this.waves.currentWave + 1, this.isCoopActive);
+    this.arenaBounds = computeArenaBounds(1.0);
+    this.arena.configureForWave(nextDef.wave, this.arenaBounds);
+    this.hazards.configureForWave(nextDef.hazards, this.isCoopActive);
+
     for (let i = 0; i < players.length; i++) {
       const pl = players[i];
       pl.downed = false;
       pl.reviveProgress = 0;
       pl.clearPowerUps();
       pl.hp = Math.min(pl.maxHp, pl.hp + Math.round(pl.maxHp * 0.15));
-      pl.x = players.length > 1 ? cx + (i === 0 ? -48 : 48) : cx;
-      pl.y = cy;
+      const rawX = players.length > 1 ? cx + (i === 0 ? -48 : 48) : cx;
+      const safe = this.arena.getSafeSpawnPoint(rawX, cy, pl.radius, this.arenaBounds);
+      pl.x = safe.x;
+      pl.y = safe.y;
       pl.vx = 0;
       pl.vy = 0;
-      pl.updateWeaponSlots();
+      pl.updateWeaponSlots(0, true);
     }
 
-    this.projectiles = [];
-    this.acidPuddles = [];
-    this.bossChests = [];
-    this.sporeClouds = [];
-    this.bossChestClearTimer = 0;
-    this.powerUps.resetForWave();
-
-    const nextDef = this.waves.startWave(this.waves.currentWave + 1, this.isCoopActive);
-    this.hazards.configureForWave(nextDef.hazards, this.isCoopActive);
-    this.beginArenaShrink(nextDef.arenaScale);
-    this.arena.configureForWave(nextDef.wave, computeArenaBounds(nextDef.arenaScale));
-    const safeP1 = this.arena.getSafeSpawnPoint(this.player.x, this.player.y, this.player.radius, this.arenaBounds);
-    this.player.x = safeP1.x;
-    this.player.y = safeP1.y;
-    if (this.player2) {
-      const safeP2 = this.arena.getSafeSpawnPoint(this.player2.x, this.player2.y, this.player2.radius, this.arenaBounds);
-      this.player2.x = safeP2.x;
-      this.player2.y = safeP2.y;
-    }
     this.renderer.invalidateArenaCache();
     this.camera.snapTo(this.player.x, this.player.y, this.arenaBounds);
 
@@ -1135,9 +1148,15 @@ export class Game {
   }
 
   private triggerWaveClear(): void {
+    // Auto-collect any remaining Elite loot crates so players never lose earned loot!
+    for (let i = 0; i < this.lootChests.length; i++) {
+      if (!this.lootChests[i].opened) {
+        this.collectLootChest(this.lootChests[i]);
+      }
+    }
+
     this.setState('WAVE_CLEAR');
     this.waveClearTimer = GAME_FEEL_CONFIG.waveClearDelay;
-    this.bossChestClearTimer = 0;
     this.audio.playWaveClear();
     this.ui.pulseWaveCrest();
     this.camera.addTrauma(0.14);
@@ -1145,7 +1164,7 @@ export class Game {
     this.waves.clearBurrows();
     this.hazards.clear();
     this.powerUps.clear();
-    this.bossChests.length = 0;
+    this.lootChests.length = 0;
     this.sporeClouds.length = 0;
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
@@ -1190,7 +1209,7 @@ export class Game {
     this.vibrate([80, 40, 120]);
     this.hazards.clear();
     this.powerUps.clear();
-    this.bossChests.length = 0;
+    this.lootChests.length = 0;
     this.sporeClouds.length = 0;
     this.particles.spawnExplosion(
       this.player.x,
@@ -1200,12 +1219,11 @@ export class Game {
       PALETTE.warmBone
     );
 
-    // Award persistent Golden Spores for waves reached, kills, and bosses defeated!
-    // (Chest spores were already banked immediately on pickup, so only bank end-of-run spores here!)
+    // Award persistent Golden Spores for waves reached, kills, and elites defeated!
     const endRunSpores = calculateRunGoldenSpores(
       this.waves.currentWave,
       this.kills,
-      this.bossesDefeated,
+      this.elitesDefeated,
       0
     );
     this.meta.goldenSpores += endRunSpores;
@@ -1225,7 +1243,7 @@ export class Game {
       weapons: this.player.weapons.map((w) => ({ weaponId: w.weaponId, tier: w.tier })),
       isCoop: this.isCoopActive,
       heroId: this.player.heroId,
-      bossesDefeated: this.bossesDefeated,
+      elitesDefeated: this.elitesDefeated,
       goldenSporesEarned: totalRunSpores,
       totalGoldenSpores: this.meta.goldenSpores,
     };
@@ -1245,44 +1263,39 @@ export class Game {
     this.setState('GAMEOVER');
   }
 
-  private handleBossDefeated(boss: Enemy): void {
-    this.bossesDefeated += 1;
-    this.waves.bossDefeatedInWave = true;
-    this.waves.clearBurrows();
-    this.audio.setBgmMode('combat');
-    this.vibrate([45, 25, 85]);
+  private handleEliteDefeated(elite: Enemy): void {
+    this.elitesDefeated += 1;
+    const isChallenge = Boolean(this.waves.definition.isChallengeWave);
+    const activeCrates = this.lootChests.filter((c) => !c.opened).length;
+    if (activeCrates >= 2) return;
 
-    // Clear leftover enemy projectiles cleanly on boss defeat
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      if (this.projectiles[i].owner === 'enemy') {
-        this.projectiles.splice(i, 1);
-      }
-    }
+    // Guaranteed loot crate on first Elite kill of Challenge Waves (5, 10, 15...), strong chance on others!
+    const shouldDrop =
+      (isChallenge && !this.waveLootChestDropped) ||
+      Math.random() < (isChallenge ? 0.42 : 0.24);
+    if (!shouldDrop) return;
 
-    // Spawn the Brood Queen's Loot Chest right where she fell!
-    const pad = 54;
-    const cx = clamp(boss.x, this.arenaBounds.left + pad, this.arenaBounds.right - pad);
-    const cy = clamp(boss.y, this.arenaBounds.top + pad, this.arenaBounds.bottom - pad);
-    const tier = boss.bossTier;
-    this.bossChests.push({
-      id: nextBossChestId++,
-      x: cx,
-      y: cy,
-      shards: 45 + tier * 20,
-      goldenSpores: 28 + tier * 18,
-      healFraction: 0.3,
+    this.waveLootChestDropped = true;
+    const safe = this.arena.getSafeSpawnPoint(elite.x, elite.y, 26, this.arenaBounds);
+    const tier = Math.max(1, Math.floor(this.waves.currentWave / 5) + 1);
+    this.lootChests.push({
+      id: nextLootChestId++,
+      x: safe.x,
+      y: safe.y,
+      shards: 22 + tier * 10,
+      goldenSpores: 10 + tier * 6,
+      healFraction: 0.22,
       age: 0,
       opened: false,
     });
-    this.bossChestClearTimer = 9.0;
   }
 
-  private collectBossChest(chest: BossLootChest): void {
+  private collectLootChest(chest: LootChest): void {
     if (chest.opened) return;
     chest.opened = true;
-    this.audio.playBossChest();
-    this.particles.spawnBossChestBurst(chest.x, chest.y);
-    this.camera.addTrauma(0.18);
+    this.audio.playLootChest();
+    this.particles.spawnLootChestBurst(chest.x, chest.y);
+    this.camera.addTrauma(0.16);
     this.vibrate([25, 20, 45]);
 
     const players = this.getActivePlayers();
@@ -1290,7 +1303,7 @@ export class Game {
       const pl = players[i];
       pl.shards += chest.shards;
       if (pl.isAlive) {
-        const healAmt = Math.max(10, Math.round(pl.maxHp * chest.healFraction));
+        const healAmt = Math.max(8, Math.round(pl.maxHp * chest.healFraction));
         pl.hp = Math.min(pl.maxHp, pl.hp + healAmt);
       }
     }
@@ -1305,15 +1318,12 @@ export class Game {
       chest.y - 24,
       `+${chest.goldenSpores}`,
       PALETTE.amberBright,
-      1.32,
+      1.28,
       true
     );
     if (this.net.role === 'host' && this.net.isConnected && this.pendingNetEvents.length < 14) {
-      this.pendingNetEvents.push([NET_EV_BOSS_CHEST, Math.round(chest.x), Math.round(chest.y)]);
+      this.pendingNetEvents.push([NET_EV_LOOT_CHEST, Math.round(chest.x), Math.round(chest.y)]);
     }
-
-    // Short celebratory beat so player sees the burst before transitioning to Shop
-    this.bossChestClearTimer = 1.15;
   }
 
   private createCombatContext(): CombatContext {
@@ -1321,6 +1331,7 @@ export class Game {
     return {
       time: this.elapsedTime,
       bounds: this.arenaBounds,
+      arena: this.arena,
       player: this.player,
       players: this.getActivePlayers(),
       enemies: this.enemies,
@@ -1336,9 +1347,9 @@ export class Game {
           this.kills += 1;
         }
       },
-      onBossKilled: (boss) => {
+      onEliteKilled: (elite) => {
         if (this.state === 'PLAYING') {
-          this.handleBossDefeated(boss);
+          this.handleEliteDefeated(elite);
         }
       },
       onDamageDealt: (amt) => {
@@ -1515,7 +1526,7 @@ export class Game {
     this.projectiles.length = 0;
     this.acidPuddles.length = 0;
     this.xpGems.length = 0;
-    this.bossChests.length = 0;
+    this.lootChests.length = 0;
     this.sporeClouds.length = 0;
     this.clearGuestCaches();
     this.guestInputSeq = 0;
@@ -1526,7 +1537,10 @@ export class Game {
     const cy = ARENA_CONFIG.height * 0.5;
     this.player = new Player(cx - 48, cy, 'host', 1, { heroId: p1Hero, starterWeapon: p1Weapon });
     this.player2 = new Player(cx + 48, cy, 'guest', 2, { heroId: p2Hero, starterWeapon: p2Weapon });
-    this.setArenaScaleImmediate(1.0);
+    this.arenaBounds = computeArenaBounds(1.0);
+    this.arena.resetRun();
+    this.arena.configureForWave(1, this.arenaBounds, 'open', 'fungal');
+    this.renderer.invalidateArenaCache();
     this.camera.snapTo(this.player2.x, this.player2.y, this.arenaBounds);
 
     this.setState('PLAYING');
@@ -1574,6 +1588,7 @@ export class Game {
       Math.round(w.attackReach),
       w.sweepDir,
       Math.round(w.recoil * 100),
+      Math.round(w.attackTargetDist),
     ];
   }
 
@@ -1637,29 +1652,33 @@ export class Game {
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
       const stIdx = NET_ENEMY_STATES.indexOf(e.state);
+      const eliteIdx = Math.max(0, NET_ELITE_KINDS.indexOf(e.eliteKind));
       const flags =
         (e.facingSign > 0 ? 1 : 0) |
         (e.hitFlashTimer > 0 ? 2 : 0) |
-        (e.squashTimer > 0 ? 4 : 0);
+        (e.squashTimer > 0 ? 4 : 0) |
+        ((eliteIdx & 3) << 3);
       let extraA = 0;
       let extraB = 0;
-      if (e.state === 'windup' || e.state === 'boss_charge_windup') {
+      if (e.state === 'windup') {
         extraA = Math.round(e.telegraphProgress * 100);
         extraB = Math.round(Math.atan2(e.telegraphDirY, e.telegraphDirX) * 100);
-      } else if (e.state === 'boss_slam_windup') {
-        extraA = Math.round(e.bossSlamProgress * 100);
-        extraB = Math.round(e.bossSlamRadius);
-      } else if (e.state === 'boss_volley_windup') {
-        extraA = Math.round(e.bossVolleyProgress * 100);
       } else if (e.state === 'aim') {
-        extraA = Math.round((e.archetype === 'flyer' ? e.emberChargeRatio : e.spitChargeRatio) * 100);
-        extraB = Math.round(e.spitSacInflate * 100);
+        if (e.eliteKind === 'sniper') {
+          extraA = Math.round(e.sniperAimProgress * 100);
+          extraB = Math.round(e.sniperAngle * 100);
+        } else {
+          extraA = Math.round((e.archetype === 'flyer' ? e.emberChargeRatio : e.spitChargeRatio) * 100);
+          extraB = Math.round(e.spitSacInflate * 100);
+        }
       } else if (e.state === 'burrow_dive' || e.state === 'burrow_warn') {
         extraA = Math.round(e.burrowDiveProgress * 100);
         extraB = Math.round(e.burrowWarnProgress * 100);
       } else if (e.state === 'prime') {
         extraA = Math.round(e.primeProgress * 100);
         extraB = Math.round(e.droneAccel * 100);
+      } else if (e.eliteKind === 'shielded') {
+        extraB = Math.round(e.facingAngle * 100);
       }
       en.push([
         e.id,
@@ -1748,10 +1767,10 @@ export class Game {
       ]);
     }
 
-    const bc: NetBossChestTuple[] = [];
-    for (let i = 0; i < this.bossChests.length; i++) {
-      const ch = this.bossChests[i];
-      if (!ch.opened) bc.push([ch.id, Math.round(ch.x), Math.round(ch.y)]);
+    const lc: NetLootChestTuple[] = [];
+    for (let i = 0; i < this.lootChests.length; i++) {
+      const ch = this.lootChests[i];
+      if (!ch.opened) lc.push([ch.id, Math.round(ch.x), Math.round(ch.y)]);
     }
 
     const sp: NetSporeCloudTuple[] = [];
@@ -1774,8 +1793,8 @@ export class Game {
       w: this.waves.currentWave,
       wt: Math.round(this.waves.timeRemaining * 10),
       wd: Math.round(this.waves.definition.duration),
-      // Send quantized target wave scale so Guest ONLY re-bakes Arena Cache ONCE per wave shrink!
-      as: Math.round(this.arenaScaleTarget * 1000),
+      al: Math.max(0, ARENA_LAYOUTS.indexOf(this.arena.layout)),
+      ab: Math.max(0, ARENA_BIOMES.indexOf(this.arena.biome)),
       k: this.kills,
       p1: this.serializePlayerTuple(this.player),
       p2: this.serializePlayerTuple(this.player2),
@@ -1795,7 +1814,7 @@ export class Game {
         Math.round(b.timer * 100),
         Math.round(b.phaseDuration * 100),
       ],
-      bc: bc.length > 0 ? bc : undefined,
+      lc: lc.length > 0 ? lc : undefined,
       sp: sp.length > 0 ? sp : undefined,
       ev: this.pendingNetEvents.splice(0, this.pendingNetEvents.length),
     };
@@ -1828,22 +1847,58 @@ export class Game {
         const inst = actor.addWeapon(NET_WEAPON_IDS[t[1]] ?? 'spine_shooter', t[2]);
         if (inst) inst.uid = t[0];
       }
+      actor.updateWeaponSlots(0, true);
     }
     for (let i = 0; i < tuples.length; i++) {
       const t = tuples[i];
       const w = actor.weapons[i];
       if (!w) continue;
+      const prevPhase = w.animPhase;
+      const nextPhase = NET_ANIM_PHASES[t[4]] ?? 'idle';
+      const prevRecoil = w.recoil;
+      const nextRecoil = t[10] / 100;
+
       w.tier = t[2];
-      w.aimAngle = t[3] / 100;
-      w.animPhase = NET_ANIM_PHASES[t[4]] ?? 'idle';
+      // Smooth shortest-angle blend so 20Hz packets never pop weapon rotation!
+      const targetAim = t[3] / 100;
+      if (needsRebuild) {
+        w.aimAngle = targetAim;
+      } else {
+        w.aimAngle += wrapAngleDiff(targetAim, w.aimAngle) * 0.55;
+      }
+      if (prevPhase === 'idle' && nextPhase !== 'idle') {
+        w.attackStartX = w.orbitX - actor.x;
+        w.attackStartY = w.orbitY - actor.y;
+        w.attackStartAngle = w.aimAngle;
+      }
+      w.animPhase = nextPhase;
       w.animElapsed = t[5] / 1000;
       w.animDuration = t[6] / 1000;
       w.attackAngle = t[7] / 100;
       w.attackReach = t[8];
       w.sweepDir = t[9];
-      w.recoil = t[10] / 100;
+      if (nextRecoil > prevRecoil + 0.35) {
+        w.muzzleFlashTimer = 0.068;
+      }
+      w.recoil = nextRecoil;
+      w.attackTargetDist = t[11] ?? t[8];
     }
-    actor.updateWeaponSlots();
+  }
+
+  private advanceGuestWeapons(actor: Player, dt: number): void {
+    actor.updateWeaponSlots(dt, false);
+    for (let i = 0; i < actor.weapons.length; i++) {
+      const w = actor.weapons[i];
+      if (w.animPhase !== 'idle' && w.animDuration > 0.001) {
+        w.animElapsed = Math.min(w.animDuration, w.animElapsed + dt);
+      }
+      if (w.muzzleFlashTimer > 0) {
+        w.muzzleFlashTimer = Math.max(0, w.muzzleFlashTimer - dt);
+      }
+      if (w.recoil > 0.005) {
+        w.recoil = Math.max(0, w.recoil * Math.exp(-14 * dt));
+      }
+    }
   }
 
   private applyPlayerTuple(
@@ -1931,6 +1986,8 @@ export class Game {
     this.lastAppliedSnapSeq = s.q;
 
     const nextState = NET_GAME_STATES[s.s] ?? 'PLAYING';
+    const nextLayout = ARENA_LAYOUTS[s.al ?? 0] ?? 'open';
+    const nextBiome = ARENA_BIOMES[s.ab ?? 0] ?? 'fungal';
 
     if (s.w !== this.guestWaveNumber && nextState === 'PLAYING') {
       this.audio.playWaveStart();
@@ -1941,11 +1998,16 @@ export class Game {
     this.guestWaveDuration = s.wd;
     this.kills = s.k;
 
-    // ONLY update arenaBounds when the quantized wave arena scale ACTUALLY changed (prevents re-baking!)
-    const targetScale = s.as / 1000;
-    if (Math.abs(targetScale - this.arenaScale) > 0.002) {
-      this.arenaScale = targetScale;
-      this.arenaBounds = computeArenaBounds(targetScale);
+    // Sync static arena layout & biome strictly ONCE per wave (zero redundant cache bakes!)
+    if (
+      isFirst ||
+      nextLayout !== this.arena.layout ||
+      nextBiome !== this.arena.biome ||
+      this.arena.currentWave !== s.w
+    ) {
+      this.arenaBounds = computeArenaBounds(1.0);
+      this.arena.configureForWave(s.w, this.arenaBounds, nextLayout, nextBiome);
+      this.renderer.invalidateArenaCache();
     }
 
     if (nextState !== this.state && nextState !== 'MENU') {
@@ -2001,7 +2063,7 @@ export class Game {
       }
     });
 
-    // 2. In-Place Sync: Enemies & Boss (Zero-GC + Local Damage Numbers & Hit Droplets!)
+    // 2. In-Place Sync: Enemies & Elites (Zero-GC + Local Damage Numbers & Hit Droplets!)
     this.guestSeenIds.clear();
     this.enemies.length = 0;
     for (let i = 0; i < s.en.length; i++) {
@@ -2014,13 +2076,18 @@ export class Game {
       const maxHp = et[5];
       const st = NET_ENEMY_STATES[et[6]] ?? 'chase';
       const flags = et[7];
+      const eliteKind = NET_ELITE_KINDS[(flags >> 3) & 3] ?? null;
       this.guestSeenIds.add(eid);
 
       let e = this.guestEnemyMap.get(eid);
       let targetPos = this.guestEnemyTargets.get(eid);
       if (!e) {
-        e = new Enemy(arch, ex, ey, 1, 1, undefined, s.w, true);
+        e = new Enemy(arch, ex, ey, 1, 1, undefined, s.w);
         (e as unknown as { id: number }).id = eid;
+        e.eliteKind = eliteKind;
+        if (eliteKind) {
+          e.radius = Math.round(e.def.radius * 1.15);
+        }
         e.hp = newHp;
         e.maxHp = maxHp;
         this.guestEnemyMap.set(eid, e);
@@ -2048,12 +2115,13 @@ export class Game {
           );
           e.hitFlashTimer = GAME_FEEL_CONFIG.hitFlashDuration;
           e.squashTimer = 0.11;
-          this.audio.playHit(e.archetype === 'charger' || e.isBoss);
+          this.audio.playHit(e.archetype === 'charger' || e.eliteKind !== null);
         }
       }
 
       e.hp = newHp;
       e.maxHp = maxHp;
+      e.eliteKind = eliteKind;
       e.facingSign = (flags & 1) !== 0 ? 1 : -1;
       if ((flags & 2) !== 0 && e.hitFlashTimer <= 0) {
         e.hitFlashTimer = GAME_FEEL_CONFIG.hitFlashDuration;
@@ -2062,27 +2130,29 @@ export class Game {
         e.squashTimer = 0.1;
       }
       e.state = st;
-      if (st === 'windup' || st === 'boss_charge_windup') {
+      if (st === 'windup') {
         e.telegraphProgress = et[8] / 100;
         const ang = et[9] / 100;
         e.telegraphDirX = Math.cos(ang);
         e.telegraphDirY = Math.sin(ang);
         e.telegraphLength = (e.def.chargeSpeed ?? 560) * (e.def.chargeDuration ?? 0.62);
-      } else if (st === 'boss_slam_windup') {
-        e.bossSlamProgress = et[8] / 100;
-        e.bossSlamRadius = et[9] || 150;
-      } else if (st === 'boss_volley_windup') {
-        e.bossVolleyProgress = et[8] / 100;
       } else if (st === 'aim') {
-        if (e.archetype === 'flyer') e.emberChargeRatio = et[8] / 100;
-        else e.spitChargeRatio = et[8] / 100;
-        e.spitSacInflate = et[9] / 100;
+        if (e.eliteKind === 'sniper') {
+          e.sniperAimProgress = et[8] / 100;
+          e.sniperAngle = et[9] / 100;
+        } else {
+          if (e.archetype === 'flyer') e.emberChargeRatio = et[8] / 100;
+          else e.spitChargeRatio = et[8] / 100;
+          e.spitSacInflate = et[9] / 100;
+        }
       } else if (st === 'burrow_dive' || st === 'burrow_warn') {
         e.burrowDiveProgress = et[8] / 100;
         e.burrowWarnProgress = et[9] / 100;
       } else if (st === 'prime') {
         e.primeProgress = et[8] / 100;
         e.droneAccel = et[9] / 100;
+      } else if (e.eliteKind === 'shielded') {
+        e.facingAngle = et[9] / 100;
       }
       e.alive = true;
       this.enemies.push(e);
@@ -2320,12 +2390,12 @@ export class Game {
       this.audio.playLaserBeamTick();
     }
 
-    // 9b. Boss Loot Chests & Swift Spore Toxic Trail Clouds on Guest
-    this.bossChests.length = 0;
-    if (s.bc) {
-      for (let i = 0; i < s.bc.length; i++) {
-        const ch = s.bc[i];
-        this.bossChests.push({
+    // 9b. Elite Loot Chests & Swift Spore Toxic Trail Clouds on Guest
+    this.lootChests.length = 0;
+    if (s.lc) {
+      for (let i = 0; i < s.lc.length; i++) {
+        const ch = s.lc[i];
+        this.lootChests.push({
           id: ch[0],
           x: ch[1],
           y: ch[2],
@@ -2373,19 +2443,8 @@ export class Game {
     } else if (code === NET_EV_SLASH) {
       const rawDir = ev[5] ?? 1;
       const isClaw = Math.abs(rawDir) === 2;
-      this.particles.spawnSlashArc(
-        x,
-        y,
-        (ev[3] ?? 0) / 100,
-        ev[4] ?? 80,
-        isClaw ? (140 * Math.PI) / 180 : ((165 * Math.PI) / 180) * 0.88,
-        isClaw ? '#ffdbe3' : '#ffffff',
-        rawDir >= 0 ? 1 : -1,
-        isClaw ? 'slash' : 'sweep'
-      );
       this.audio.playMeleeSwing(isClaw ? 'slash' : 'sweep');
     } else if (code === NET_EV_THRUST) {
-      this.particles.spawnThrustStreak(x, y, ev[3] ?? x, ev[4] ?? y, PALETTE.white);
       this.audio.playMeleeSwing('thrust');
     } else if (code === NET_EV_EXPLODE) {
       const style = ev[4] ?? 0;
@@ -2431,24 +2490,9 @@ export class Game {
     } else if (code === NET_EV_DASH) {
       this.particles.spawnDashBurst(x, y, (ev[3] ?? 100) / 100, (ev[4] ?? 0) / 100);
       this.audio.playDash();
-    } else if (code === NET_EV_BOSS_INTRO) {
-      this.audio.playBossIntro();
-      this.audio.setBgmMode('boss');
-      this.camera.addTrauma(0.36);
-      this.particles.spawnBossSlamBurst(x, y, 118);
-    } else if (code === NET_EV_BOSS_CHARGE) {
-      this.audio.playBossCharge();
-      this.camera.addTrauma(0.2);
-    } else if (code === NET_EV_BOSS_VOLLEY) {
-      this.audio.playBossVolley();
-    } else if (code === NET_EV_BOSS_SLAM) {
-      this.audio.playBossSlam();
-      this.camera.addTrauma(0.32);
-      this.particles.spawnBossSlamBurst(x, y, ev[3] ?? 150);
-    } else if (code === NET_EV_BOSS_CHEST) {
-      this.audio.playBossChest();
-      this.audio.setBgmMode('combat');
-      this.particles.spawnBossChestBurst(x, y);
+    } else if (code === NET_EV_LOOT_CHEST) {
+      this.audio.playLootChest();
+      this.particles.spawnLootChestBurst(x, y);
     } else if (code === NET_EV_AUTO_REVIVE) {
       this.audio.playRevive();
       this.particles.spawnPowerUpPickupBurst(x, y, PALETTE.amberBright);
@@ -2475,6 +2519,23 @@ export class Game {
       }
 
       const emitP2Dust = this.player2.update(dt, move.x, move.y, this.arenaBounds);
+      // Enforce hard static rock collision immediately on predicted P2!
+      const p2Col = this.arena.resolveArenaConstraints(
+        this.player2.x,
+        this.player2.y,
+        this.player2.radius,
+        this.arenaBounds
+      );
+      this.player2.x = p2Col.x;
+      this.player2.y = p2Col.y;
+      if (p2Col.collided) {
+        const dot = this.player2.vx * p2Col.normalX + this.player2.vy * p2Col.normalY;
+        if (dot < 0) {
+          this.player2.vx -= dot * p2Col.normalX;
+          this.player2.vy -= dot * p2Col.normalY;
+        }
+      }
+
       if (emitP2Dust) {
         this.particles.spawnFootstepDust(
           this.player2.x,
@@ -2497,9 +2558,16 @@ export class Game {
           this.player2.x = lerp(this.player2.x, this.guestP2Target.x, corr);
           this.player2.y = lerp(this.player2.y, this.guestP2Target.y, corr);
         }
-        this.player2.clampToBounds(this.arenaBounds);
-        this.player2.updateWeaponSlots();
+        const p2Safe = this.arena.resolveArenaConstraints(
+          this.player2.x,
+          this.player2.y,
+          this.player2.radius,
+          this.arenaBounds
+        );
+        this.player2.x = p2Safe.x;
+        this.player2.y = p2Safe.y;
       }
+      this.advanceGuestWeapons(this.player2, dt);
     }
 
     // 2. Send compact integer Guest inputs (movement via fast unreliable channel @20Hz, dash via reliable!)
@@ -2538,7 +2606,7 @@ export class Game {
           this.particles.spawnFootstepDust(this.player.x, this.player.y, this.player.vx, this.player.vy);
         }
       }
-      this.player.updateWeaponSlots();
+      this.advanceGuestWeapons(this.player, dt);
     }
 
     for (let i = 0; i < this.powerUps.clones.length; i++) {
@@ -2552,7 +2620,7 @@ export class Game {
         if (c.actor.isMoving) {
           c.actor.walkPhase += dt * 11;
         }
-        c.actor.updateWeaponSlots();
+        this.advanceGuestWeapons(c.actor, dt);
       }
     }
 
@@ -2857,8 +2925,6 @@ export class Game {
     }
 
     // ==================== SOLO / CO-OP HOST AUTHORITATIVE SIMULATION ====================
-    this.updateArenaShrink(dt);
-
     this.input.update(dt);
     const move = this.input.getMoveVector();
 
@@ -2888,6 +2954,22 @@ export class Game {
     }
 
     const emitStepDust = this.player.update(dt, move.x, move.y, this.arenaBounds);
+    // Hard rock collision right after player movement (exact silhouette match — zero clipping!)
+    const p1Res = this.arena.resolveArenaConstraints(
+      this.player.x,
+      this.player.y,
+      this.player.radius,
+      this.arenaBounds
+    );
+    this.player.x = p1Res.x;
+    this.player.y = p1Res.y;
+    if (p1Res.collided) {
+      const dot = this.player.vx * p1Res.normalX + this.player.vy * p1Res.normalY;
+      if (dot < 0) {
+        this.player.vx -= dot * p1Res.normalX;
+        this.player.vy -= dot * p1Res.normalY;
+      }
+    }
     if (emitStepDust) {
       this.particles.spawnFootstepDust(this.player.x, this.player.y, this.player.vx, this.player.vy);
     }
@@ -2911,6 +2993,21 @@ export class Game {
         this.remoteGuestInput.my,
         this.arenaBounds
       );
+      const p2Res = this.arena.resolveArenaConstraints(
+        this.player2.x,
+        this.player2.y,
+        this.player2.radius,
+        this.arenaBounds
+      );
+      this.player2.x = p2Res.x;
+      this.player2.y = p2Res.y;
+      if (p2Res.collided) {
+        const dot = this.player2.vx * p2Res.normalX + this.player2.vy * p2Res.normalY;
+        if (dot < 0) {
+          this.player2.vx -= dot * p2Res.normalX;
+          this.player2.vy -= dot * p2Res.normalY;
+        }
+      }
       if (p2Dust) {
         this.particles.spawnFootstepDust(
           this.player2.x,
@@ -2940,7 +3037,7 @@ export class Game {
             // Push nearby enemies back so the revived shroom gets fair breathing room
             for (let ei = 0; ei < this.enemies.length; ei++) {
               const en = this.enemies[ei];
-              if (!en.alive || en.isBoss) continue;
+              if (!en.alive) continue;
               const d2 = distSq(target.x, target.y, en.x, en.y);
               if (d2 < 145 * 145 && d2 > 1) {
                 const away = normalize(en.x - target.x, en.y - target.y);
@@ -2974,7 +3071,7 @@ export class Game {
     if (this.state === 'PLAYING') {
       this.runTimeSurvived += dt;
 
-      // Swift Spore special perk: drops damaging toxic spore clouds behind while dashing!
+      // Swift Spore special perk: drops damaging organic toxic spore clouds behind while dashing!
       for (let p = 0; p < players.length; p++) {
         const pl = players[p];
         if (!pl.isAlive || pl.heroId !== 'swift') continue;
@@ -3038,23 +3135,7 @@ export class Game {
         spawnRefY = this.player2.y;
       }
 
-      // 1. Wave Director & Spawns (including Wave 5+ Apex Brood Queen Boss!)
-      const activePlayers = this.getActivePlayers();
-      let totalWeaponScore = 0;
-      let totalUpgradeStacks = 0;
-      for (let i = 0; i < activePlayers.length; i++) {
-        const pl = activePlayers[i];
-        for (let w = 0; w < pl.weapons.length; w++) {
-          totalWeaponScore += 0.14 + (pl.weapons[w].tier - 1) * 0.12;
-        }
-        pl.upgrades.forEach((cnt) => {
-          totalUpgradeStacks += cnt;
-        });
-      }
-      const avgWeaponScore = totalWeaponScore / Math.max(1, activePlayers.length);
-      const avgUpgradeScore = (totalUpgradeStacks / Math.max(1, activePlayers.length)) * 0.04;
-      const bossPowerScale = 0.85 + avgWeaponScore + avgUpgradeScore;
-
+      // 1. Wave Director & Safe Spawns (excludes lava/venom pools & static rocks with >= 60px clearance!)
       const waveRes = this.waves.update(
         dt,
         spawnRefX,
@@ -3062,18 +3143,8 @@ export class Game {
         this.enemies,
         this.particles,
         this.arenaBounds,
-        bossPowerScale
+        this.arena
       );
-      if (waveRes.bossSpawnedNow) {
-        const b = waveRes.bossSpawnedNow;
-        this.audio.playBossIntro();
-        this.audio.setBgmMode('boss');
-        this.camera.addTrauma(0.38);
-        this.vibrate([45, 30, 65]);
-        if (this.net.role === 'host' && this.net.isConnected && this.pendingNetEvents.length < 14) {
-          this.pendingNetEvents.push([NET_EV_BOSS_INTRO, Math.round(b.x), Math.round(b.y)]);
-        }
-      }
       if (waveRes.waveCompleted) {
         this.triggerWaveClear();
         this.pushHudUpdate();
@@ -3083,7 +3154,7 @@ export class Game {
         return;
       }
 
-      // 2. Enemy & Boss AI Updates (pursues nearest living NON-STEALTHED player, or wanders if all stealthed!)
+      // 2. Tactical Enemy & Elite AI Updates (pursues nearest living NON-STEALTHED player, avoids lava!)
       for (let i = this.enemies.length - 1; i >= 0; i--) {
         const enemy = this.enemies[i];
         if (!enemy.alive) {
@@ -3110,7 +3181,8 @@ export class Game {
           target ? target.vx : 0,
           target ? target.vy : 0,
           this.arenaBounds,
-          target !== null
+          target !== null,
+          this.arena
         );
 
         if (event) {
@@ -3128,37 +3200,21 @@ export class Game {
         },
       });
 
-      // 4. Random Map Power-ups & Shroom Clones (Stealth, Clone, Shield, Mega Bomb!)
+      // 4. Random Map Power-ups & Shroom Clones (strict safe spawn outside pools & rocks!)
       this.powerUps.update(
         dt,
         this.waves.currentWave,
         this.arenaBounds,
         players,
         combatCtx,
-        this.combat
+        this.combat,
+        this.arena
       );
 
-      // 5. Multi-Weapon Auto-Combat for all living players
+      // 5. Brotato-Smooth Multi-Weapon Auto-Combat for all living players
       this.combat.update(dt, combatCtx);
 
-      // 6a. Living Moving Arena dynamics (Shifting Walls, Pop-up Pillars, Splitting Fissures)
-      this.arena.updateDynamic(dt, this.arenaBounds, this.waves.currentWave);
-      if (this.arena.fissures.length > 0) {
-        this.arena.fissureTickTimer -= dt;
-        const doFissureTick = this.arena.fissureTickTimer <= 0;
-        if (doFissureTick) this.arena.fissureTickTimer = 0.42;
-        if (doFissureTick) {
-          for (let p = 0; p < players.length; p++) {
-            const pl = players[p];
-            if (!pl.isAlive || pl.isInvulnerable) continue;
-            if (this.arena.isPointInOpenFissure(pl.x, pl.y, pl.radius * 0.25)) {
-              this.collision.applyDamageToPlayer(pl, 12, pl.x, pl.y, combatCtx, collisionCallbacks);
-            }
-          }
-        }
-      }
-
-      // 6b. Projectiles & Shards Kinematics (+ static & pop-up rock pillar blocking!)
+      // 6. Projectiles, Hard Rock Collision, Hazard Pits & Shards Kinematics
       for (let i = 0; i < this.projectiles.length; i++) {
         const proj = this.projectiles[i];
         proj.update(dt, this.arenaBounds);
@@ -3167,7 +3223,7 @@ export class Game {
           this.particles.spawnDustPuff(proj.x, proj.y, -proj.vx, -proj.vy, false);
         }
       }
-      // Resolve static + dynamic arena constraints for players & enemies (never stuck!)
+      // Re-enforce hard static rock constraints for players & ground enemies
       for (let p = 0; p < players.length; p++) {
         const pl = players[p];
         const res = this.arena.resolveArenaConstraints(pl.x, pl.y, pl.radius, this.arenaBounds);
@@ -3176,12 +3232,12 @@ export class Game {
       }
       for (let i = 0; i < this.enemies.length; i++) {
         const e = this.enemies[i];
-        if (!e.alive || e.isFlying || e.state === 'burrowed' || e.state === 'boss_tunnel') continue;
+        if (!e.alive || e.isFlying || e.state === 'burrowed') continue;
         const res = this.arena.resolveArenaConstraints(e.x, e.y, e.radius, this.arenaBounds);
         e.x = res.x;
         e.y = res.y;
       }
-      // Hazard Pits damage players and slow/damage normal enemies!
+      // Hazard Pits damage players and slow/damage ground enemies that get knocked into them
       if (this.arena.hazardPits.length > 0) {
         this.arena.pitDamageTickTimer -= dt;
         const doTick = this.arena.pitDamageTickTimer <= 0;
@@ -3196,13 +3252,22 @@ export class Game {
         }
         for (let i = 0; i < this.enemies.length; i++) {
           const e = this.enemies[i];
-          if (!e.alive || e.isFlying || e.isBoss) continue;
+          if (!e.alive || e.isFlying) continue;
           const pit = this.arena.isPointInHazardPit(e.x, e.y, e.radius * 0.25);
           if (pit) {
-            e.vx *= 0.82;
-            e.vy *= 0.82;
+            e.vx *= 0.84;
+            e.vy *= 0.84;
             if (doTick) {
-              this.combat.damageEnemy(e, 8, 0, 0, 0, combatCtx, pit.kind === 'lava' ? PALETTE.emberBright : PALETTE.venomBright, 0.85);
+              this.combat.damageEnemy(
+                e,
+                6,
+                0,
+                0,
+                0,
+                combatCtx,
+                pit.kind === 'lava' ? PALETTE.emberBright : PALETTE.venomBright,
+                0.85
+              );
             }
           }
         }
@@ -3224,38 +3289,22 @@ export class Game {
       // 7. Separation, Projectiles, Contact, Pickups & Co-op Revive Circles
       this.collision.update(dt, combatCtx, this.combat, collisionCallbacks);
 
-      // 8. Boss Loot Chest pickup & post-boss wave clear transition
-      if (this.waves.definition.isBossWave && this.waves.bossDefeatedInWave) {
-        for (let i = 0; i < this.bossChests.length; i++) {
-          const ch = this.bossChests[i];
-          if (ch.opened) continue;
-          ch.age += dt;
-          for (let p = 0; p < players.length; p++) {
-            const pl = players[p];
-            if (!pl.isAlive) continue;
-            const grabR = 50 + pl.radius;
-            if (distSq(ch.x, ch.y, pl.x, pl.y) <= grabR * grabR) {
-              this.collectBossChest(ch);
-              break;
-            }
-          }
+      // 8. Elite Loot Crate pickups (collectible live mid-wave!)
+      for (let i = this.lootChests.length - 1; i >= 0; i--) {
+        const ch = this.lootChests[i];
+        if (ch.opened) {
+          this.lootChests.splice(i, 1);
+          continue;
         }
-
-        if (this.bossChestClearTimer > 0) {
-          this.bossChestClearTimer -= dt;
-          if (this.bossChestClearTimer <= 0) {
-            // Auto-open any uncollected chest before clearing so the player never loses boss loot
-            for (let i = 0; i < this.bossChests.length; i++) {
-              if (!this.bossChests[i].opened) {
-                this.collectBossChest(this.bossChests[i]);
-              }
-            }
-            this.triggerWaveClear();
-            this.pushHudUpdate();
-            if (this.net.role === 'host' && this.net.isConnected) {
-              this.broadcastHostSnapshot(true);
-            }
-            return;
+        ch.age += dt;
+        for (let p = 0; p < players.length; p++) {
+          const pl = players[p];
+          if (!pl.isAlive) continue;
+          const grabR = 46 + pl.radius;
+          if (distSq(ch.x, ch.y, pl.x, pl.y) <= grabR * grabR) {
+            this.collectLootChest(ch);
+            this.lootChests.splice(i, 1);
+            break;
           }
         }
       }
@@ -3403,7 +3452,7 @@ export class Game {
         );
       }
     } else if (event.type === 'sniper_fire') {
-      this.audio.playBossVolley();
+      this.audio.playSniperShot();
       this.projectiles.push(
         new Projectile({
           owner: 'enemy',
@@ -3440,163 +3489,6 @@ export class Game {
           this.collision.applyDamageToPlayer(target, dmg, sx, sy, combatCtx, callbacks);
         }
       );
-    } else if (event.type === 'boss_charge_telegraph') {
-      this.audio.playChargerTelegraph();
-    } else if (event.type === 'boss_entrance_roar') {
-      this.audio.playBossIntro();
-      this.camera.addTrauma(0.45);
-      this.vibrate([50, 30, 80]);
-      this.particles.spawnShockwave(event.x, event.y, 170, PALETTE.crimsonBright, 5.5, 0.42, 'ground');
-    } else if (event.type === 'boss_phase_roar') {
-      this.audio.playBossIntro();
-      this.camera.addTrauma(0.55);
-      this.vibrate([60, 40, 90]);
-      this.particles.spawnShockwave(event.x, event.y, 240, PALETTE.spawnRed, 6.5, 0.48, 'ground');
-      this.particles.spawnShockwave(event.x, event.y, 165, PALETTE.amberBright, 4.0, 0.36, 'ground');
-      // Push players back cleanly during phase roar transition!
-      const players = this.getActivePlayers();
-      for (let p = 0; p < players.length; p++) {
-        const pl = players[p];
-        if (!pl.isAlive) continue;
-        const away = normalize(pl.x - event.x, pl.y - event.y);
-        pl.vx += away.x * 460;
-        pl.vy += away.y * 460;
-      }
-      // Phase 3 Rage: activate tracking ceiling laser simultaneously!
-      if (event.phase === 3) {
-        this.hazards.enableBossLaser();
-      }
-    } else if (event.type === 'boss_step_shake') {
-      if (this.state === 'PLAYING') {
-        this.camera.addTrauma(0.055);
-      }
-      this.particles.spawnDustPuff(event.x, event.y, 0, -1, true);
-    } else if (event.type === 'boss_wall_slam') {
-      this.audio.playBossSlam();
-      this.camera.addTrauma(0.38);
-      this.vibrate(45);
-      this.particles.spawnShockwave(event.x, event.y, 110, PALETTE.dirtLight, 4.5, 0.28, 'ground');
-      const refPlayer = this.getActivePlayers()[0];
-      this.hazards.spawnBossCeilingRocks(
-        event.rockCount,
-        refPlayer ? refPlayer.x : event.x,
-        refPlayer ? refPlayer.y : event.y,
-        this.arenaBounds
-      );
-    } else if (event.type === 'boss_tunnel_dive') {
-      this.audio.playBurrowDig();
-      this.camera.addTrauma(0.22);
-      this.particles.spawnDustPuff(event.x, event.y, 0, -1, true);
-      this.particles.spawnShockwave(event.x, event.y, 92, PALETTE.dirtMid, 4.0, 0.3, 'ground');
-    } else if (event.type === 'boss_tunnel_trail') {
-      this.particles.spawnBurrowFissure(event.x1, event.y1, event.x2, event.y2);
-    } else if (event.type === 'boss_tunnel_emerge') {
-      this.audio.playBossSlam();
-      this.camera.addTrauma(0.42);
-      this.vibrate([45, 25, 55]);
-      this.particles.spawnBossSlamBurst(event.x, event.y, event.radius);
-      const players = this.getActivePlayers();
-      for (let p = 0; p < players.length; p++) {
-        const pl = players[p];
-        if (!pl.isAlive || pl.isInvulnerable) continue;
-        const reach = event.radius + pl.radius * 0.5;
-        if (distSq(event.x, event.y, pl.x, pl.y) <= reach * reach) {
-          this.collision.applyDamageToPlayer(pl, event.damage, event.x, event.y, combatCtx, callbacks);
-        }
-      }
-      // Scatter 6 rock shards around the emerging Boss!
-      const pCount = event.pebbleCount;
-      for (let k = 0; k < pCount; k++) {
-        const ang = event.aimAngle + (k * Math.PI * 2) / pCount;
-        this.projectiles.push(
-          new Projectile({
-            owner: 'enemy',
-            style: 'enemy_pebble',
-            x: event.x + Math.cos(ang) * 26,
-            y: event.y + Math.sin(ang) * 26,
-            vx: Math.cos(ang) * event.pebbleSpeed,
-            vy: Math.sin(ang) * event.pebbleSpeed,
-            radius: 7.5,
-            damage: event.pebbleDamage,
-            knockback: 0,
-            lifetime: 1.4,
-            pierce: 0,
-            colorCore: PALETTE.dirtLight,
-            colorGlow: PALETTE.dirtMid,
-          })
-        );
-      }
-    } else if (event.type === 'boss_drone_summon') {
-      this.audio.playDroneBuzz();
-      this.particles.spawnShockwave(event.x, event.y, 120, PALETTE.spawnRed, 4.0, 0.3, 'ground');
-      this.waves.summonDronesAround(event.x, event.y, event.count, this.arenaBounds);
-    } else if (event.type === 'boss_charge_launch') {
-      this.audio.playBossCharge();
-      this.camera.addTrauma(0.24);
-      this.particles.spawnShockwave(event.x, event.y, 88, '#e35d6b', 4.5, 0.24, 'ground');
-      this.particles.spawnDustPuff(event.x, event.y, -event.dirX, -event.dirY, true);
-      if (this.net.role === 'host' && this.net.isConnected && this.pendingNetEvents.length < 14) {
-        this.pendingNetEvents.push([NET_EV_BOSS_CHARGE, Math.round(event.x), Math.round(event.y)]);
-      }
-    } else if (event.type === 'boss_volley') {
-      this.audio.playBossVolley();
-      const count = Math.max(3, event.count);
-      for (let k = 0; k < count; k++) {
-        const frac = event.isSpiral
-          ? k / count
-          : count > 1
-            ? k / (count - 1) - 0.5
-            : 0;
-        const ang = event.aimAngle + frac * event.spreadAngle;
-        const isVenom = !event.isSpiral && k % 2 === 1;
-        this.projectiles.push(
-          new Projectile({
-            owner: 'enemy',
-            style: isVenom ? 'enemy_acid' : 'enemy_ember',
-            x: event.x + Math.cos(ang) * 14,
-            y: event.y + Math.sin(ang) * 14,
-            vx: Math.cos(ang) * event.speed,
-            vy: Math.sin(ang) * event.speed,
-            radius: 8.5,
-            damage: event.damage,
-            knockback: 0,
-            lifetime: 2.2,
-            pierce: 0,
-            colorCore: isVenom ? PALETTE.venomBright : '#ffe566',
-            colorGlow: isVenom ? PALETTE.venom : '#ff4b1f',
-          })
-        );
-      }
-      if (this.net.role === 'host' && this.net.isConnected && this.pendingNetEvents.length < 14) {
-        this.pendingNetEvents.push([NET_EV_BOSS_VOLLEY, Math.round(event.x), Math.round(event.y)]);
-      }
-    } else if (event.type === 'boss_slam') {
-      this.audio.playBossSlam();
-      this.camera.addTrauma(0.36);
-      this.vibrate(55);
-      this.particles.spawnBossSlamBurst(event.x, event.y, event.radius);
-
-      const players = this.getActivePlayers();
-      for (let p = 0; p < players.length; p++) {
-        const pl = players[p];
-        if (!pl.isAlive || pl.isInvulnerable) continue;
-        const reach = event.radius + pl.radius * 0.55;
-        if (distSq(event.x, event.y, pl.x, pl.y) <= reach * reach) {
-          this.collision.applyDamageToPlayer(pl, event.damage, event.x, event.y, combatCtx, callbacks);
-        }
-      }
-
-      // Summon 3-4 small Swarmer brood around the seismic slam ring!
-      this.waves.summonSwarmersAround(event.x, event.y, event.summonCount, this.arenaBounds);
-
-      if (this.net.role === 'host' && this.net.isConnected && this.pendingNetEvents.length < 14) {
-        this.pendingNetEvents.push([
-          NET_EV_BOSS_SLAM,
-          Math.round(event.x),
-          Math.round(event.y),
-          Math.round(event.radius),
-        ]);
-      }
     }
   }
 
@@ -3612,8 +3504,7 @@ export class Game {
     const waveNum = this.net.role === 'guest' ? this.guestWaveNumber : this.waves.currentWave;
     const waveRem = this.net.role === 'guest' ? this.guestWaveTimeRem : this.waves.timeRemaining;
     const waveDur = this.net.role === 'guest' ? this.guestWaveDuration : this.waves.definition.duration;
-    const isBossWave = waveNum > 0 && waveNum % 5 === 0;
-    const activeBoss = this.enemies.find((e) => e.isBoss && e.alive);
+    const isChallengeWave = waveNum > 0 && waveNum % 5 === 0;
 
     this.ui.updateHud({
       hp: localPl.hp,
@@ -3624,17 +3515,7 @@ export class Game {
       wave: waveNum,
       waveTimeRemaining: waveRem,
       waveDuration: waveDur,
-      isBossWave,
-      boss: activeBoss
-        ? {
-            hp: activeBoss.hp,
-            maxHp: activeBoss.maxHp,
-            tier: activeBoss.bossTier,
-            phase: activeBoss.bossPhase,
-            armorBroken: activeBoss.bossArmorBrokenTimer > 0,
-            enraged: activeBoss.bossPhase === 3 || activeBoss.state === 'boss_phase_transition',
-          }
-        : null,
+      isChallengeWave,
       kills: this.kills,
       shards: localPl.shards,
       dashCooldownRatio: localPl.dashCooldownRatio,
@@ -3671,7 +3552,7 @@ export class Game {
       players: this.getActivePlayers(),
       clones: this.powerUps.clones,
       powerUps: this.powerUps.items,
-      bossChests: this.bossChests,
+      lootChests: this.lootChests,
       sporeClouds: this.sporeClouds,
       enemies: this.enemies,
       pendingBurrows: this.waves.pendingBurrows,

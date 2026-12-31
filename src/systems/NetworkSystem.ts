@@ -46,7 +46,6 @@ export const NET_ARCHETYPES: readonly EnemyArchetypeId[] = [
   'burrower',
   'flyer',
   'drone',
-  'boss_brood_queen',
 ];
 
 export const NET_ENEMY_STATES: readonly EnemyBehaviorState[] = [
@@ -60,17 +59,9 @@ export const NET_ENEMY_STATES: readonly EnemyBehaviorState[] = [
   'burrowed',
   'burrow_warn',
   'prime',
-  'boss_charge_windup',
-  'boss_charge',
-  'boss_volley_windup',
-  'boss_slam_windup',
-  'boss_entrance',
-  'boss_phase_transition',
-  'boss_tunnel_dive',
-  'boss_tunnel',
-  'boss_tunnel_warn',
-  'boss_drone_windup',
 ];
+
+export const NET_ELITE_KINDS = [null, 'shielded', 'splitter', 'sniper'] as const;
 
 export const NET_HERO_IDS: readonly HeroId[] = ['classic', 'armored', 'swift'];
 
@@ -117,16 +108,12 @@ export const NET_EV_LEVEL = 7; // [7, x, y]
 export const NET_EV_REVIVE = 8; // [8, x, y]
 export const NET_EV_METEOR = 9; // [9, x, y, radius, isFireBit]
 export const NET_EV_DASH = 10; // [10, x, y, dxX100, dyX100]
-export const NET_EV_BOSS_INTRO = 11; // [11, x, y]
-export const NET_EV_BOSS_SLAM = 12; // [12, x, y, radius]
-export const NET_EV_BOSS_CHEST = 13; // [13, x, y]
+export const NET_EV_LOOT_CHEST = 13; // [13, x, y]
 export const NET_EV_AUTO_REVIVE = 14; // [14, x, y]
-export const NET_EV_BOSS_CHARGE = 15; // [15, x, y]
-export const NET_EV_BOSS_VOLLEY = 16; // [16, x, y]
 
 // ==================== COMPACT INTEGER TUPLE SNAPSHOT FORMAT ====================
 
-/** [uid, weaponIdx, tier, aimX100, animPhaseIdx, animElMs, animDurMs, atkAngX100, reach, sweepDir, recoilPct] */
+/** [uid, weaponIdx, tier, aimX100, animPhaseIdx, animElMs, animDurMs, atkAngX100, reach, sweepDir, recoilPct, targetDist] */
 export type NetWeaponTuple = [
   number,
   number,
@@ -138,6 +125,7 @@ export type NetWeaponTuple = [
   number,
   number,
   1 | -1,
+  number,
   number,
 ];
 
@@ -178,7 +166,7 @@ export type NetCloneTuple = [number, 1 | 2, number, number, number, number, numb
 
 /**
  * [id, archIdx, x, y, hp, maxHp, stateIdx, flags, extraA, extraB]
- * flags bitmask: bit0=facingSign>0, bit1=hitFlash, bit2=squash
+ * flags bitmask: bit0=facingSign>0, bit1=hitFlash, bit2=squash, bits3..4=eliteKindIdx (0..3)
  */
 export type NetEnemyTuple = [
   number,
@@ -215,7 +203,7 @@ export type NetMeteorTuple = [number, number, number, number, 0 | 1, number, num
 export type NetBeamTuple = [number, number, number, number, number, number];
 
 /** [id, x, y] */
-export type NetBossChestTuple = [number, number, number];
+export type NetLootChestTuple = [number, number, number];
 
 /** [id, x, y, r, ltDs, mltDs] */
 export type NetSporeCloudTuple = [number, number, number, number, number, number];
@@ -234,8 +222,10 @@ export interface NetWorldSnapshot {
   wt: number;
   /** Wave duration in seconds (int) */
   wd: number;
-  /** Target wave arena scale x1000 (int 580..1000 — changes ONLY on wave shrink!) */
-  as: number;
+  /** Static Arena Layout index (0..3) */
+  al: number;
+  /** Static Arena Biome index (0..2) */
+  ab: number;
   /** Total kills */
   k: number;
   /** Player 1 (Host) compact tuple */
@@ -260,8 +250,8 @@ export interface NetWorldSnapshot {
   mt: NetMeteorTuple[];
   /** Tracking Beam */
   bm: NetBeamTuple;
-  /** Boss loot chests */
-  bc?: NetBossChestTuple[];
+  /** Elite Loot Chests */
+  lc?: NetLootChestTuple[];
   /** Swift Spore toxic trail clouds */
   sp?: NetSporeCloudTuple[];
   /** Short non-derivable one-shot events (NO particles, NO damage numbers, NO dust) */

@@ -344,27 +344,38 @@ export class Player {
     if (this.weapons.length >= PLAYER_CONFIG.maxWeapons) {
       return null;
     }
+    const initAngle = this.facingSign > 0 ? 0 : Math.PI;
     const inst: WeaponInstance = {
       uid: nextWeaponUid++,
       weaponId,
       tier: clamp(tier, 1, 4),
       cooldown: 0.15 + this.weapons.length * 0.08,
-      aimAngle: this.facingSign > 0 ? 0 : Math.PI,
+      aimAngle: initAngle,
       hasTarget: false,
       animPhase: 'idle',
       animElapsed: 0,
       animDuration: 0,
-      attackAngle: 0,
+      attackAngle: initAngle,
       attackReach: WEAPONS[weaponId].range,
+      attackTargetDist: WEAPONS[weaponId].range * 0.72,
+      attackStartX: 0,
+      attackStartY: 0,
+      attackStartAngle: initAngle,
       sweepDir: this.weapons.length % 2 === 0 ? 1 : -1,
       recoil: 0,
+      recoilVel: 0,
+      muzzleFlashTimer: 0,
       hitEnemyIds: new Set<number>(),
       slotX: this.x,
       slotY: this.y,
       slotAngle: 0,
+      orbitX: this.x,
+      orbitY: this.y,
+      orbitVx: 0,
+      orbitVy: 0,
     };
     this.weapons.push(inst);
-    this.updateWeaponSlots();
+    this.updateWeaponSlots(0, true);
     return inst;
   }
 
@@ -386,7 +397,7 @@ export class Player {
     const idx = this.weapons.findIndex((w) => w.uid === uid);
     if (idx === -1) return 0;
     const removed = this.weapons.splice(idx, 1)[0];
-    this.updateWeaponSlots();
+    this.updateWeaponSlots(0, true);
     const def = WEAPONS[removed.weaponId];
     return Math.max(8, Math.round(def.baseCost * removed.tier * 0.45));
   }
@@ -409,12 +420,21 @@ export class Player {
     return next;
   }
 
-  public updateWeaponSlots(): void {
+  /**
+   * Computes evenly-distributed orbit slots around the Shroom and integrates smooth
+   * Brotato-style Spring-Follow Orbit inertia so weapons glide smoothly behind movement & dashes!
+   */
+  public updateWeaponSlots(dt = 0, snap = false): void {
     const count = this.weapons.length;
     if (count === 0) return;
 
     const rx = PLAYER_CONFIG.weaponRingRadiusX;
     const ry = PLAYER_CONFIG.weaponRingRadiusY;
+    const stepDt = Math.min(dt, 0.05);
+    const stiffness = 175;
+    const damping = 22;
+    const maxLag = 38;
+    const maxLagSq = maxLag * maxLag;
 
     for (let i = 0; i < count; i++) {
       let angle: number;
@@ -434,6 +454,37 @@ export class Player {
       w.slotAngle = angle;
       w.slotX = this.x + Math.cos(angle) * rx;
       w.slotY = this.y + Math.sin(angle) * ry;
+
+      if (snap || stepDt <= 0) {
+        w.orbitX = w.slotX;
+        w.orbitY = w.slotY;
+        w.orbitVx = 0;
+        w.orbitVy = 0;
+      } else {
+        const dx = w.slotX - w.orbitX;
+        const dy = w.slotY - w.orbitY;
+        // If teleported far away (e.g. wave start / reconnect), snap cleanly
+        if (dx * dx + dy * dy > 220 * 220) {
+          w.orbitX = w.slotX;
+          w.orbitY = w.slotY;
+          w.orbitVx = 0;
+          w.orbitVy = 0;
+        } else {
+          w.orbitVx += (dx * stiffness - w.orbitVx * damping) * stepDt;
+          w.orbitVy += (dy * stiffness - w.orbitVy * damping) * stepDt;
+          w.orbitX += w.orbitVx * stepDt;
+          w.orbitY += w.orbitVy * stepDt;
+
+          const lagX = w.orbitX - w.slotX;
+          const lagY = w.orbitY - w.slotY;
+          const lagSq = lagX * lagX + lagY * lagY;
+          if (lagSq > maxLagSq) {
+            const inv = maxLag / Math.sqrt(lagSq);
+            w.orbitX = w.slotX + lagX * inv;
+            w.orbitY = w.slotY + lagY * inv;
+          }
+        }
+      }
     }
   }
 
@@ -499,7 +550,7 @@ export class Player {
       this.strideAmount *= Math.exp(-10 * dt);
       this.isMoving = false;
       this.clampToBounds(bounds);
-      this.updateWeaponSlots();
+      this.updateWeaponSlots(dt, false);
       return false;
     }
 
@@ -552,7 +603,7 @@ export class Player {
       this.stepDustTimer = Math.min(this.stepDustTimer, 0.06);
     }
 
-    this.updateWeaponSlots();
+    this.updateWeaponSlots(dt, false);
     return emitStepDust;
   }
 

@@ -93,16 +93,16 @@ export function getMetaBonuses(meta: MetaProgressionState): ComputedMetaBonuses 
 
 /**
  * Computes permanent Golden Spores earned at the end of any run (even on defeat),
- * based on waves reached, enemies defeated, bosses felled, and chest spores collected.
+ * based on waves reached, enemies defeated, elites felled, and loot crate spores collected.
  */
 export function calculateRunGoldenSpores(
   waveReached: number,
   kills: number,
-  bossesDefeated: number,
+  elitesDefeated: number,
   bonusChestSpores: number
 ): number {
   const waveReward = Math.max(1, waveReached) * 9 + Math.max(0, waveReached - 1) * 4;
   const killReward = Math.floor(kills / 5);
-  const bossReward = bossesDefeated * 30;
-  return Math.max(8, waveReward + killReward + bossReward + bonusChestSpores);
+  const eliteReward = elitesDefeated * 6;
+  return Math.max(8, waveReward + killReward + eliteReward + bonusChestSpores);
 }

@@ -1,4 +1,4 @@
-import { PendingBurrow, WeaponInstance, clamp } from '../core/types';
+import { PendingBurrow, WeaponInstance, clamp, wrapAngleDiff } from '../core/types';
 import { PALETTE, TIER_COLORS } from '../data/config';
 import { WEAPONS } from '../data/weapons';
 import { Enemy } from '../entities/Enemy';
@@ -424,19 +424,9 @@ const BURROWER_LEGS: readonly BugLegSpec[] = [
   { hipX: 12, hipY: 9.0, footX: 18.0, footY: 20.0, kneeBiasX: 3.4, kneeLift: 2.8, phaseOffset: Math.PI, strideX: 7.6, liftY: 5.6, far: false },
 ];
 
-// Brood Queen Boss (Wave 5+): 6 massive articulated cartoon insect legs rendered underneath her legless carapace!
-const BOSS_QUEEN_LEGS: readonly BugLegSpec[] = [
-  { hipX: -36, hipY: 16, footX: -48.0, footY: 42.0, kneeBiasX: -6.5, kneeLift: 5.0, phaseOffset: Math.PI, strideX: 13.0, liftY: 9.0, far: true },
-  { hipX: -4, hipY: 18, footX: -6.0, footY: 43.0, kneeBiasX: -2.0, kneeLift: 5.2, phaseOffset: 0, strideX: 12.5, liftY: 9.0, far: true },
-  { hipX: 24, hipY: 16, footX: 36.0, footY: 42.0, kneeBiasX: 6.0, kneeLift: 5.0, phaseOffset: Math.PI, strideX: 13.0, liftY: 9.0, far: true },
-  { hipX: -26, hipY: 20, footX: -36.0, footY: 46.5, kneeBiasX: -5.5, kneeLift: 5.5, phaseOffset: 0, strideX: 14.5, liftY: 10.5, far: false },
-  { hipX: 6, hipY: 21, footX: 10.0, footY: 47.0, kneeBiasX: 2.5, kneeLift: 5.8, phaseOffset: Math.PI, strideX: 14.0, liftY: 10.5, far: false },
-  { hipX: 32, hipY: 19, footX: 46.0, footY: 46.0, kneeBiasX: 7.0, kneeLift: 5.5, phaseOffset: 0, strideX: 14.5, liftY: 10.5, far: false },
-];
-
 /**
  * Draws articulated cartoon insect legs with crisp solid black ink outline (#0b0a0c)
- * synced smoothly at 60 FPS to ground enemy & Brood Queen Boss locomotion speed.
+ * synced smoothly at 60 FPS to ground enemy locomotion speed.
  */
 function drawAnimatedInsectLegs(
   ctx: CanvasRenderingContext2D,
@@ -446,10 +436,8 @@ function drawAnimatedInsectLegs(
   shiftX: number,
   isFlash: boolean
 ): void {
-  const isBoss = e.archetype === 'boss_brood_queen';
-  const legs = isBoss
-    ? BOSS_QUEEN_LEGS
-    : e.archetype === 'charger'
+  const legs =
+    e.archetype === 'charger'
       ? CHARGER_LEGS
       : e.archetype === 'spitter'
         ? SPITTER_LEGS
@@ -457,18 +445,16 @@ function drawAnimatedInsectLegs(
           ? BURROWER_LEGS
           : SWARMER_LEGS;
 
-  const farColor = isBoss
-    ? '#3b0b22'
-    : e.archetype === 'charger'
+  const farColor =
+    e.archetype === 'charger'
       ? '#5c1120'
       : e.archetype === 'spitter'
         ? '#26343e'
         : e.archetype === 'burrower'
           ? '#4a3015'
           : '#59230b';
-  const nearColor = isBoss
-    ? '#7a1e47'
-    : e.archetype === 'charger'
+  const nearColor =
+    e.archetype === 'charger'
       ? '#a8223a'
       : e.archetype === 'spitter'
         ? '#4a6273'
@@ -476,34 +462,24 @@ function drawAnimatedInsectLegs(
           ? '#96652f'
           : '#bf4d19';
 
-  const innerWidth = isBoss
-    ? 6.4
-    : e.archetype === 'charger'
+  const innerWidth =
+    e.archetype === 'charger'
       ? 4.6
       : e.archetype === 'spitter' || e.archetype === 'burrower'
         ? 3.4
         : 3.0;
-  const outlineWidth = innerWidth + (isBoss ? 6.4 : 5.6);
-  const isCharging = e.state === 'charge' || e.state === 'boss_charge';
+  const outlineWidth = innerWidth + 5.6;
+  const isCharging = e.state === 'charge';
   const strideAmp = clamp(e.moveSpeedRatio, 0, isCharging ? 1.55 : 1.25);
-  const phaseRate = isBoss
-    ? 1.15
-    : e.archetype === 'charger'
+  const phaseRate =
+    e.archetype === 'charger'
       ? 1.25
       : e.archetype === 'spitter'
         ? 1.35
         : e.archetype === 'burrower'
           ? 1.42
           : 1.45;
-  const braceSpread = isBoss
-    ? e.state === 'boss_slam_windup'
-      ? e.bossSlamProgress * 12.0
-      : e.state === 'boss_volley_windup'
-        ? e.bossVolleyProgress * 6.5
-        : 0
-    : e.archetype === 'spitter'
-      ? e.spitChargeRatio * 3.2
-      : 0;
+  const braceSpread = e.archetype === 'spitter' ? e.spitChargeRatio * 3.2 : 0;
 
   ctx.save();
   ctx.scale(e.facingSign, 1);
@@ -515,13 +491,10 @@ function drawAnimatedInsectLegs(
     let swingX = 0;
     let liftY = 0;
 
-    if (
-      (e.archetype === 'charger' && e.state === 'windup' && i === legs.length - 1) ||
-      (isBoss && e.state === 'boss_charge_windup' && i >= legs.length - 2)
-    ) {
+    if (e.archetype === 'charger' && e.state === 'windup' && i === legs.length - 1) {
       const paw = Math.sin(time * 24 + i * 1.4);
-      swingX = paw * (isBoss ? 9.5 : 6.5);
-      liftY = Math.max(0, -Math.cos(time * 24 + i * 1.4)) * (isBoss ? 7.5 : 4.5);
+      swingX = paw * 6.5;
+      liftY = Math.max(0, -Math.cos(time * 24 + i * 1.4)) * 4.5;
     } else if (e.archetype === 'burrower' && e.state === 'burrow_dive') {
       const dig = Math.sin(time * 34 + i * 1.6);
       swingX = dig * 6.0;
@@ -602,7 +575,6 @@ function drawFlappingInsectWing(
     return;
   }
 
-  // Distinct wing tint: Ember Flyer keeps warm amber-gold wings; Kamikaze Drone gets dark crimson-pink wings!
   ctx.fillStyle = isDrone
     ? layer === 'back'
       ? 'rgba(220, 74, 96, 0.76)'
@@ -629,9 +601,7 @@ function drawFlappingInsectWing(
 }
 
 /**
- * Draws all cartoon insect enemies + Wave 5+ Brood Queen Boss with ZERO runtime offscreen allocation:
- * - Uses load-time pre-baked solid #FFFFFF silhouettes for instant Hit-Flash.
- * - Uses load-time pre-baked deep crimson Kamikaze Drone + pulsing glowing volatile back core.
+ * Draws all cartoon insect enemies + Tactical Elites with ZERO runtime offscreen allocation.
  */
 export function drawCartoonEnemyLocal(
   ctx: CanvasRenderingContext2D,
@@ -639,77 +609,36 @@ export function drawCartoonEnemyLocal(
   time: number,
   isFlash = false
 ): void {
-  if (
-    (e.archetype === 'burrower' && (e.state === 'burrowed' || e.state === 'burrow_warn')) ||
-    (e.archetype === 'boss_brood_queen' && (e.state === 'boss_tunnel' || e.state === 'boss_tunnel_warn'))
-  ) {
+  if (e.archetype === 'burrower' && (e.state === 'burrowed' || e.state === 'burrow_warn')) {
     return;
   }
 
-  const isBoss = e.archetype === 'boss_brood_queen';
-  const hitSquash = e.squashTimer > 0 ? (e.squashTimer / 0.11) * (isBoss ? 0.1 : 0.18) : 0;
-  const popScale = e.spawnPopTimer > 0 ? 1 - (e.spawnPopTimer / (isBoss ? 0.32 : 0.16)) * 0.45 : 1;
-  const strideAmp = clamp(
-    e.moveSpeedRatio,
-    0,
-    e.state === 'charge' || e.state === 'boss_charge' ? 1.45 : 1.2
-  );
-  const phaseRate = isBoss
-    ? 1.15
-    : e.archetype === 'charger'
+  const hitSquash = e.squashTimer > 0 ? (e.squashTimer / 0.11) * 0.18 : 0;
+  const popScale = e.spawnPopTimer > 0 ? 1 - (e.spawnPopTimer / 0.16) * 0.45 : 1;
+  const eliteScale = e.eliteKind === 'shielded' ? 1.22 : e.eliteKind ? 1.12 : 1.0;
+  const strideAmp = clamp(e.moveSpeedRatio, 0, e.state === 'charge' ? 1.45 : 1.2);
+  const phaseRate =
+    e.archetype === 'charger'
       ? 1.25
       : e.archetype === 'spitter'
         ? 1.35
         : 1.45;
   const wobble = e.isFlying
     ? Math.sin(time * 8 + e.weaveSeed) * 0.08
-    : Math.sin(e.animPhase * phaseRate) * (isBoss ? 0.055 : 0.065) * strideAmp;
-  const hopAmp = isBoss ? 5.2 : e.archetype === 'charger' ? 2.4 : 2.9;
+    : Math.sin(e.animPhase * phaseRate) * 0.065 * strideAmp;
+  const hopAmp = e.archetype === 'charger' ? 2.4 : 2.9;
 
   const hoverLift = e.isFlying ? -21 - Math.sin(time * 9.5 + e.weaveSeed) * 4.2 : 0;
-  let bobY = e.isFlying
+  const bobY = e.isFlying
     ? hoverLift
     : -Math.abs(Math.sin(e.animPhase * phaseRate)) * hopAmp * strideAmp;
 
-  let sx = (1 + hitSquash) * popScale;
-  let sy = (1 - hitSquash * 0.8) * popScale;
+  let sx = (1 + hitSquash) * popScale * eliteScale;
+  let sy = (1 - hitSquash * 0.8) * popScale * eliteScale;
   let shiftX = 0;
   let diveSinkY = 0;
 
-  if (isBoss) {
-    if (e.state === 'boss_entrance' || e.state === 'boss_phase_transition') {
-      const pulse = Math.sin(time * 28) * 0.06;
-      sx *= 1.08 + pulse;
-      sy *= 1.08 - pulse;
-      bobY -= 8;
-    } else if (e.state === 'boss_tunnel_dive') {
-      const p = e.burrowDiveProgress;
-      diveSinkY = p * 38;
-      sx *= 1 - p * 0.34;
-      sy *= 1 - p * 0.42;
-    } else if (e.state === 'boss_charge_windup') {
-      const p = e.telegraphProgress;
-      sx *= 1 - 0.14 * p;
-      sy *= 1 + 0.16 * p;
-      shiftX = -e.chargeBackstep * 12;
-    } else if (e.state === 'boss_charge') {
-      sx *= 1.16;
-      sy *= 0.86;
-    } else if (e.state === 'boss_volley_windup') {
-      const swell = 1 + e.bossVolleyProgress * 0.14;
-      sx *= swell;
-      sy *= swell;
-    } else if (e.state === 'boss_drone_windup') {
-      const swell = 1 + Math.sin(time * 24) * 0.06 + e.bossDroneProgress * 0.08;
-      sx *= swell;
-      sy *= swell;
-    } else if (e.state === 'boss_slam_windup') {
-      const p = e.bossSlamProgress;
-      bobY -= Math.sin(p * Math.PI) * 20;
-      sx *= 1 + (p > 0.72 ? (p - 0.72) * 0.45 : -p * 0.08);
-      sy *= 1 + (p > 0.72 ? -(p - 0.72) * 0.35 : p * 0.14);
-    }
-  } else if (e.archetype === 'charger') {
+  if (e.archetype === 'charger') {
     if (e.state === 'windup') {
       const p = e.telegraphProgress;
       sx *= 1 - 0.16 * p;
@@ -752,13 +681,13 @@ export function drawCartoonEnemyLocal(
     }
   }
 
-  // 1. Ground bugs & Brood Queen: articulated cartoon legs rendered cleanly underneath the legless PNG body
+  // 1. Ground bugs: articulated cartoon legs rendered cleanly underneath the legless PNG body
   if (!e.isFlying) {
     ctx.save();
     ctx.translate(0, diveSinkY * 0.55);
-    const legScale = isBoss ? popScale * 1.35 : popScale;
+    const legScale = popScale * eliteScale;
     ctx.scale(legScale, legScale);
-    drawAnimatedInsectLegs(ctx, e, time, bobY / (isBoss ? 1.35 : 1), shiftX / (isBoss ? 1.35 : 1), isFlash);
+    drawAnimatedInsectLegs(ctx, e, time, bobY / eliteScale, shiftX / eliteScale, isFlash);
     ctx.restore();
   }
 
@@ -780,11 +709,7 @@ export function drawCartoonEnemyLocal(
     let drawSize = 52;
     let ox = 0;
     let oy = -2;
-    if (isBoss) {
-      drawSize = 200;
-      ox = 5;
-      oy = -10;
-    } else if (e.archetype === 'charger') {
+    if (e.archetype === 'charger') {
       drawSize = 84;
       ox = 3;
       oy = -4;
@@ -809,62 +734,38 @@ export function drawCartoonEnemyLocal(
     ctx.drawImage(sprite, -drawSize * 0.5 + ox, -drawSize * 0.5 + oy, drawSize, drawSize);
 
     if (!isFlash) {
-      if (isBoss && (e.state === 'boss_phase_transition' || e.bossPhase === 3 || e.state === 'boss_entrance')) {
-        // Flat matte crimson rage aura on shell (zero shadowBlur!)
-        const ragePulse = 0.22 + 0.14 * Math.sin(time * 16);
-        ctx.fillStyle = `rgba(219, 56, 66, ${e.state === 'boss_phase_transition' ? ragePulse + 0.16 : ragePulse * 0.65})`;
-        ctx.beginPath();
-        ctx.ellipse(2, -10, 56, 42, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (isBoss && e.bossArmorBrokenTimer > 0) {
-        // Crisp amber cracked armor indicator ring (zero shadowBlur!)
-        ctx.strokeStyle = PALETTE.outline;
-        ctx.lineWidth = 6.5;
-        ctx.beginPath();
-        ctx.ellipse(2, -6, 62, 48, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = PALETTE.amberBright;
-        ctx.lineWidth = 3.0;
-        ctx.setLineDash([12, 8]);
-        ctx.beginPath();
-        ctx.ellipse(2, -6, 62, 48, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-      if (e.eliteKind && !isBoss) {
+      if (e.eliteKind) {
         if (e.eliteKind === 'shielded') {
           // Clear frontal bone shield blocking 80% frontal damage (thick 3px black outline!)
           ctx.save();
-          ctx.rotate(e.facingAngle * e.facingSign);
-          ctx.fillStyle = PALETTE.bone;
+          ctx.scale(1 / (sx * e.facingSign), 1 / sy);
+          ctx.rotate(e.facingAngle);
           ctx.strokeStyle = OUTLINE;
-          ctx.lineWidth = 3.2;
+          ctx.lineWidth = 8.4;
+          ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.arc(e.radius * 0.72, 0, e.radius * 0.78, -0.95, 0.95);
+          ctx.arc(0, 0, e.radius * 1.15, -0.82, 0.82);
           ctx.stroke();
           ctx.strokeStyle = PALETTE.bone;
-          ctx.lineWidth = 4.2;
+          ctx.lineWidth = 3.8;
           ctx.beginPath();
-          ctx.arc(e.radius * 0.72, 0, e.radius * 0.78, -0.82, 0.82);
+          ctx.arc(0, 0, e.radius * 1.15, -0.78, 0.78);
           ctx.stroke();
           ctx.restore();
         } else if (e.eliteKind === 'splitter') {
-          // Distinct dark purple matte shell aura
           ctx.fillStyle = 'rgba(110, 48, 168, 0.34)';
           ctx.strokeStyle = OUTLINE;
           ctx.lineWidth = 2.6;
           ctx.beginPath();
-          ctx.arc(0, -2, e.radius * 1.08, 0, Math.PI * 2);
+          ctx.arc(0, -2, e.radius * 0.96, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         } else if (e.eliteKind === 'sniper' && e.state === 'aim') {
-          // Thin laser aiming line (0.9s telegraph)
           ctx.save();
           ctx.scale(1 / (sx * e.facingSign), 1 / sy);
           ctx.rotate(e.sniperAngle);
           ctx.strokeStyle = e.sniperAimProgress > 0.75 ? PALETTE.amberBright : PALETTE.spawnRed;
-          ctx.lineWidth = 2.2;
+          ctx.lineWidth = 2.4;
           ctx.setLineDash([10, 6]);
           ctx.beginPath();
           ctx.moveTo(e.radius, 0);
@@ -874,29 +775,8 @@ export function drawCartoonEnemyLocal(
           ctx.restore();
         }
       }
-      if (isBoss && e.state === 'boss_volley_windup') {
-        // Matte charging venom-ember orb in front of Brood Queen's mandibles (zero shadowBlur!)
-        const orbR = 8 + e.bossVolleyProgress * 12;
-        ctx.fillStyle = PALETTE.ember;
-        ctx.strokeStyle = OUTLINE;
-        ctx.lineWidth = 3.2;
-        ctx.beginPath();
-        ctx.arc(62, 6, orbR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
 
-        ctx.fillStyle = PALETTE.amberBright;
-        ctx.beginPath();
-        ctx.arc(62, 6, orbR * 0.52, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (isBoss && e.state === 'boss_drone_windup') {
-        const ringR = 26 + e.bossDroneProgress * 34;
-        ctx.strokeStyle = PALETTE.spawnRed;
-        ctx.lineWidth = 3.4;
-        ctx.beginPath();
-        ctx.arc(0, -10, ringR, 0, Math.PI * 2);
-        ctx.stroke();
-      } else if (e.archetype === 'charger' && e.state === 'windup') {
+      if (e.archetype === 'charger' && e.state === 'windup') {
         const ragePulse = 0.5 + 0.5 * Math.sin(time * 36);
         ctx.fillStyle = ragePulse > 0.5 ? '#fff2a6' : '#e84338';
         ctx.globalAlpha = 0.6 + e.telegraphProgress * 0.35;
@@ -928,20 +808,17 @@ export function drawCartoonEnemyLocal(
         ctx.arc(22.5, 5.5, glowR * 0.55, 0, Math.PI * 2);
         ctx.fill();
       } else if (e.archetype === 'drone') {
-        // Unmistakable pulsing glowing bomb core on the Crimson Kamikaze Drone's back!
         const isPriming = e.state === 'prime';
         const pulse = isPriming
           ? 0.5 + 0.5 * Math.sin(time * (32 + e.primeProgress * 30))
           : 0.5 + 0.5 * Math.sin(time * 11 + e.weaveSeed);
         const coreR = isPriming ? 7.8 + e.primeProgress * 3.8 : 5.6 + pulse * 1.8;
 
-        // Outer translucent crimson-orange halo (zero shadowBlur!)
         ctx.fillStyle = isPriming ? 'rgba(255, 92, 56, 0.52)' : 'rgba(255, 48, 64, 0.38)';
         ctx.beginPath();
         ctx.arc(-6.5, -2.5, coreR * 1.65, 0, Math.PI * 2);
         ctx.fill();
 
-        // Crisp black-inked volatile core socket
         ctx.fillStyle = isPriming ? '#ff5526' : '#ff2e44';
         ctx.strokeStyle = OUTLINE;
         ctx.lineWidth = 2.6;
@@ -950,7 +827,6 @@ export function drawCartoonEnemyLocal(
         ctx.fill();
         ctx.stroke();
 
-        // Hot incandescent center dot
         ctx.fillStyle = pulse > 0.45 || isPriming ? '#fff5b8' : '#ff9a3c';
         ctx.beginPath();
         ctx.arc(-6.5, -2.5, coreR * 0.52, 0, Math.PI * 2);
@@ -989,7 +865,7 @@ export function getRangedWeaponMuzzle(
   time: number,
   angle: number = w.aimAngle
 ): { x: number; y: number } {
-  const bob = Math.sin(time * 4.2 + w.uid * 1.7) * 2.2;
+  const bob = Math.sin(time * 4.2 + w.uid * 1.7) * 2.4;
   const spec =
     w.weaponId === 'ember_launcher'
       ? RANGED_MUZZLE_LOCAL.ember_launcher
@@ -1001,15 +877,85 @@ export function getRangedWeaponMuzzle(
   const sin = Math.sin(angle);
   const ly = spec.ly * flipY;
   return {
-    x: w.slotX + cos * spec.lx - sin * ly,
-    y: w.slotY + bob + sin * spec.lx + cos * ly,
+    x: w.orbitX + cos * spec.lx - sin * ly,
+    y: w.orbitY + bob + sin * spec.lx + cos * ly,
   };
 }
 
 /**
- * Draws an individual weapon in its orbiting slot around the Grumpy Cave Shroom
- * using real high-craft 2D PNG sprites, handling thrust lunges, wide arc sweeps,
- * fast close slashes, and ranged recoil + barrel muzzle flashes cleanly!
+ * Draws a tapered, pure-white cel-shaded crescent locked directly behind the Bone Scythe's blade.
+ * Zero gray lines, zero shadowBlur — crisp Brotato-style motion arc.
+ */
+function drawBladeLockedCrescent(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  headAngle: number,
+  tailAngle: number,
+  outerRadius: number,
+  maxThickness: number,
+  alpha: number
+): void {
+  const span = headAngle - tailAngle;
+  if (Math.abs(span) < 0.06 || alpha <= 0.02) return;
+
+  const steps = 14;
+  const traceCrescent = (outScale: number, thickScale: number) => {
+    const outR = outerRadius * outScale;
+    const thick = maxThickness * thickScale;
+    ctx.beginPath();
+    // Outer edge from tail (0) to blade head (1)
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const a = tailAngle + span * t;
+      // Gently swell outward toward the blade tip
+      const r = outR - (1 - t) * 4;
+      const px = cx + Math.cos(a) * r;
+      const py = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    // Inner edge returning from blade head (1) back to razor-sharp tail point (0)
+    for (let i = steps; i >= 0; i--) {
+      const t = i / steps;
+      const a = tailAngle + span * t;
+      // Tapered thickness: 0 at tail, fullest just behind the leading edge, crisp tip at head
+      const profile = Math.pow(t, 1.35) * (0.28 + 0.72 * Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.65));
+      const r = outR - (1 - t) * 4 - thick * profile;
+      ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    }
+    ctx.closePath();
+  };
+
+  ctx.save();
+  // Soft outer pure-white wake
+  ctx.globalAlpha = clamp(alpha * 0.32, 0, 1);
+  ctx.fillStyle = '#ffffff';
+  traceCrescent(1.03, 1.24);
+  ctx.fill();
+
+  // Main bright pure-white tapered crescent locked to the blade
+  ctx.globalAlpha = clamp(alpha * 0.9, 0, 1);
+  ctx.fillStyle = '#ffffff';
+  traceCrescent(1.0, 0.92);
+  ctx.fill();
+
+  // Crisp bright highlight ribbon along the outer cutting rim
+  ctx.globalAlpha = clamp(alpha, 0, 1);
+  ctx.fillStyle = '#fffef7';
+  traceCrescent(1.0, 0.36);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Draws an individual weapon in its spring-following orbiting slot around the Grumpy Cave Shroom (v1.1.1):
+ * - Smooth spring-follow orbit inertia (orbitX, orbitY).
+ * - Thrusting weapons (Spear & Claw): quick anticipation pullback -> Ease-Out Cubic lunge
+ *   directly into the enemy body -> smooth elastic return to orbit.
+ * - Sweeping weapons (Bone Scythe): windup -> Ease-Out Cubic circular slash with blade-locked
+ *   tapered white crescent -> shortest-angle smooth return.
+ * - Ranged weapons: spring kickback along aim line + clean cartoon muzzle flash at barrel tip.
  */
 export function drawCartoonWeapon(
   ctx: CanvasRenderingContext2D,
@@ -1019,65 +965,129 @@ export function drawCartoonWeapon(
 ): void {
   const def = WEAPONS[w.weaponId];
   const tierColor = TIER_COLORS[clamp(w.tier - 1, 0, 3)];
-  const bob = Math.sin(time * 4.2 + w.uid * 1.7) * 2.2;
+  const bob = Math.sin(time * 4.2 + w.uid * 1.7) * 2.4;
 
-  let drawX = w.slotX;
-  let drawY = w.slotY + bob;
+  const baseX = w.orbitX;
+  const baseY = w.orbitY + bob;
+  let drawX = baseX;
+  let drawY = baseY;
   let drawAngle = w.aimAngle;
   let flipY = Math.cos(drawAngle) < 0 ? -1 : 1;
 
   if (def.kind === 'melee' && w.animPhase !== 'idle') {
     const p = w.animDuration > 0.0001 ? clamp(w.animElapsed / w.animDuration, 0, 1) : 1;
 
-    if (def.meleeStyle === 'thrust') {
-      // Straight forward spear thrust from slot/player to max melee range, then retract
-      let ext = 0;
-      if (w.animPhase === 'windup') {
-        ext = -10 * p;
-      } else if (w.animPhase === 'active') {
-        const easeOut = 1 - Math.pow(1 - p, 2.5);
-        ext = (w.attackReach - 34) * easeOut;
-      } else {
-        const easeInOut = 1 - p * p * (3 - 2 * p);
-        ext = (w.attackReach - 34) * easeInOut;
-      }
-      drawAngle = w.attackAngle;
-      flipY = Math.cos(drawAngle) < 0 ? -1 : 1;
-      const startX = player.x + (w.slotX - player.x) * 0.45;
-      const startY = player.y + (w.slotY - player.y) * 0.45;
-      drawX = startX + Math.cos(drawAngle) * ext;
-      drawY = startY + Math.sin(drawAngle) * ext;
-    } else {
-      // Sweep (Bone Scythe) or Fast Slash (Fast Claw): pivots cleanly through melee arc around player
+    if (def.meleeStyle === 'sweep') {
+      // Bone Scythe: smooth windup -> fast Ease-Out Cubic circular slash + blade-locked white crescent -> smooth return
       const halfArc = (def.meleeArcSpan ?? Math.PI * 0.85) * 0.5;
       const startA = w.attackAngle - w.sweepDir * halfArc;
+      const windupA = startA - w.sweepDir * 0.22;
       const endA = w.attackAngle + w.sweepDir * halfArc;
-      const swingR = Math.max(42, w.attackReach * 0.56);
+      const swingR = Math.max(44, w.attackReach * 0.58);
+      const windupX = player.x + Math.cos(windupA) * (swingR * 0.88);
+      const windupY = player.y + Math.sin(windupA) * (swingR * 0.88);
+      const endDrawA = endA + w.sweepDir * 0.26;
 
       if (w.animPhase === 'windup') {
-        const a = startA - w.sweepDir * 0.2 * p;
-        drawAngle = a;
-        drawX = player.x + Math.cos(a) * (swingR * 0.85);
-        drawY = player.y + Math.sin(a) * (swingR * 0.85);
+        const easeW = p * p * (3 - 2 * p);
+        const origX = player.x + w.attackStartX;
+        const origY = player.y + w.attackStartY + bob;
+        drawX = origX + (windupX - origX) * easeW;
+        drawY = origY + (windupY - origY) * easeW;
+        drawAngle = w.attackStartAngle + wrapAngleDiff(windupA, w.attackStartAngle) * easeW;
       } else if (w.animPhase === 'active') {
-        const ease = 1 - Math.pow(1 - p, 2.4);
-        const a = startA + (endA - startA) * ease;
-        drawAngle = a + w.sweepDir * 0.28;
-        drawX = player.x + Math.cos(a) * swingR;
-        drawY = player.y + Math.sin(a) * swingR;
+        const easeOutCubic = 1 - Math.pow(1 - p, 3);
+        const curA = windupA + (endA - windupA) * easeOutCubic;
+        const curR = swingR * (0.88 + 0.12 * Math.min(1, p * 4.2));
+        drawX = player.x + Math.cos(curA) * curR;
+        drawY = player.y + Math.sin(curA) * curR;
+        drawAngle = curA + w.sweepDir * (0.26 * easeOutCubic);
+
+        // Blade-locked tapered pure-white crescent right behind the sweeping scythe edge!
+        const swept = Math.abs(curA - windupA);
+        const trailSpan = Math.min(swept, halfArc * 1.42) * (1 - p * 0.28);
+        const tailA = curA - w.sweepDir * trailSpan;
+        const bladeOuterR = curR + 24;
+        const alpha = p < 0.1 ? p / 0.1 : 1 - Math.max(0, p - 0.72) / 0.28 * 0.35;
+        drawBladeLockedCrescent(ctx, player.x, player.y, curA, tailA, bladeOuterR, 28, alpha);
       } else {
-        const ret = p * p * (3 - 2 * p);
-        const endX = player.x + Math.cos(endA) * (swingR * 0.9);
-        const endY = player.y + Math.sin(endA) * (swingR * 0.9);
-        drawX = endX + (w.slotX - endX) * ret;
-        drawY = endY + (w.slotY - endY) * ret;
-        drawAngle = endA + (w.aimAngle - endA) * ret;
+        const smooth = p * p * (3 - 2 * p);
+        const endPosX = player.x + Math.cos(endA) * swingR;
+        const endPosY = player.y + Math.sin(endA) * swingR;
+        drawX = endPosX + (baseX - endPosX) * smooth;
+        drawY = endPosY + (baseY - endPosY) * smooth;
+        // Shortest-angle lerp back to aimAngle (NEVER spins 340 degrees!)
+        drawAngle = endDrawA + wrapAngleDiff(w.aimAngle, endDrawA) * smooth;
+
+        // Gentle dissolve of the trailing crescent during first 35% of recover
+        if (p < 0.35) {
+          const fade = 1 - p / 0.35;
+          const tailA = endA - w.sweepDir * (halfArc * 0.85 * fade);
+          drawBladeLockedCrescent(ctx, player.x, player.y, endA, tailA, swingR + 24, 24 * fade, fade * 0.6);
+        }
       }
       flipY = w.sweepDir < 0 ? -1 : 1;
+    } else {
+      // Thrusting weapons (Mushroom Spear & Fast Claw):
+      // Quick anticipation pullback -> fast Ease-Out Cubic lunge straight to enemy body -> smooth elastic return
+      const isSpear = def.meleeStyle === 'thrust';
+      const pullDist = isSpear ? 13 : 9;
+      const lungeDist = clamp(
+        w.attackTargetDist > 0 ? w.attackTargetDist : Math.max(36, w.attackReach - 28),
+        26,
+        Math.max(44, w.attackReach - 8)
+      );
+      let ext = 0;
+
+      if (w.animPhase === 'windup') {
+        const easeW = 1 - (1 - p) * (1 - p);
+        ext = -pullDist * easeW;
+        drawAngle = w.attackStartAngle + wrapAngleDiff(w.attackAngle, w.attackStartAngle) * easeW;
+      } else if (w.animPhase === 'active') {
+        const easeOutCubic = 1 - Math.pow(1 - p, 3);
+        ext = -pullDist + (lungeDist + pullDist) * easeOutCubic;
+        const clawTilt = isSpear ? 0 : w.sweepDir * 0.16 * Math.sin(p * Math.PI);
+        drawAngle = w.attackAngle + clawTilt;
+      } else {
+        const smooth = p * p * (3 - 2 * p);
+        ext = lungeDist * (1 - smooth);
+        drawAngle = w.attackAngle + wrapAngleDiff(w.aimAngle, w.attackAngle) * smooth;
+      }
+
+      const cosA = Math.cos(w.attackAngle);
+      const sinA = Math.sin(w.attackAngle);
+      drawX = baseX + cosA * ext;
+      drawY = baseY + sinA * ext;
+      flipY = Math.cos(drawAngle) < 0 ? -1 : 1;
+
+      // Clean pure-white speed glint right behind the thrusting spear/claw during peak lunge
+      if (w.animPhase === 'active' && p > 0.06 && p < 0.78) {
+        const glintAlpha = Math.sin(((p - 0.06) / 0.72) * Math.PI) * 0.72;
+        const trailLen = (isSpear ? 28 : 20) * (1 - p * 0.35);
+        const tipDist = isSpear ? 24 : 16;
+        const tipX = drawX + cosA * tipDist;
+        const tipY = drawY + sinA * tipDist;
+        const backX = tipX - cosA * trailLen;
+        const backY = tipY - sinA * trailLen;
+        const perpX = -sinA * (isSpear ? 4.2 : 5.2);
+        const perpY = cosA * (isSpear ? 4.2 : 5.2);
+
+        ctx.save();
+        ctx.globalAlpha = glintAlpha;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(backX + perpX, backY + perpY);
+        ctx.lineTo(backX - cosA * 6, backY - sinA * 6);
+        ctx.lineTo(backX - perpX, backY - perpY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
     }
-  } else if (def.kind === 'ranged' && w.recoil > 0.01) {
-    // Crisp backward recoil kick when firing ranged weapons
-    const kick = w.recoil * 12;
+  } else if (def.kind === 'ranged' && Math.abs(w.recoil) > 0.005) {
+    // Smooth spring-damped backward recoil kick along the exact aiming line
+    const kick = w.recoil * 13;
     drawX -= Math.cos(drawAngle) * kick;
     drawY -= Math.sin(drawAngle) * kick;
   }
@@ -1132,38 +1142,59 @@ export function drawCartoonWeapon(
 
     ctx.drawImage(sprite, -size * 0.5 + ox, -size * 0.5 + oy, size, size);
 
-    // Crisp cartoon muzzle flash right at the barrel tip on shot recoil
-    if (def.kind === 'ranged' && w.recoil > 0.52) {
-      const flashScale = (w.recoil - 0.52) / 0.48;
+    // Small crisp cartoon muzzle flash right at the barrel tip on fire
+    if (def.kind === 'ranged' && w.muzzleFlashTimer > 0.001) {
+      const flashT = clamp(w.muzzleFlashTimer / 0.068, 0, 1);
+      const scale = 0.65 + 0.55 * flashT;
       if (w.weaponId === 'ember_launcher') {
         const m = RANGED_MUZZLE_LOCAL.ember_launcher;
+        const r = 7.8 * scale;
         ctx.fillStyle = PALETTE.emberBright;
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          const rad = k % 2 === 0 ? r * 1.25 : r * 0.58;
+          const px = m.lx + 3 + Math.cos(a) * rad;
+          const py = m.ly + Math.sin(a) * rad;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(m.lx + 3, m.ly, r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (w.weaponId === 'venom_wand') {
+        const m = RANGED_MUZZLE_LOCAL.venom_wand;
+        const r = 6.6 * scale;
+        ctx.fillStyle = PALETTE.venomBright;
         ctx.strokeStyle = OUTLINE;
         ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.arc(m.lx + 2, m.ly, 4.5 + 4.5 * flashScale, 0, Math.PI * 2);
+        ctx.arc(m.lx + 1, m.ly, r, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-      } else if (w.weaponId === 'venom_wand') {
-        const m = RANGED_MUZZLE_LOCAL.venom_wand;
-        ctx.fillStyle = PALETTE.venomBright;
-        ctx.strokeStyle = OUTLINE;
-        ctx.lineWidth = 2.2;
+
+        ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(m.lx, m.ly, 3.8 + 3.6 * flashScale, 0, Math.PI * 2);
+        ctx.arc(m.lx + 1, m.ly, r * 0.46, 0, Math.PI * 2);
         ctx.fill();
-        ctx.stroke();
       } else if (w.weaponId === 'spine_shooter') {
         const m = RANGED_MUZZLE_LOCAL.spine_shooter;
-        const r = 3.2 + 3.4 * flashScale;
+        const r = 6.2 * scale;
         ctx.fillStyle = PALETTE.warmBone;
         ctx.strokeStyle = OUTLINE;
-        ctx.lineWidth = 2.2;
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.moveTo(m.lx + r * 1.45, m.ly);
-        ctx.lineTo(m.lx - r * 0.2, m.ly - r * 0.85);
-        ctx.lineTo(m.lx + r * 0.2, m.ly);
-        ctx.lineTo(m.lx - r * 0.2, m.ly + r * 0.85);
+        ctx.moveTo(m.lx + r * 1.55, m.ly);
+        ctx.lineTo(m.lx + r * 0.15, m.ly - r * 0.85);
+        ctx.lineTo(m.lx + r * 0.45, m.ly);
+        ctx.lineTo(m.lx + r * 0.15, m.ly + r * 0.85);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();

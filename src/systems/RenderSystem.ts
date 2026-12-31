@@ -1,7 +1,7 @@
 import { Camera } from '../core/Camera';
 import {
   ArenaBounds,
-  BossLootChest,
+  LootChest,
   MapPowerUp,
   PendingBurrow,
   SporeTrailCloud,
@@ -33,7 +33,7 @@ export interface RenderWorldState {
   players: Player[];
   clones: ActiveShroomClone[];
   powerUps: MapPowerUp[];
-  bossChests: BossLootChest[];
+  lootChests: LootChest[];
   sporeClouds: SporeTrailCloud[];
   enemies: Enemy[];
   pendingBurrows: PendingBurrow[];
@@ -71,14 +71,11 @@ interface YSortableActor {
 }
 
 /**
- * Locked 60 FPS High-Contrast 2D Cartoon Renderer (v0.8.1):
- * - Single `drawImage` Offscreen Static Arena Cache (clean matte floor + closing cave walls
- *   baked strictly when wave or actual arenaBounds change — NEVER on Co-op network packets!).
- * - Zero water-stain floor ellipses: ultra-clean matte stone with light cartoon cracks & pebbles only.
+ * Locked 60 FPS High-Contrast 2D Cartoon Renderer (v1.1.1):
+ * - Single `drawImage` Offscreen Static Arena Cache (fixed comfortable arena bounds + biome palette
+ *   + organic cracked volcanic/venom pools + polygonal cave rocks baked ONCE per wave!).
  * - Zero `ctx.shadowBlur`, zero `ctx.filter`, zero per-frame offscreen hit-flash allocation.
- * - Upgraded Burrower ground fissures + shaking dirt mound, 3-layer Tracking Laser + continuous
- *   lineTo burn trail, and falling Sky Rocks/Fireballs plummeting cleanly from top of screen.
- * - Clean razor-sharp white Bone Scythe crescent matched tightly to blade reach.
+ * - Live pulsing lava/venom bubbles inside pools & organic billowing fading spore clouds.
  */
 export class RenderSystem {
   private readonly backdropPattern: CanvasPattern | null;
@@ -93,8 +90,6 @@ export class RenderSystem {
   private readonly arenaCacheCanvas: HTMLCanvasElement;
   private readonly arenaCacheCtx: CanvasRenderingContext2D;
   private cachedBoundsKey = '';
-  private cachedArenaScale = -1;
-  private lastBakeTime = -10;
   public arenaBakeCount = 0;
 
   private readonly sortedActors: YSortableActor[] = [];
@@ -131,34 +126,23 @@ export class RenderSystem {
   }
 
   /**
-   * Forces an immediate re-bake of the static arena + cave walls Offscreen Cache
-   * (called at wave start or when arena shrink finishes).
+   * Forces an immediate re-bake of the static arena + cave walls Offscreen Cache (called once per wave).
    */
   public invalidateArenaCache(): void {
     this.cachedBoundsKey = '';
-    this.cachedArenaScale = -1;
   }
 
   private ensureArenaCache(
     bounds: ArenaBounds,
     wave: number,
-    time: number,
-    isGuest: boolean,
     arena?: ArenaSystem
   ): void {
-    // Exact integer bounds + wave + layout + biome key: NEVER re-bake unnecessarily!
+    // Exact integer bounds + wave + layout + biome key: baked strictly ONCE per wave!
     const layoutKey = arena ? `${arena.layout}:${arena.biome}` : 'open:fungal';
     const boundsKey = `${wave}:${layoutKey}:${Math.round(bounds.left)},${Math.round(bounds.top)},${Math.round(bounds.right)},${Math.round(bounds.bottom)}`;
     if (boundsKey === this.cachedBoundsKey) return;
 
-    const diff = Math.abs(bounds.scale - this.cachedArenaScale);
-    if (!isGuest && this.cachedArenaScale > 0 && diff < 0.045 && time - this.lastBakeTime < 0.085) {
-      return;
-    }
-
     this.cachedBoundsKey = boundsKey;
-    this.cachedArenaScale = bounds.scale;
-    this.lastBakeTime = time;
     this.arenaBakeCount += 1;
 
     const c = this.arenaCacheCtx;
@@ -178,7 +162,7 @@ export class RenderSystem {
       c.fillRect(-CACHE_PAD_X, -CACHE_PAD_Y, cw, ch);
     }
 
-    // 2. Clipped clean matte playable floor + Biome tint + static fissures + soft inner wall shadow
+    // 2. Clipped clean matte playable floor + Biome palette tint + inner wall shadow
     c.save();
     c.beginPath();
     c.rect(bounds.left - 8, bounds.top - 8, bounds.width + 16, bounds.height + 16);
@@ -190,10 +174,10 @@ export class RenderSystem {
     this.drawInnerWallShadow(c, bounds);
     c.restore();
 
-    // 3. Layered closing rocky cave walls & corner crags
+    // 3. Layered fixed rocky cave walls & corner crags
     this.drawClosingCaveWalls(c, bounds);
 
-    // 4. Static Arena Layout: Hazard Pits & Rock Pillars/Corner Blocks (baked ONCE per wave!)
+    // 4. Static Arena Layout: Organic Volcanic/Venom Pools & Polygonal Rock Clusters (baked ONCE per wave!)
     if (arena) {
       this.drawStaticLayoutIntoCache(c, arena);
     }
@@ -245,244 +229,349 @@ export class RenderSystem {
     c.restore();
   }
 
+  /**
+   * Traces an organic, smoothly undulating irregular contour for volcanic/venom pools.
+   */
+  private traceOrganicPoolContour(
+    c: CanvasRenderingContext2D,
+    rx: number,
+    ry: number,
+    seed: number,
+    scale = 1
+  ): void {
+    const segs = 18;
+    const pts: { x: number; y: number }[] = [];
+    for (let s = 0; s < segs; s++) {
+      const a = (s / segs) * Math.PI * 2;
+      const wobble =
+        1 +
+        Math.sin(a * 3 + seed * 1.7) * 0.085 +
+        Math.cos(a * 5 - seed * 2.3) * 0.055 +
+        Math.sin(a * 2 + seed * 0.9) * 0.04;
+      pts.push({
+        x: Math.cos(a) * rx * scale * wobble,
+        y: Math.sin(a) * ry * scale * wobble,
+      });
+    }
+    c.beginPath();
+    const last = pts[segs - 1];
+    const first = pts[0];
+    c.moveTo((last.x + first.x) * 0.5, (last.y + first.y) * 0.5);
+    for (let s = 0; s < segs; s++) {
+      const curr = pts[s];
+      const next = pts[(s + 1) % segs];
+      c.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) * 0.5, (curr.y + next.y) * 0.5);
+    }
+    c.closePath();
+  }
+
   private drawStaticLayoutIntoCache(c: CanvasRenderingContext2D, arena: ArenaSystem): void {
     const pal = arena.getPalette();
 
-    // Draw fixed Hazard Pits (lava/venom pools)
+    // 1. Organic Volcanic Lava Pools & Venom Pits (cracked rocky rim + cel-shaded flowing pool, ZERO shadowBlur)
     for (let i = 0; i < arena.hazardPits.length; i++) {
       const pit = arena.hazardPits[i];
       const isLava = pit.kind === 'lava';
+      const pitSeedKey = i + 1;
+      const seed = pitSeedKey * 3.17 + (pit.x * 0.013 + pit.y * 0.017);
+      const rand = this.createSeededRand(71000 + pitSeedKey * 1337 + Math.round(pit.x + pit.y));
+
       c.save();
       c.translate(pit.x, pit.y);
+      c.lineJoin = 'round';
+      c.lineCap = 'round';
 
-      // Thick black ink border rim
-      c.fillStyle = PALETTE.outline;
-      c.beginPath();
-      c.ellipse(0, 0, pit.rx + 7, pit.ry + 7, 0, 0, Math.PI * 2);
+      // Subtle dark scorched apron around the crater rim
+      this.traceOrganicPoolContour(c, pit.rx + 15, pit.ry + 14, seed, 1.0);
+      c.fillStyle = 'rgba(11, 10, 12, 0.28)';
       c.fill();
 
-      // Matte rocky lip
+      // Dark cracked rocky outer rim with thick 3.6px black outline
+      this.traceOrganicPoolContour(c, pit.rx + 8, pit.ry + 7, seed, 1.0);
       c.fillStyle = pal.rockShadow;
+      c.strokeStyle = PALETTE.outline;
+      c.lineWidth = 3.8;
+      c.fill();
+      c.stroke();
+
+      // Chipped mid-tone rock rim facets on top-left edge
+      c.save();
+      this.traceOrganicPoolContour(c, pit.rx + 7, pit.ry + 6, seed, 1.0);
+      c.clip();
+      c.fillStyle = pal.rockFill;
       c.beginPath();
-      c.ellipse(0, 0, pit.rx + 3, pit.ry + 3, 0, 0, Math.PI * 2);
+      c.ellipse(-pit.rx * 0.14, -pit.ry * 0.16, pit.rx * 0.96, pit.ry * 0.88, -0.15, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+
+      // Radial surface cracks etched into the dark rocky rim
+      c.strokeStyle = PALETTE.outline;
+      c.lineWidth = 2.4;
+      for (let cr = 0; cr < 7; cr++) {
+        const ca = (cr / 7) * Math.PI * 2 + (rand() - 0.5) * 0.35;
+        const rIn = 0.88;
+        const rOut = 1.08 + rand() * 0.08;
+        const sx = Math.cos(ca) * pit.rx * rIn;
+        const sy = Math.sin(ca) * pit.ry * rIn;
+        const mx = Math.cos(ca + 0.08) * pit.rx * ((rIn + rOut) * 0.5);
+        const my = Math.sin(ca + 0.08) * pit.ry * ((rIn + rOut) * 0.5);
+        const ex = Math.cos(ca - 0.06) * pit.rx * rOut;
+        const ey = Math.sin(ca - 0.06) * pit.ry * rOut;
+        c.beginPath();
+        c.moveTo(sx, sy);
+        c.lineTo(mx, my);
+        c.lineTo(ex, ey);
+        c.stroke();
+      }
+
+      // Inner deep molten/venom basin with crisp 3.4px black ink ledge
+      this.traceOrganicPoolContour(c, pit.rx - 4, pit.ry - 4, seed + 0.45, 1.0);
+      c.fillStyle = isLava ? '#8a2312' : '#1b4f26';
+      c.strokeStyle = PALETTE.outline;
+      c.lineWidth = 3.4;
+      c.fill();
+      c.stroke();
+
+      // Clipped flowing flat cel-shaded magma / venom currents inside the basin
+      c.save();
+      this.traceOrganicPoolContour(c, pit.rx - 5.5, pit.ry - 5.5, seed + 0.45, 1.0);
+      c.clip();
+
+      // Mid glowing magma / venom body
+      this.traceOrganicPoolContour(c, pit.rx * 0.78, pit.ry * 0.72, seed + 1.35, 1.0);
+      c.fillStyle = isLava ? '#d64c19' : '#368a3e';
       c.fill();
 
-      // Inner pool base
-      c.fillStyle = isLava ? '#a83419' : '#2d6e35';
-      c.beginPath();
-      c.ellipse(0, 0, pit.rx - 4, pit.ry - 4, 0, 0, Math.PI * 2);
+      // Flowing inner bright heat/toxin currents (flat organic ribbons)
+      c.save();
+      c.translate(-pit.rx * 0.12, -pit.ry * 0.1);
+      this.traceOrganicPoolContour(c, pit.rx * 0.5, pit.ry * 0.42, seed + 2.4, 1.0);
+      c.fillStyle = isLava ? '#f48625' : '#65c44b';
       c.fill();
+      c.restore();
 
-      // Flat inner molten/venom highlight blob
-      c.fillStyle = isLava ? '#d96b27' : '#59a64c';
-      c.beginPath();
-      c.ellipse(-pit.rx * 0.14, -pit.ry * 0.12, pit.rx * 0.58, pit.ry * 0.52, -0.2, 0, Math.PI * 2);
+      c.save();
+      c.translate(pit.rx * 0.24, pit.ry * 0.16);
+      this.traceOrganicPoolContour(c, pit.rx * 0.28, pit.ry * 0.24, seed + 4.1, 1.0);
+      c.fillStyle = isLava ? '#ffbd45' : '#9ee85c';
       c.fill();
+      c.restore();
+
+      // Floating dark cooled basalt crust chunks inside the pool rim
+      for (let ch = 0; ch < 3; ch++) {
+        const ca = seed + ch * 2.15 + 0.5;
+        const dist = 0.56 + rand() * 0.16;
+        const cx = Math.cos(ca) * pit.rx * dist;
+        const cy = Math.sin(ca) * pit.ry * dist;
+        const crx = 9 + rand() * 6;
+        const cry = 6 + rand() * 4;
+        c.fillStyle = isLava ? '#4a1c17' : '#183622';
+        c.strokeStyle = PALETTE.outline;
+        c.lineWidth = 2.4;
+        c.beginPath();
+        c.ellipse(cx, cy, crx, cry, ca * 0.6, 0, Math.PI * 2);
+        c.fill();
+        c.stroke();
+      }
+      c.restore();
+
+      // 3-4 small angular rim pebbles hugging the rocky lip
+      for (let k = 0; k < 4; k++) {
+        const pa = seed * 0.7 + k * 1.62 + (rand() - 0.5) * 0.35;
+        const px = Math.cos(pa) * (pit.rx + 9);
+        const py = Math.sin(pa) * (pit.ry + 8);
+        const pr = 7 + rand() * 5;
+        c.fillStyle = k % 2 === 0 ? pal.rockFill : pal.rockShadow;
+        c.strokeStyle = PALETTE.outline;
+        c.lineWidth = 2.8;
+        c.beginPath();
+        c.moveTo(px - pr, py + pr * 0.2);
+        c.lineTo(px - pr * 0.35, py - pr * 0.78);
+        c.lineTo(px + pr * 0.68, py - pr * 0.55);
+        c.lineTo(px + pr * 0.92, py + pr * 0.35);
+        c.lineTo(px + pr * 0.1, py + pr * 0.8);
+        c.closePath();
+        c.fill();
+        c.stroke();
+      }
 
       c.restore();
     }
 
-    // Draw static Rock Pillars & Cross Corner Blocks with thick 3.5px black ink outline
+    // 2. Multi-faceted Polygonal Static Cave Rocks (silhouette matched 100% to physical p.radius!)
     for (let i = 0; i < arena.pillars.length; i++) {
       const p = arena.pillars[i];
+      const rand = this.createSeededRand(91000 + (i + 1) * 2657 + Math.round(p.x * 3 + p.y * 5));
+      const r = p.radius;
+      const verts = 9;
+      const phase = rand() * Math.PI * 2;
+      const pts: { x: number; y: number }[] = [];
+
+      // Keep every vertex tightly at 0.97..1.03 * r so drawn silhouette == hard physical collision circle!
+      for (let v = 0; v < verts; v++) {
+        const a = phase + (v / verts) * Math.PI * 2 + (rand() - 0.5) * 0.12;
+        const rad = r * (0.97 + rand() * 0.06);
+        pts.push({ x: Math.cos(a) * rad, y: Math.sin(a) * rad });
+      }
+
+      const traceRockPoly = (scale = 1, oy = 0) => {
+        c.beginPath();
+        c.moveTo(pts[0].x * scale, pts[0].y * scale + oy);
+        for (let v = 1; v < pts.length; v++) {
+          c.lineTo(pts[v].x * scale, pts[v].y * scale + oy);
+        }
+        c.closePath();
+      };
+
       c.save();
       c.translate(p.x, p.y);
+      c.lineJoin = 'round';
+      c.lineCap = 'round';
 
-      // Flat drop shadow
-      c.fillStyle = 'rgba(11, 10, 12, 0.36)';
-      c.beginPath();
-      c.ellipse(0, p.radius * 0.18 + 8, p.radius + 6, p.radius * 0.94, 0, 0, Math.PI * 2);
+      // Ground drop shadow directly beneath the rock base
+      c.fillStyle = 'rgba(11, 10, 12, 0.38)';
+      traceRockPoly(1.04, 8);
       c.fill();
 
-      // Base rock body
-      c.fillStyle = pal.rockShadow;
-      c.strokeStyle = PALETTE.outline;
-      c.lineWidth = 4.2;
-      c.beginPath();
-      c.arc(0, 0, p.radius, 0, Math.PI * 2);
-      c.fill();
-      c.stroke();
-
-      // Mid stone cap
+      // Main angular rock body (matches cave wall rock color palette!)
+      traceRockPoly(1.0, 0);
       c.fillStyle = pal.rockFill;
-      c.strokeStyle = PALETTE.outline;
-      c.lineWidth = 3.0;
-      c.beginPath();
-      c.arc(0, -p.radius * 0.1, p.radius * 0.86, 0, Math.PI * 2);
       c.fill();
-      c.stroke();
 
-      // Flat highlight bevel
+      // Clipped angular cel-shaded cliff facets & internal ridge cracks
+      c.save();
+      traceRockPoly(1.0, 0);
+      c.clip();
+
+      // Lower-right deep shadow cliff face
+      c.fillStyle = pal.rockShadow;
+      c.beginPath();
+      c.moveTo(-r * 0.72, r * 0.56);
+      c.lineTo(-r * 0.06, r * 0.18);
+      c.lineTo(r * 0.48, -r * 0.18);
+      c.lineTo(r * 1.15, -r * 0.45);
+      c.lineTo(r * 1.2, r * 1.2);
+      c.lineTo(-r * 1.1, r * 1.2);
+      c.closePath();
+      c.fill();
+
+      // Upper-left chiseled crown highlight facet
       c.fillStyle = pal.rockHighlight;
       c.beginPath();
-      c.ellipse(-p.radius * 0.22, -p.radius * 0.26, p.radius * 0.42, p.radius * 0.28, -0.4, 0, Math.PI * 2);
+      c.moveTo(-r * 0.78, -r * 0.12);
+      c.lineTo(-r * 0.48, -r * 0.74);
+      c.lineTo(r * 0.24, -r * 0.78);
+      c.lineTo(r * 0.36, -r * 0.28);
+      c.lineTo(-r * 0.18, -r * 0.02);
+      c.closePath();
       c.fill();
 
-      // Small moss/ember accent patch
-      c.fillStyle = pal.mossHi;
+      // Secondary top ridge edge line & stone fissure cracks
+      c.strokeStyle = 'rgba(11, 10, 12, 0.62)';
+      c.lineWidth = 2.6;
       c.beginPath();
-      c.ellipse(p.radius * 0.28, -p.radius * 0.18, p.radius * 0.2, p.radius * 0.13, 0.5, 0, Math.PI * 2);
+      c.moveTo(-r * 0.54, r * 0.32);
+      c.lineTo(-r * 0.08, r * 0.12);
+      c.lineTo(r * 0.38, -r * 0.22);
+      c.lineTo(r * 0.68, -r * 0.38);
+      c.stroke();
+
+      c.lineWidth = 2.0;
+      c.beginPath();
+      c.moveTo(-r * 0.08, r * 0.12);
+      c.lineTo(-r * 0.26, -r * 0.34);
+      c.moveTo(r * 0.22, r * 0.18);
+      c.lineTo(r * 0.52, r * 0.42);
+      c.stroke();
+
+      // Small biome moss / ember accent clump hugging the top-left ridge
+      c.fillStyle = pal.mossHi;
+      c.strokeStyle = PALETTE.outline;
+      c.lineWidth = 2.2;
+      c.beginPath();
+      c.moveTo(-r * 0.48, -r * 0.54);
+      c.lineTo(-r * 0.12, -r * 0.72);
+      c.lineTo(r * 0.18, -r * 0.52);
+      c.lineTo(-r * 0.08, -r * 0.36);
+      c.lineTo(-r * 0.42, -r * 0.38);
+      c.closePath();
       c.fill();
+      c.stroke();
+
+      c.restore();
+
+      // Thick 3.6px black cartoon ink outline matching the cave wall style
+      traceRockPoly(1.0, 0);
+      c.strokeStyle = PALETTE.outline;
+      c.lineWidth = 3.6;
+      c.stroke();
 
       c.restore();
     }
   }
 
-  private drawDynamicArenaLayer(
+  /**
+   * Lightweight live animated lava/venom bubbles pulsing gently inside static hazard pools.
+   * Zero shadowBlur, flat cel-shaded cartoon style, 60 FPS locked.
+   */
+  private drawHazardPitBubbles(
     ctx: CanvasRenderingContext2D,
-    bounds: ArenaBounds,
+    camera: Camera,
     arena: ArenaSystem,
     time: number
   ): void {
-    const pal = arena.getPalette();
+    for (let i = 0; i < arena.hazardPits.length; i++) {
+      const pit = arena.hazardPits[i];
+      if (!camera.isPointVisible(pit.x, pit.y, Math.max(pit.rx, pit.ry) + 24)) continue;
+      const isLava = pit.kind === 'lava';
+      const fill = isLava ? '#ffb838' : '#96eb54';
+      const hi = isLava ? '#fff0a6' : '#dcff9c';
+      const pitKey = i + 1;
 
-    // 1. Splitting Fissures (warning line -> open magma/venom split!)
-    for (let i = 0; i < arena.fissures.length; i++) {
-      const f = arena.fissures[i];
-      const isLava = arena.biome !== 'venom';
       ctx.save();
-      if (f.phase === 'warn') {
-        const flash = Math.floor(time * 18) % 2 === 0;
-        ctx.strokeStyle = flash ? PALETTE.amberBright : PALETTE.spawnRed;
-        ctx.lineWidth = 4;
-        ctx.setLineDash([14, 10]);
-        ctx.lineDashOffset = -time * 50;
-        ctx.beginPath();
-        if (f.orientation === 'h') {
-          ctx.moveTo(bounds.left, f.pos);
-          ctx.lineTo(bounds.right, f.pos);
+      ctx.translate(pit.x, pit.y);
+
+      for (let b = 0; b < 4; b++) {
+        const cycleDur = 1.65 + (b % 3) * 0.45;
+        const raw = (time / cycleDur + pitKey * 0.37 + b * 0.29) % 1;
+        const ang = pitKey * 2.1 + b * 1.57 + Math.floor(time / cycleDur + b * 0.29) * 1.3;
+        const distFrac = 0.24 + ((b * 0.19) % 0.42);
+        const bx = Math.cos(ang) * pit.rx * distFrac;
+        const by = Math.sin(ang) * pit.ry * distFrac;
+
+        if (raw < 0.78) {
+          // Swelling glowing lava/venom bubble dome
+          const t = raw / 0.78;
+          const r = (2.5 + t * 5.8) * (1 + Math.sin(t * Math.PI) * 0.14);
+          ctx.fillStyle = fill;
+          ctx.strokeStyle = PALETTE.outline;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(bx, by, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          if (r > 3.6) {
+            ctx.fillStyle = hi;
+            ctx.beginPath();
+            ctx.arc(bx - r * 0.28, by - r * 0.28, r * 0.32, 0, Math.PI * 2);
+            ctx.fill();
+          }
         } else {
-          ctx.moveTo(f.pos, bounds.top);
-          ctx.lineTo(f.pos, bounds.bottom);
-        }
-        ctx.stroke();
-        ctx.setLineDash([]);
-      } else {
-        const w = f.halfWidth * 2;
-        if (f.orientation === 'h') {
-          ctx.fillStyle = PALETTE.outline;
-          ctx.fillRect(bounds.left, f.pos - f.halfWidth - 4, bounds.width, w + 8);
-          ctx.fillStyle = isLava ? '#a83419' : '#2d6e35';
-          ctx.fillRect(bounds.left, f.pos - f.halfWidth, bounds.width, w);
-          ctx.fillStyle = isLava ? '#d96b27' : '#59a64c';
-          ctx.fillRect(bounds.left, f.pos - f.halfWidth * 0.45, bounds.width, f.halfWidth * 0.9);
-        } else {
-          ctx.fillStyle = PALETTE.outline;
-          ctx.fillRect(f.pos - f.halfWidth - 4, bounds.top, w + 8, bounds.height);
-          ctx.fillStyle = isLava ? '#a83419' : '#2d6e35';
-          ctx.fillRect(f.pos - f.halfWidth, bounds.top, w, bounds.height);
-          ctx.fillStyle = isLava ? '#d96b27' : '#59a64c';
-          ctx.fillRect(f.pos - f.halfWidth * 0.45, bounds.top, f.halfWidth * 0.9, bounds.height);
+          // Quick crisp bubble pop ring
+          const popT = (raw - 0.78) / 0.22;
+          const popR = 7.5 + popT * 6.5;
+          ctx.globalAlpha = 1 - popT;
+          ctx.strokeStyle = hi;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(bx, by, popR, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
         }
       }
+
       ctx.restore();
-    }
-
-    // 2. Pop-up Pillars (shaking crack warning -> rising rock pillar -> sinking!)
-    for (let i = 0; i < arena.popupPillars.length; i++) {
-      const pp = arena.popupPillars[i];
-      ctx.save();
-      ctx.translate(pp.x, pp.y);
-      if (pp.phase === 'warn') {
-        const prog = clamp(1 - pp.timer / pp.duration, 0, 1);
-        const vib = 2 + prog * 3;
-        ctx.translate(Math.sin(time * 60 + pp.id) * vib, Math.cos(time * 52 + pp.id) * vib * 0.6);
-        ctx.fillStyle = 'rgba(219, 56, 66, 0.16)';
-        ctx.beginPath();
-        ctx.arc(0, 0, pp.radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = Math.floor(time * 18) % 2 === 0 ? PALETTE.amberBright : PALETTE.spawnRed;
-        ctx.lineWidth = 3.2;
-        ctx.setLineDash([9, 7]);
-        ctx.beginPath();
-        ctx.arc(0, 0, pp.radius, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      } else {
-        const h = pp.heightFrac;
-        const r = pp.radius * (0.45 + 0.55 * h);
-        const lift = -14 * h;
-        ctx.fillStyle = 'rgba(11, 10, 12, 0.34)';
-        ctx.beginPath();
-        ctx.ellipse(0, 8, r + 4, r * 0.85, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = pal.rockShadow;
-        ctx.strokeStyle = PALETTE.outline;
-        ctx.lineWidth = 3.6;
-        ctx.beginPath();
-        ctx.arc(0, lift * 0.3, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = pal.rockFill;
-        ctx.lineWidth = 2.8;
-        ctx.beginPath();
-        ctx.arc(0, lift, r * 0.82, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = pal.rockHighlight;
-        ctx.beginPath();
-        ctx.ellipse(-r * 0.2, lift - r * 0.2, r * 0.36, r * 0.24, -0.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    // 3. Shifting Wall warning line & encroaching stone barrier!
-    const sw = arena.shiftingWall;
-    if (sw.phase === 'warn') {
-      const flash = Math.floor(time * 18) % 2 === 0;
-      ctx.save();
-      ctx.strokeStyle = flash ? PALETTE.amberBright : PALETTE.spawnRed;
-      ctx.lineWidth = 4;
-      ctx.setLineDash([12, 8]);
-      ctx.beginPath();
-      if (sw.side === 'left') {
-        ctx.moveTo(bounds.left + 68, bounds.top);
-        ctx.lineTo(bounds.left + 68, bounds.bottom);
-      } else if (sw.side === 'right') {
-        ctx.moveTo(bounds.right - 68, bounds.top);
-        ctx.lineTo(bounds.right - 68, bounds.bottom);
-      } else if (sw.side === 'top') {
-        ctx.moveTo(bounds.left, bounds.top + 68);
-        ctx.lineTo(bounds.right, bounds.top + 68);
-      } else {
-        ctx.moveTo(bounds.left, bounds.bottom - 68);
-        ctx.lineTo(bounds.right, bounds.bottom - 68);
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
-    }
-    if (arena.wallShiftX > 1) {
-      ctx.fillStyle = pal.wallMid;
-      ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = 4;
-      ctx.fillRect(bounds.left, bounds.top, arena.wallShiftX, bounds.height);
-      ctx.strokeRect(bounds.left, bounds.top, arena.wallShiftX, bounds.height);
-    } else if (arena.wallShiftX < -1) {
-      const w = -arena.wallShiftX;
-      ctx.fillStyle = pal.wallMid;
-      ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = 4;
-      ctx.fillRect(bounds.right - w, bounds.top, w, bounds.height);
-      ctx.strokeRect(bounds.right - w, bounds.top, w, bounds.height);
-    }
-    if (arena.wallShiftY > 1) {
-      ctx.fillStyle = pal.wallMid;
-      ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = 4;
-      ctx.fillRect(bounds.left, bounds.top, bounds.width, arena.wallShiftY);
-      ctx.strokeRect(bounds.left, bounds.top, bounds.width, arena.wallShiftY);
-    } else if (arena.wallShiftY < -1) {
-      const h = -arena.wallShiftY;
-      ctx.fillStyle = pal.wallMid;
-      ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = 4;
-      ctx.fillRect(bounds.left, bounds.bottom - h, bounds.width, h);
-      ctx.strokeRect(bounds.left, bounds.bottom - h, bounds.width, h);
     }
   }
 
@@ -491,8 +580,8 @@ export class RenderSystem {
     const h = camera.viewportHeight;
     const { bounds } = world;
 
-    // Bake Offscreen Static Arena Cache strictly when wave, layout, biome or arenaBounds actually change!
-    this.ensureArenaCache(bounds, world.wave, world.time, world.isGuest, world.arena);
+    // Bake Offscreen Static Arena Cache strictly ONCE per wave (fixed arena bounds + biome palette)!
+    this.ensureArenaCache(bounds, world.wave, world.arena);
 
     // Screen-space base fill
     camera.resetTransform(ctx);
@@ -505,9 +594,9 @@ export class RenderSystem {
     // ==================== LAYER 0+1a: SINGLE drawImage STATIC ARENA + WALLS CACHE ====================
     ctx.drawImage(this.arenaCacheCanvas, -CACHE_PAD_X, -CACHE_PAD_Y);
 
-    // ==================== LAYER 1a2: LIVING MOVING ARENA (ZERO RE-BAKE!) ====================
-    if (world.arena) {
-      this.drawDynamicArenaLayer(ctx, bounds, world.arena, world.time);
+    // ==================== LAYER 1a2: SUBTLE PULSING LAVA/VENOM BUBBLES ====================
+    if (world.arena && world.arena.hazardPits.length > 0) {
+      this.drawHazardPitBubbles(ctx, camera, world.arena, world.time);
     }
 
     // ==================== LAYER 1b: GROUND DECALS, BURROW FISSURES, HAZARDS & TELEGRAPHS ====================
@@ -524,19 +613,18 @@ export class RenderSystem {
     }
 
     this.drawChargerTelegraphs(ctx, camera, world.enemies, world.time);
-    this.drawBossSlamTelegraphs(ctx, camera, world.enemies, world.time);
     this.drawBurrowerGroundStates(ctx, camera, world.enemies, world.time);
     this.drawDronePrimeTelegraphs(ctx, camera, world.enemies, world.time);
     this.drawMeteorTelegraphs(ctx, camera, world.meteors, world.time);
     this.drawBeamGroundReticle(ctx, camera, world.beam, world.time);
     this.drawReviveCircles(ctx, camera, world.players, world.time);
 
-    // ==================== LAYER 2: GROUND PARTICLES, SHARDS, BOSS CHESTS & MAP POWER-UPS ====================
+    // ==================== LAYER 2: GROUND PARTICLES, SHARDS, ELITE LOOT CRATES & MAP POWER-UPS ====================
     this.drawShockwaves(ctx, world.particles, 'ground');
     this.drawParticles(ctx, camera, world.particles, 'ground');
     this.drawXpGems(ctx, camera, world.xpGems, world.time);
     this.drawPowerUps(ctx, camera, world.powerUps, world.time);
-    this.drawBossChests(ctx, camera, world.bossChests, world.time);
+    this.drawLootChests(ctx, camera, world.lootChests, world.time);
 
     // ==================== LAYER 3: Y-SORTED ENEMIES, PLAYERS, CLONES & WEAPONS ====================
     this.drawSlashArcs(ctx, world.particles);
@@ -1202,41 +1290,31 @@ export class RenderSystem {
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       if (!e.alive) continue;
-      const isBurrowerSub =
-        e.archetype === 'burrower' && (e.state === 'burrowed' || e.state === 'burrow_warn');
-      const isBossSub =
-        e.archetype === 'boss_brood_queen' &&
-        (e.state === 'boss_tunnel' || e.state === 'boss_tunnel_warn');
-      if (!isBurrowerSub && !isBossSub) continue;
-      if (!camera.isPointVisible(e.x, e.y, isBossSub ? 150 : 64)) continue;
+      if (e.archetype !== 'burrower' || (e.state !== 'burrowed' && e.state !== 'burrow_warn')) {
+        continue;
+      }
+      if (!camera.isPointVisible(e.x, e.y, 64)) continue;
 
       ctx.save();
       ctx.translate(e.x, e.y);
 
-      if (e.state === 'burrow_warn' || e.state === 'boss_tunnel_warn') {
+      if (e.state === 'burrow_warn') {
         const prog = e.burrowWarnProgress;
-        const shake = (isBossSub ? 4.5 : 2.5) + prog * (isBossSub ? 7.0 : 4.2);
+        const shake = 2.5 + prog * 4.2;
         const sx = Math.sin(time * 74 + e.id) * shake * 0.6;
         const sy = Math.cos(time * 68 + e.id) * shake * 0.5;
-        const warnR = isBossSub ? 132 : 36;
+        const warnR = 36;
 
-        ctx.fillStyle = isBossSub ? 'rgba(181, 52, 71, 0.24)' : 'rgba(219, 56, 66, 0.16)';
+        ctx.fillStyle = 'rgba(219, 56, 66, 0.16)';
         ctx.beginPath();
         ctx.arc(0, 0, warnR, 0, Math.PI * 2);
         ctx.fill();
 
-        if (isBossSub) {
-          ctx.fillStyle = 'rgba(219, 56, 66, 0.32)';
-          ctx.beginPath();
-          ctx.arc(0, 0, Math.max(16, warnR * prog), 0, Math.PI * 2);
-          ctx.fill();
-        }
-
         ctx.save();
-        ctx.setLineDash(isBossSub ? [14, 9] : [8, 6]);
+        ctx.setLineDash([8, 6]);
         ctx.lineDashOffset = -time * 52;
         ctx.strokeStyle = Math.floor(time * 22) % 2 === 0 ? PALETTE.amberBright : PALETTE.spawnRed;
-        ctx.lineWidth = isBossSub ? 4.0 : 3.0;
+        ctx.lineWidth = 3.0;
         ctx.beginPath();
         ctx.arc(0, 0, warnR, 0, Math.PI * 2);
         ctx.stroke();
@@ -1244,21 +1322,13 @@ export class RenderSystem {
 
         // Swelling vibrating jagged dirt clod about to burst!
         ctx.translate(sx, sy);
-        if (isBossSub) {
-          this.drawJaggedDirtMound(ctx, 42 + prog * 14, 28 + prog * 10);
-        } else {
-          this.drawJaggedDirtMound(ctx, 18 + prog * 6, 12 + prog * 4);
-        }
+        this.drawJaggedDirtMound(ctx, 18 + prog * 6, 12 + prog * 4);
       } else {
         // Rapidly vibrating subterranean dirt mound plowing forward!
-        const vibX = Math.sin(time * 54 + e.id * 3) * (isBossSub ? 4.2 : 2.2);
-        const vibY = Math.cos(time * 48 + e.id * 2) * (isBossSub ? 3.2 : 1.6);
+        const vibX = Math.sin(time * 54 + e.id * 3) * 2.2;
+        const vibY = Math.cos(time * 48 + e.id * 2) * 1.6;
         ctx.translate(vibX, vibY);
-        if (isBossSub) {
-          this.drawJaggedDirtMound(ctx, 38, 24);
-        } else {
-          this.drawJaggedDirtMound(ctx, 15.5, 10);
-        }
+        this.drawJaggedDirtMound(ctx, 15.5, 10);
       }
 
       ctx.restore();
@@ -1750,93 +1820,91 @@ export class RenderSystem {
   ): void {
     for (let i = 0; i < clouds.length; i++) {
       const c = clouds[i];
-      if (!camera.isPointVisible(c.x, c.y, c.radius + 16)) continue;
+      if (!camera.isPointVisible(c.x, c.y, c.radius + 26)) continue;
       const ratio = clamp(c.lifetime / Math.max(0.05, c.maxLifetime), 0, 1);
-      const scale = 0.72 + 0.28 * Math.sqrt(ratio);
-      const fade = clamp(ratio * 2.0, 0, 1);
-      const r = c.radius * scale;
+      const age = 1 - ratio;
+      // Gently expands and drifts apart as it dissipates organically
+      const expand = 0.78 + age * 0.34;
+      const fade = Math.pow(ratio, 0.72) * Math.min(1, age * 8 + 0.35);
+      const r = c.radius * expand;
+      const seed = c.id * 2.37;
 
       ctx.save();
       ctx.translate(c.x, c.y);
-      ctx.globalAlpha = 0.72 * fade;
 
-      // Flat matte night-violet toxic spore cloud with crisp ink border (zero shadowBlur!)
-      ctx.fillStyle = '#5a3f8a';
-      ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, r, r * 0.72, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Rising matte toxic-lime spore bubbles inside cloud
-      ctx.fillStyle = '#a5e862';
-      for (let b = 0; b < 3; b++) {
-        const ang = c.id * 1.9 + b * 2.1 + time * 1.4;
-        const bx = Math.cos(ang) * r * 0.42;
-        const by = Math.sin(ang) * r * 0.28;
+      // 1. Soft organic multi-lobed outer mist cloud (5 overlapping billowy puffs, zero primitive oval!)
+      ctx.globalAlpha = 0.44 * fade;
+      ctx.fillStyle = '#4f3480';
+      for (let p = 0; p < 5; p++) {
+        const a = seed + (p / 5) * Math.PI * 2 + time * 0.25;
+        const drift = (0.28 + age * 0.22 + (p % 2) * 0.1) * r;
+        const px = Math.cos(a) * drift;
+        const py = Math.sin(a) * drift * 0.76 - age * 5;
+        const pr = r * (0.44 + (p % 3) * 0.08);
         ctx.beginPath();
-        ctx.arc(bx, by, 2.5 + (b % 2) * 1.2, 0, Math.PI * 2);
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.restore();
-    }
-  }
 
-  private drawBossSlamTelegraphs(
-    ctx: CanvasRenderingContext2D,
-    camera: Camera,
-    enemies: Enemy[],
-    time: number
-  ): void {
-    for (let i = 0; i < enemies.length; i++) {
-      const e = enemies[i];
-      if (!e.alive || e.archetype !== 'boss_brood_queen' || e.state !== 'boss_slam_windup') continue;
-      const slamR = e.bossSlamRadius;
-      if (!camera.isPointVisible(e.x, e.y, slamR + 30)) continue;
+      // 2. Lighter inner toxic-lavender billowing puffs
+      ctx.globalAlpha = 0.52 * fade;
+      ctx.fillStyle = '#7e57bd';
+      for (let p = 0; p < 4; p++) {
+        const a = seed * 1.4 + (p / 4) * Math.PI * 2 - time * 0.35;
+        const drift = (0.18 + age * 0.18) * r;
+        const px = Math.cos(a) * drift;
+        const py = Math.sin(a) * drift * 0.72 - age * 7;
+        const pr = r * (0.3 + (p % 2) * 0.09);
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-      const prog = clamp(e.bossSlamProgress, 0, 1);
-      const flash = prog > 0.72 && Math.floor(time * 24) % 2 === 0;
-
-      ctx.save();
-      ctx.translate(e.x, e.y);
-
-      // Matte dark-crimson seismic danger zone
-      ctx.fillStyle = 'rgba(181, 52, 71, 0.2)';
-      ctx.beginPath();
-      ctx.arc(0, 0, slamR, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Expanding timing disc showing exact slam moment
-      ctx.fillStyle = flash ? 'rgba(227, 93, 107, 0.46)' : 'rgba(181, 52, 71, 0.34)';
-      ctx.beginPath();
-      ctx.arc(0, 0, Math.max(12, slamR * prog), 0, Math.PI * 2);
-      ctx.fill();
-
-      // Crisp solid outer ring with thick black ink stroke
+      // 3. Soft scalloped cartoon ink wisps hugging outer puffs (no solid dark ring!)
+      ctx.globalAlpha = 0.38 * fade;
       ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = 6.2;
-      ctx.beginPath();
-      ctx.arc(0, 0, slamR, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      for (let p = 0; p < 3; p++) {
+        const a = seed + p * 2.09;
+        const drift = (0.28 + age * 0.22) * r;
+        const px = Math.cos(a) * drift;
+        const py = Math.sin(a) * drift * 0.76 - age * 5;
+        const pr = r * 0.45;
+        ctx.beginPath();
+        ctx.arc(px, py, pr, a - 0.7, a + 0.7);
+        ctx.stroke();
+      }
 
-      ctx.strokeStyle = flash ? PALETTE.amberBright : '#e35d6b';
-      ctx.lineWidth = 2.8;
-      ctx.beginPath();
-      ctx.arc(0, 0, slamR, 0, Math.PI * 2);
-      ctx.stroke();
+      // 4. Tiny drifting & rising spore specks scattering outward as the cloud fades
+      for (let s = 0; s < 5; s++) {
+        const sa = seed * 1.9 + s * 1.28 + time * (0.7 + (s % 2) * 0.4);
+        const sDist = r * (0.25 + (s % 3) * 0.24 + age * 0.38);
+        const sx = Math.cos(sa) * sDist;
+        const sy = Math.sin(sa) * sDist * 0.75 - age * (10 + s * 3);
+        const sr = (1.6 + (s % 3) * 0.85) * (0.45 + 0.55 * ratio);
+
+        ctx.globalAlpha = 0.86 * fade;
+        ctx.fillStyle = s % 2 === 0 ? '#b7f56e' : '#e0c6ff';
+        ctx.strokeStyle = PALETTE.outline;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
 
       ctx.restore();
     }
   }
 
-  private drawBossChests(
+  private drawLootChests(
     ctx: CanvasRenderingContext2D,
     camera: Camera,
-    chests: BossLootChest[],
+    chests: LootChest[],
     time: number
   ): void {
-    const sprite = spriteAtlas.getBossChest();
+    const sprite = spriteAtlas.getLootChest();
     for (let i = 0; i < chests.length; i++) {
       const ch = chests[i];
       if (ch.opened || !camera.isPointVisible(ch.x, ch.y, 72)) continue;
@@ -1866,10 +1934,10 @@ export class RenderSystem {
       ctx.ellipse(0, 15, 24, 10, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Boss loot chest sprite
+      // Elite loot crate sprite
       ctx.translate(0, bob - 10);
       if (sprite) {
-        const size = 66;
+        const size = 62;
         ctx.drawImage(sprite, -size * 0.5, -size * 0.5, size, size);
       } else {
         ctx.fillStyle = '#9c5c2e';
@@ -1884,13 +1952,13 @@ export class RenderSystem {
       // 2 tiny orbiting golden spore sparkles (flat circles with black ink)
       for (let s = 0; s < 2; s++) {
         const a = time * 2.8 + s * Math.PI;
-        const sx = Math.cos(a) * 30;
-        const sy = Math.sin(a) * 14 - 4;
+        const sx = Math.cos(a) * 28;
+        const sy = Math.sin(a) * 13 - 4;
         ctx.fillStyle = PALETTE.amberBright;
         ctx.strokeStyle = PALETTE.outline;
         ctx.lineWidth = 2.0;
         ctx.beginPath();
-        ctx.arc(sx, sy, 3.6, 0, Math.PI * 2);
+        ctx.arc(sx, sy, 3.4, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
@@ -1907,17 +1975,15 @@ export class RenderSystem {
   ): void {
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
-      const isChargerWindup = e.archetype === 'charger' && e.state === 'windup';
-      const isBossChargeWindup = e.archetype === 'boss_brood_queen' && e.state === 'boss_charge_windup';
-      if (!e.alive || (!isChargerWindup && !isBossChargeWindup)) continue;
+      if (!e.alive || e.archetype !== 'charger' || e.state !== 'windup') continue;
       if (!camera.isPointVisible(e.x, e.y, e.telegraphLength + 60)) continue;
 
       const angle = Math.atan2(e.telegraphDirY, e.telegraphDirX);
       const startX = e.radius + 14;
       const laneLen = Math.max(96, e.telegraphLength - startX * 0.45);
       const endX = startX + laneLen;
-      const halfW = isBossChargeWindup ? e.radius * 0.72 : e.radius * 0.6;
-      const tipLen = isBossChargeWindup ? 36 : 28;
+      const halfW = e.radius * 0.6;
+      const tipLen = 28;
       const prog = e.telegraphProgress;
       const fillEndX = startX + laneLen * prog;
       const pulseFast = prog > 0.72 && Math.floor(time * 22) % 2 === 0;
@@ -1949,20 +2015,16 @@ export class RenderSystem {
       traceArrowCorridor(endX);
       ctx.clip();
 
-      ctx.fillStyle = pulseFast
-        ? 'rgba(218, 90, 44, 0.58)'
-        : isBossChargeWindup
-          ? 'rgba(181, 52, 71, 0.48)'
-          : 'rgba(186, 46, 42, 0.42)';
+      ctx.fillStyle = pulseFast ? 'rgba(218, 90, 44, 0.58)' : 'rgba(186, 46, 42, 0.42)';
       ctx.fillRect(startX, -halfW - 2, Math.max(0, fillEndX - startX), halfW * 2 + 4);
 
       ctx.fillStyle = PALETTE.amberBright;
       ctx.fillRect(fillEndX - 3.5, -halfW - 2, 4.5, halfW * 2 + 4);
 
-      const spacing = isBossChargeWindup ? 48 : 42;
+      const spacing = 42;
       const scroll = (time * 130) % spacing;
       ctx.strokeStyle = pulseFast ? PALETTE.warmBone : PALETTE.amberBright;
-      ctx.lineWidth = isBossChargeWindup ? 3.2 : 2.6;
+      ctx.lineWidth = 2.6;
       for (let cx = startX + 14 + scroll; cx < endX - 18; cx += spacing) {
         ctx.beginPath();
         ctx.moveTo(cx - 8, -halfW * 0.5);
@@ -1974,12 +2036,12 @@ export class RenderSystem {
 
       traceArrowCorridor(endX);
       ctx.strokeStyle = PALETTE.outline;
-      ctx.lineWidth = isBossChargeWindup ? 5.6 : 4.8;
+      ctx.lineWidth = 4.8;
       ctx.stroke();
 
       traceArrowCorridor(endX);
       ctx.strokeStyle = pulseFast ? PALETTE.amberBright : '#d9483b';
-      ctx.lineWidth = isBossChargeWindup ? 2.6 : 2.2;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
 
       ctx.restore();
@@ -2338,51 +2400,36 @@ export class RenderSystem {
       ctx.fill();
     } else {
       const shadowY =
-        e.archetype === 'boss_brood_queen'
-          ? 43.0
-          : e.archetype === 'charger'
-            ? 26.5
-            : e.archetype === 'spitter'
-              ? 20.5
-              : e.archetype === 'burrower'
-                ? 19.5
-                : 17.5;
-      ctx.fillStyle = e.isBoss ? 'rgba(11, 10, 12, 0.44)' : 'rgba(11, 10, 12, 0.34)';
+        e.archetype === 'charger'
+          ? 26.5
+          : e.archetype === 'spitter'
+            ? 20.5
+            : e.archetype === 'burrower'
+              ? 19.5
+              : 17.5;
+      ctx.fillStyle = 'rgba(11, 10, 12, 0.34)';
       ctx.beginPath();
-      ctx.ellipse(
-        0,
-        shadowY,
-        e.isBoss ? e.radius * 1.28 : e.radius * 1.15,
-        e.isBoss ? e.radius * 0.48 : e.radius * 0.44,
-        0,
-        0,
-        Math.PI * 2
-      );
+      ctx.ellipse(0, shadowY, e.radius * 1.15, e.radius * 0.44, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
     if (
       (e.archetype === 'charger' && e.state === 'windup') ||
-      (e.archetype === 'drone' && e.state === 'prime') ||
-      (e.archetype === 'boss_brood_queen' &&
-        (e.state === 'boss_charge_windup' || e.state === 'boss_slam_windup'))
+      (e.archetype === 'drone' && e.state === 'prime')
     ) {
       const jitter =
         e.archetype === 'drone'
           ? 2.2 + e.primeProgress * 4.0
-          : e.archetype === 'boss_brood_queen'
-            ? 2.2 + Math.max(e.telegraphProgress, e.bossSlamProgress) * 4.2
-            : 1.5 + e.telegraphProgress * 3.2;
+          : 1.5 + e.telegraphProgress * 3.2;
       ctx.translate(Math.sin(time * 80 + e.id) * jitter * 0.5, Math.cos(time * 74 + e.id) * jitter * 0.5);
     }
 
     // Zero runtime offscreen buffer! Uses pre-baked white-flash sprite directly when flash === true
     drawCartoonEnemyLocal(ctx, e, time, flash);
 
-    // Boss uses the wide top HUD Boss Bar instead of a tiny floating bar
-    if (!e.isBoss && e.hp < e.maxHp && e.archetype !== 'swarmer' && e.state !== 'prime') {
-      const bw = e.radius * 1.9;
-      const bh = 6;
+    if (e.hp < e.maxHp && (e.eliteKind !== null || e.archetype !== 'swarmer') && e.state !== 'prime') {
+      const bw = e.radius * (e.eliteKind ? 2.1 : 1.9);
+      const bh = e.eliteKind ? 7 : 6;
       const bx = -bw * 0.5;
       const by = e.isFlying ? -e.radius - 42 : -e.radius - 20;
       ctx.fillStyle = PALETTE.outline;
@@ -2391,7 +2438,7 @@ export class RenderSystem {
       ctx.fill();
       ctx.fillStyle = PALETTE.charcoalPurple;
       ctx.fillRect(bx, by, bw, bh);
-      ctx.fillStyle = PALETTE.fungalCrimson;
+      ctx.fillStyle = e.eliteKind ? PALETTE.amberBright : PALETTE.fungalCrimson;
       ctx.fillRect(bx, by, bw * clamp(e.hp / e.maxHp, 0, 1), bh);
     }
 
@@ -2414,13 +2461,13 @@ export class RenderSystem {
       Math.floor(time * 22) % 2 === 0;
     const isStealthed = !isClone && player.isStealthed;
 
-    // 1. Weapons behind the player (hidden when downed)
+    // 1. Weapons behind the player (sorted by smooth spring-follow orbitY, hidden when downed)
     if (!player.downed) {
       ctx.save();
       if (isClone) ctx.globalAlpha = 0.72;
       for (let i = 0; i < player.weapons.length; i++) {
         const w = player.weapons[i];
-        if (w.slotY < player.y - 2) {
+        if (w.orbitY < player.y - 2) {
           drawCartoonWeapon(ctx, w, player, time);
         }
       }
@@ -2525,7 +2572,7 @@ export class RenderSystem {
       if (isClone) ctx.globalAlpha = 0.72;
       for (let i = 0; i < player.weapons.length; i++) {
         const w = player.weapons[i];
-        if (w.slotY >= player.y - 2) {
+        if (w.orbitY >= player.y - 2) {
           drawCartoonWeapon(ctx, w, player, time);
         }
       }

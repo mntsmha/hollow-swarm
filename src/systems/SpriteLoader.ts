@@ -9,7 +9,6 @@ const ENEMY_SPRITE_URLS: Record<EnemyArchetypeId, string> = {
   burrower: `./assets/sprites/enemy_burrower.png?${SPRITE_VERSION}`,
   flyer: `./assets/sprites/enemy_flyer.png?${SPRITE_VERSION}`,
   drone: `./assets/sprites/enemy_drone.png?${SPRITE_VERSION}`,
-  boss_brood_queen: `./assets/sprites/boss_brood_queen.png?${SPRITE_VERSION}`,
 };
 
 const HERO_SPRITE_URLS: Partial<Record<HeroId, string>> = {
@@ -39,7 +38,7 @@ const UPGRADE_SPRITE_URLS: Record<UpgradeId, string> = {
   reach_boost: `./assets/sprites/upgrade_reach_boost.png?${SPRITE_VERSION}`,
 };
 
-const BOSS_CHEST_URL = `./assets/sprites/boss_chest.png?${SPRITE_VERSION}`;
+const LOOT_CHEST_URL = `./assets/sprites/boss_chest.png?${SPRITE_VERSION}`;
 
 export function getWeaponSpriteUrl(id: WeaponId): string {
   return WEAPON_SPRITE_URLS[id];
@@ -52,9 +51,9 @@ export function getUpgradeSpriteUrl(id: UpgradeId): string {
 export type SpriteSource = HTMLImageElement | HTMLCanvasElement;
 
 /**
- * Preloads and caches all real 2D PNG sprites (enemies, Wave 5 Brood Queen, new Heroes,
- * Boss Loot Chest, weapons, shop upgrade icons) and PRE-BAKES offscreen canvases once at load time:
- * 1. Solid #FFFFFF Hit-Flash silhouettes for every enemy, boss, and sprite hero (zero runtime allocation!).
+ * Preloads and caches all real 2D PNG sprites (enemies, Heroes, Elite Loot Chest,
+ * weapons, shop upgrade icons) and PRE-BAKES offscreen canvases once at load time:
+ * 1. Solid #FFFFFF Hit-Flash silhouettes for every enemy and sprite hero (zero runtime allocation!).
  * 2. Spectral cyan clone tint for sprite heroes when Battle Clone power-up triggers!
  * 3. Crimson/dark-red pre-baked tint for Kamikaze Drone.
  */
@@ -67,7 +66,7 @@ export class SpriteAtlas {
   private readonly heroCloneTint = new Map<HeroId, HTMLCanvasElement>();
   private readonly weaponImages = new Map<WeaponId, HTMLImageElement>();
   private readonly upgradeImages = new Map<UpgradeId, HTMLImageElement>();
-  private readonly bossChestImg: HTMLImageElement;
+  private readonly lootChestImg: HTMLImageElement;
 
   constructor() {
     (Object.keys(ENEMY_SPRITE_URLS) as EnemyArchetypeId[]).forEach((id) => {
@@ -90,7 +89,7 @@ export class SpriteAtlas {
     (Object.keys(UPGRADE_SPRITE_URLS) as UpgradeId[]).forEach((id) => {
       this.upgradeImages.set(id, this.loadImage(UPGRADE_SPRITE_URLS[id]));
     });
-    this.bossChestImg = this.loadImage(BOSS_CHEST_URL);
+    this.lootChestImg = this.loadImage(LOOT_CHEST_URL);
   }
 
   private loadImage(url: string, onLoad?: () => void): HTMLImageElement {
@@ -147,9 +146,8 @@ export class SpriteAtlas {
   }
 
   private prebakeEnemyVariants(id: EnemyArchetypeId, img: HTMLImageElement): void {
-    const maxDim = id === 'boss_brood_queen' ? 256 : 160;
-    const w = Math.min(maxDim, Math.max(64, img.naturalWidth));
-    const h = Math.min(maxDim, Math.max(64, img.naturalHeight));
+    const w = Math.min(160, Math.max(64, img.naturalWidth));
+    const h = Math.min(160, Math.max(64, img.naturalHeight));
 
     this.enemyWhiteFlash.set(id, this.bakeSolidSilhouette(img, w, h, '#ffffff'));
 
@@ -263,9 +261,9 @@ export class SpriteAtlas {
     return null;
   }
 
-  public getBossChest(): HTMLImageElement | null {
-    if (!this.bossChestImg.complete || this.bossChestImg.naturalWidth === 0) return null;
-    return this.bossChestImg;
+  public getLootChest(): HTMLImageElement | null {
+    if (!this.lootChestImg.complete || this.lootChestImg.naturalWidth === 0) return null;
+    return this.lootChestImg;
   }
 
   public getWeapon(id: WeaponId): HTMLImageElement | null {

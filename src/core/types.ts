@@ -87,8 +87,7 @@ export type EnemyArchetypeId =
   | 'spitter'
   | 'burrower'
   | 'flyer'
-  | 'drone'
-  | 'boss_brood_queen';
+  | 'drone';
 
 export type EnemyBehaviorState =
   | 'chase'
@@ -100,17 +99,7 @@ export type EnemyBehaviorState =
   | 'burrow_dive'
   | 'burrowed'
   | 'burrow_warn'
-  | 'prime'
-  | 'boss_charge_windup'
-  | 'boss_charge'
-  | 'boss_volley_windup'
-  | 'boss_slam_windup'
-  | 'boss_entrance'
-  | 'boss_phase_transition'
-  | 'boss_tunnel_dive'
-  | 'boss_tunnel'
-  | 'boss_tunnel_warn'
-  | 'boss_drone_windup';
+  | 'prime';
 
 export type WeaponKind = 'melee' | 'ranged';
 
@@ -195,12 +184,22 @@ export interface WeaponInstance {
   animDuration: number;
   attackAngle: number;
   attackReach: number;
+  attackTargetDist: number;
+  attackStartX: number;
+  attackStartY: number;
+  attackStartAngle: number;
   sweepDir: 1 | -1;
   recoil: number; // 0..1 kickback for ranged weapons
+  recoilVel: number;
+  muzzleFlashTimer: number;
   hitEnemyIds: Set<number>;
   slotX: number;
   slotY: number;
   slotAngle: number;
+  orbitX: number;
+  orbitY: number;
+  orbitVx: number;
+  orbitVy: number;
 }
 
 export interface EnemyDefinition {
@@ -215,7 +214,6 @@ export interface EnemyDefinition {
   xpTier: 'small' | 'medium' | 'large';
   knockbackResist: number;
   isFlying?: boolean;
-  isBoss?: boolean;
   bodyColor: string;
   highlightColor: string;
   shadeColor: string;
@@ -345,7 +343,7 @@ export interface WaveDefinition {
   arenaScale: number;
   hpMultiplier: number;
   speedMultiplier: number;
-  isBossWave?: boolean;
+  isChallengeWave?: boolean;
   caps: WaveLiveCaps;
   hazards?: WaveHazardConfig;
   beats: WaveBeat[];
@@ -363,7 +361,7 @@ export interface PendingBurrow {
   seed: number;
 }
 
-export interface BossLootChest {
+export interface LootChest {
   id: number;
   x: number;
   y: number;
@@ -432,15 +430,6 @@ export interface TeammateHudSnapshot {
   heroId: HeroId;
 }
 
-export interface BossHudSnapshot {
-  hp: number;
-  maxHp: number;
-  tier: number;
-  phase?: number;
-  armorBroken?: boolean;
-  enraged?: boolean;
-}
-
 export interface RunStats {
   wave: number;
   kills: number;
@@ -452,7 +441,7 @@ export interface RunStats {
   weapons: { weaponId: WeaponId; tier: number }[];
   isCoop?: boolean;
   heroId: HeroId;
-  bossesDefeated: number;
+  elitesDefeated: number;
   goldenSporesEarned: number;
   totalGoldenSpores: number;
 }
@@ -466,8 +455,7 @@ export interface HudSnapshot {
   wave: number;
   waveTimeRemaining: number;
   waveDuration: number;
-  isBossWave: boolean;
-  boss: BossHudSnapshot | null;
+  isChallengeWave: boolean;
   kills: number;
   shards: number;
   dashCooldownRatio: number;

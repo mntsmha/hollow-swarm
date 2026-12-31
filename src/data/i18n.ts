@@ -111,9 +111,6 @@ export interface TranslationBundle {
     statusAria: string;
     level: (lvl: number) => string;
     wave: (w: number) => string;
-    bossWaveTag: string;
-    bossName: string;
-    bossTierLabel: (tier: number) => string;
     pauseAria: string;
     muteAria: string;
     fullscreenAria: string;
@@ -121,7 +118,7 @@ export interface TranslationBundle {
     shardsTitle: string;
     killsTitle: string;
     reviveSaved: string;
-    bossChestToast: (shards: number, spores: number) => string;
+    lootChestToast: (shards: number, spores: number) => string;
   };
   shop: {
     aria: string;
@@ -138,7 +135,7 @@ export interface TranslationBundle {
     notEnough: (cost: number) => string;
     reroll: (cost: number) => string;
     nextWave: (nextW: number) => string;
-    bossNextWave: (nextW: number) => string;
+    challengeNextWave: (nextW: number) => string;
     ready: string;
     readyWaiting: string;
     friendReady: string;
@@ -166,7 +163,7 @@ export interface TranslationBundle {
     statLevel: string;
     sporesEarned: string;
     sporesTotal: string;
-    bossesDefeated: string;
+    elitesDefeated: string;
     retry: string;
     backToMenu: string;
     waitingHostRestart: string;
@@ -302,9 +299,6 @@ const AR: TranslationBundle = {
     statusAria: 'الحالة',
     level: (lvl) => `مستوى ${lvl}`,
     wave: (w) => `الموجة ${w}`,
-    bossWaveTag: 'زعيم',
-    bossName: 'ملكة الخنافس المدرّعة',
-    bossTierLabel: (tier) => (tier > 1 ? `ملكة الخنافس المدرّعة ×${tier}` : 'ملكة الخنافس المدرّعة'),
     pauseAria: 'إيقاف مؤقت',
     muteAria: 'الصوت',
     fullscreenAria: 'ملء الشاشة',
@@ -312,7 +306,7 @@ const AR: TranslationBundle = {
     shardsTitle: 'الشظايا',
     killsTitle: 'القتل',
     reviveSaved: 'إحياء!',
-    bossChestToast: (shards, spores) => `+${shards} شظايا  +${spores} أبواغ`,
+    lootChestToast: (shards, spores) => `+${shards} شظايا  +${spores} أبواغ`,
   },
   shop: {
     aria: 'اختيار سلاح أو ترقية',
@@ -329,7 +323,7 @@ const AR: TranslationBundle = {
     notEnough: (cost) => `تحتاج ${cost}`,
     reroll: (cost) => `تبديل (${cost})`,
     nextWave: (nextW) => `الموجة ${nextW}`,
-    bossNextWave: (nextW) => `موجة الزعيم ${nextW}`,
+    challengeNextWave: (nextW) => `موجة التحدي ${nextW}`,
     ready: 'جاهز',
     readyWaiting: 'جاهز — بانتظار الصديق...',
     friendReady: 'الصديق جاهز!',
@@ -357,7 +351,7 @@ const AR: TranslationBundle = {
     statLevel: 'المستوى',
     sporesEarned: 'الأبواغ الذهبية المكتسبة',
     sporesTotal: 'الرصيد الإجمالي',
-    bossesDefeated: 'الزعماء المهزومون',
+    elitesDefeated: 'النخبة المهزومة',
     retry: 'إعادة اللعب',
     backToMenu: 'القائمة الرئيسية',
     waitingHostRestart: 'في انتظار المضيف...',
@@ -376,7 +370,6 @@ const AR: TranslationBundle = {
     burrower: 'نملة الأنفاق',
     flyer: 'دبور الجمر',
     drone: 'الدرون المفخّخ',
-    boss_brood_queen: 'ملكة الخنافس المدرّعة',
   },
   elites: {
     shielded: 'نخبة مدرّعة',
@@ -390,12 +383,12 @@ const AR: TranslationBundle = {
     pits: 'الحُفر الخطرة',
   },
   biomes: {
-    fungal: 'الأعماق الفطرية',
-    ember: 'أعماق الجمر',
-    venom: 'أعماق السم',
+    fungal: 'الكهف الترابي',
+    ember: 'أعماق الجمر البركاني',
+    venom: 'أعماق السم الزمردي',
   },
   weapons: {
-    mushroom_spear: 'عصا فطرية',
+    mushroom_spear: 'رمح فطري',
     bone_scythe: 'منجل عظمي',
     fast_claw: 'مخلب سريع',
     ember_launcher: 'قاذف جمر',
@@ -406,12 +399,12 @@ const AR: TranslationBundle = {
     damage: (n) => `الضرر: ${n}`,
     cooldown: (s) => `التهدئة: ${s} ث`,
     range: (r) => `المدى: ${r}`,
-    thrust: 'طعنة مستقيمة',
+    thrust: 'طعنة مستقيمة سريعة',
     sweep: 'قوس عريض + دفع قوي',
-    slash: 'هجوم قريب سريع جداً',
-    ember: 'كرات جمر متفجرة',
-    venom: 'انفجار سم مساحي',
-    spine: 'شوكات سريعة ودقيقة',
+    slash: 'ضربات متسارعة قريبة',
+    ember: 'طلقات جمر متفجرة',
+    venom: 'طلقات سم مساحية',
+    spine: 'طلقات متسارعة ودقيقة',
   },
   upgrades: {
     attack_speed: {
@@ -635,9 +628,6 @@ const EN: TranslationBundle = {
     statusAria: 'Status',
     level: (lvl) => `Lv ${lvl}`,
     wave: (w) => `Wave ${w}`,
-    bossWaveTag: 'BOSS',
-    bossName: 'BROOD QUEEN',
-    bossTierLabel: (tier) => (tier > 1 ? `BROOD QUEEN ×${tier}` : 'BROOD QUEEN'),
     pauseAria: 'Pause',
     muteAria: 'Sound',
     fullscreenAria: 'Fullscreen',
@@ -645,7 +635,7 @@ const EN: TranslationBundle = {
     shardsTitle: 'Shards',
     killsTitle: 'Kills',
     reviveSaved: 'REVIVED!',
-    bossChestToast: (shards, spores) => `+${shards} Shards  +${spores} Spores`,
+    lootChestToast: (shards, spores) => `+${shards} Shards  +${spores} Spores`,
   },
   shop: {
     aria: 'Shop',
@@ -662,7 +652,7 @@ const EN: TranslationBundle = {
     notEnough: (cost) => `Need ${cost}`,
     reroll: (cost) => `Reroll (${cost})`,
     nextWave: (nextW) => `Wave ${nextW}`,
-    bossNextWave: (nextW) => `Boss Wave ${nextW}`,
+    challengeNextWave: (nextW) => `Challenge Wave ${nextW}`,
     ready: 'Ready',
     readyWaiting: 'Ready — Waiting...',
     friendReady: 'Friend Ready!',
@@ -690,7 +680,7 @@ const EN: TranslationBundle = {
     statLevel: 'Level',
     sporesEarned: 'Golden Spores Earned',
     sporesTotal: 'Total Balance',
-    bossesDefeated: 'Bosses Slain',
+    elitesDefeated: 'Elites Defeated',
     retry: 'Play Again',
     backToMenu: 'Main Menu',
     waitingHostRestart: 'Waiting for Host...',
@@ -709,7 +699,6 @@ const EN: TranslationBundle = {
     burrower: 'Tunnel Burrower',
     flyer: 'Ember Flyer',
     drone: 'Blast Drone',
-    boss_brood_queen: 'Brood Queen',
   },
   elites: {
     shielded: 'Shielded Elite',
@@ -723,9 +712,9 @@ const EN: TranslationBundle = {
     pits: 'Hazard Pits',
   },
   biomes: {
-    fungal: 'Fungal Depths',
-    ember: 'Ember Depths',
-    venom: 'Venom Depths',
+    fungal: 'Earthen Cave',
+    ember: 'Volcanic Ember Depths',
+    venom: 'Emerald Venom Depths',
   },
   weapons: {
     mushroom_spear: 'Shroom Spear',
@@ -739,12 +728,12 @@ const EN: TranslationBundle = {
     damage: (n) => `Damage: ${n}`,
     cooldown: (s) => `Cooldown: ${s}s`,
     range: (r) => `Range: ${r}`,
-    thrust: 'Piercing straight thrust',
+    thrust: 'Fast piercing thrust',
     sweep: 'Wide arc + heavy knockback',
-    slash: 'Ultra-fast close slash',
-    ember: 'Explosive ember blasts',
-    venom: 'Splash venom burst',
-    spine: 'Rapid sharp bone darts',
+    slash: 'Rapid close strikes',
+    ember: 'Explosive ember shots',
+    venom: 'Splash venom shots',
+    spine: 'Rapid precise darts',
   },
   upgrades: {
     attack_speed: {

@@ -5,10 +5,9 @@ const V = 'v09';
 export const ASSET_URLS = {
   menuEmblem: `./assets/sprites/menu_emblem.png?${V}`,
   goldenSpore: `./assets/sprites/golden_spore.png?${V}`,
-  bossChest: `./assets/sprites/boss_chest.png?${V}`,
+  lootChest: `./assets/sprites/boss_chest.png?${V}`,
   heroArmored: `./assets/sprites/hero_armored_shroom.png?${V}`,
   heroSwift: `./assets/sprites/hero_swift_spore.png?${V}`,
-  bossQueen: `./assets/sprites/boss_brood_queen.png?${V}`,
 } as const;
 
 export function getGoldenSporeImg(cls = 'spore-coin-img'): string {
@@ -105,6 +104,5 @@ export const UI_SVG = {
   sfx: `<svg class="set-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9 H8.5 L14 4.5 V19.5 L8.5 15 H4 Z" fill="#f0e6d2" stroke="#0b0a0c" stroke-width="2.4" stroke-linejoin="round"/><path d="M17.2 8.5 C19.2 10.3 19.2 13.7 17.2 15.5" fill="none" stroke="#f2cf7e" stroke-width="2.6" stroke-linecap="round"/></svg>`,
   joystick: `<svg class="set-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="#2b262f" stroke="#0b0a0c" stroke-width="2.6"/><circle cx="12" cy="12" r="4" fill="#d4922a" stroke="#0b0a0c" stroke-width="2.4"/></svg>`,
   touchSize: `<svg class="set-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" fill="#2b262f" stroke="#0b0a0c" stroke-width="2.5"/><path d="M8 16 L16 8 M12 8 H16 V12 M12 16 H8 V12" fill="none" stroke="#f0e6d2" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  bossCrown: `<svg class="boss-crown-svg" viewBox="0 0 32 22" aria-hidden="true"><path d="M3 18 L5 6 L11.5 12 L16 3 L20.5 12 L27 6 L29 18 Z" fill="#f5a623" stroke="#0b0a0c" stroke-width="2.8" stroke-linejoin="round"/></svg>`,
   lock: `<svg class="lock-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11 V8 C8 5.5 9.8 4 12 4 C14.2 4 16 5.5 16 8 V11" fill="none" stroke="#f0e6d2" stroke-width="2.8" stroke-linecap="round"/><rect x="5.5" y="10.5" width="13" height="10" rx="2.5" fill="#d4922a" stroke="#0b0a0c" stroke-width="2.5"/></svg>`,
 } as const;

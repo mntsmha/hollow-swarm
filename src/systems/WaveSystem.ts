@@ -14,31 +14,29 @@ import { COOP_CONFIG, GAME_FEEL_CONFIG } from '../data/config';
 import { ENEMIES } from '../data/enemies';
 import { getWaveDefinition } from '../data/waves';
 import { Enemy } from '../entities/Enemy';
+import { ArenaSystem, SPAWN_SAFE_CLEARANCE } from './ArenaSystem';
 import { ParticleSystem } from './ParticleSystem';
 
 export interface WaveUpdateResult {
   waveCompleted: boolean;
   spawnsMarked: number;
   enemiesEmerged: number;
-  bossSpawnedNow: Enemy | null;
 }
 
 let nextBurrowId = 1;
 
 /**
- * Wave Director with crisp 0.8s pulsing red X spawn telegraphs,
- * strictly clamped inside the shrinking ArenaBounds so NO enemy ever spawns in walls!
- * Supports Wave 5, 10, 15... Brood Queen Boss waves + 2-Player Co-op scaling.
+ * Clean Fixed-Arena Wave Director (v1.1.1):
+ * - NO Boss waves! Waves 5, 10, 15... are high-intensity Tactical Elite Challenge waves.
+ * - Strict Safe Spawn Validation: EVERY red X spawn marker excludes volcanic/venom pools
+ *   and static rocks by at least 60px (retrying up to 20 times strictly in clean space!).
+ * - Supports 2-Player Co-op density & HP scaling cleanly.
  */
 export class WaveSystem {
   public currentWave = 1;
   public definition: WaveDefinition = getWaveDefinition(1);
   public timeRemaining = this.definition.duration;
   public readonly pendingBurrows: PendingBurrow[] = [];
-
-  public bossSpawned = false;
-  public bossDefeatedInWave = false;
-  private bossIntroTimer = 0.75;
 
   private isCoop = false;
   private beatIndex = 0;
@@ -51,10 +49,7 @@ export class WaveSystem {
     this.timeRemaining = this.definition.duration;
     this.pendingBurrows.length = 0;
     this.beatIndex = 0;
-    this.bossSpawned = false;
-    this.bossDefeatedInWave = false;
-    this.bossIntroTimer = this.definition.isBossWave ? 0.75 : 0;
-    this.breatherTimer = this.definition.isBossWave ? 2.4 : isCoop ? 0.35 : 0.5;
+    this.breatherTimer = isCoop ? 0.35 : 0.5;
     return this.definition;
   }
 
@@ -62,71 +57,17 @@ export class WaveSystem {
     this.pendingBurrows.length = 0;
   }
 
-  public clampPendingBurrows(bounds: ArenaBounds): void {
+  public clampPendingBurrows(bounds: ArenaBounds, arena?: ArenaSystem): void {
     for (let i = 0; i < this.pendingBurrows.length; i++) {
       const b = this.pendingBurrows[i];
       const r = ENEMIES[b.archetype].radius + 20;
       b.x = clamp(b.x, bounds.left + r, bounds.right - r);
       b.y = clamp(b.y, bounds.top + r, bounds.bottom - r);
-    }
-  }
-
-  /**
-   * Telegraphs 3-4 small Swarmer brood around the Brood Queen's Seismic Slam impact!
-   */
-  public summonSwarmersAround(x: number, y: number, count: number, bounds: ArenaBounds): void {
-    const pad = 34;
-    const minX = bounds.left + pad;
-    const maxX = Math.max(minX, bounds.right - pad);
-    const minY = bounds.top + pad;
-    const maxY = Math.max(minY, bounds.bottom - pad);
-    const hpMult = this.definition.hpMultiplier * 0.85 * (this.isCoop ? COOP_CONFIG.enemyHpMultiplier : 1.0);
-    const baseAngle = Math.random() * Math.PI * 2;
-
-    for (let i = 0; i < count; i++) {
-      const a = baseAngle + (i / Math.max(1, count)) * Math.PI * 2 + randRange(-0.22, 0.22);
-      const d = randRange(82, 128);
-      this.pendingBurrows.push({
-        id: nextBurrowId++,
-        archetype: 'swarmer',
-        x: clamp(x + Math.cos(a) * d, minX, maxX),
-        y: clamp(y + Math.sin(a) * d, minY, maxY),
-        elapsed: 0,
-        duration: 0.58,
-        hpMultiplier: hpMult,
-        speedMultiplier: this.definition.speedMultiplier,
-        seed: Math.random() * Math.PI * 2,
-      });
-    }
-  }
-
-  /**
-   * Telegraphs 2-3 red Kamikaze Drones around the Boss!
-   * Smart counterplay: dashing them into the Boss breaks its armor (+25% dmg for 3s)!
-   */
-  public summonDronesAround(x: number, y: number, count: number, bounds: ArenaBounds): void {
-    const pad = 42;
-    const minX = bounds.left + pad;
-    const maxX = Math.max(minX, bounds.right - pad);
-    const minY = bounds.top + pad;
-    const maxY = Math.max(minY, bounds.bottom - pad);
-    const hpMult = this.definition.hpMultiplier * 0.8 * (this.isCoop ? COOP_CONFIG.enemyHpMultiplier : 1.0);
-    const baseAngle = Math.random() * Math.PI * 2;
-
-    for (let i = 0; i < count; i++) {
-      const a = baseAngle + (i / Math.max(1, count)) * Math.PI * 2 + randRange(-0.2, 0.2);
-      const d = randRange(115, 165);
-      this.pendingBurrows.push({
-        id: nextBurrowId++,
-        archetype: 'drone',
-        x: clamp(x + Math.cos(a) * d, minX, maxX),
-        y: clamp(y + Math.sin(a) * d, minY, maxY),
-        elapsed: 0,
-        duration: 0.62,
-        hpMultiplier: hpMult,
-        speedMultiplier: this.definition.speedMultiplier,
-        seed: Math.random() * Math.PI * 2,
-      });
+      if (arena && arena.isPointUnsafeForSpawn(b.x, b.y, SPAWN_SAFE_CLEARANCE)) {
+        const safe = arena.getSafeSpawnPoint(b.x, b.y, ENEMIES[b.archetype].radius, bounds, SPAWN_SAFE_CLEARANCE);
+        b.x = safe.x;
+        b.y = safe.y;
+      }
     }
   }
 
@@ -137,59 +78,17 @@ export class WaveSystem {
     enemies: Enemy[],
     particles: ParticleSystem,
     bounds: ArenaBounds,
-    bossPowerScale = 1
+    arena: ArenaSystem
   ): WaveUpdateResult {
-    const isBossWave = Boolean(this.definition.isBossWave);
-    if (!isBossWave) {
-      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
-      if (this.timeRemaining <= 0) {
-        this.pendingBurrows.length = 0;
-        return { waveCompleted: true, spawnsMarked: 0, enemiesEmerged: 0, bossSpawnedNow: null };
-      }
-    } else {
-      // Keep gentle elapsed display without force-ending before Brood Queen falls
-      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+    this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+    if (this.timeRemaining <= 0) {
+      this.pendingBurrows.length = 0;
+      return { waveCompleted: true, spawnsMarked: 0, enemiesEmerged: 0 };
     }
 
-    this.clampPendingBurrows(bounds);
+    this.clampPendingBurrows(bounds, arena);
 
-    let bossSpawnedNow: Enemy | null = null;
-    if (isBossWave && !this.bossSpawned) {
-      this.bossIntroTimer -= dt;
-      if (this.bossIntroTimer <= 0) {
-        this.bossSpawned = true;
-        const pad = ENEMIES.boss_brood_queen.radius + 44;
-        const cx = (bounds.left + bounds.right) * 0.5;
-        const cy = (bounds.top + bounds.bottom) * 0.5;
-        // Spawn safely away from player near upper/opposite arena interior
-        const awayA = Math.atan2(cy - playerY, cx - playerX);
-        const rawX =
-          Math.hypot(cx - playerX, cy - playerY) > 160
-            ? cx
-            : playerX + Math.cos(awayA) * 260;
-        const rawY =
-          Math.hypot(cx - playerX, cy - playerY) > 160
-            ? Math.max(bounds.top + pad + 20, cy - 110)
-            : playerY + Math.sin(awayA) * 220;
-        const sx = clamp(rawX, bounds.left + pad, bounds.right - pad);
-        const sy = clamp(rawY, bounds.top + pad, bounds.bottom - pad);
-
-        const boss = new Enemy(
-          'boss_brood_queen',
-          sx,
-          sy,
-          1,
-          1,
-          playerX,
-          this.currentWave,
-          this.isCoop,
-          bossPowerScale
-        );
-        enemies.push(boss);
-        particles.spawnBossSlamBurst(sx, sy, 132);
-        bossSpawnedNow = boss;
-      }
-    }
+    const isChallengeWave = Boolean(this.definition.isChallengeWave);
 
     let enemiesEmerged = 0;
     for (let i = this.pendingBurrows.length - 1; i >= 0; i--) {
@@ -198,8 +97,14 @@ export class WaveSystem {
 
       if (burrow.elapsed >= burrow.duration) {
         const r = ENEMIES[burrow.archetype].radius + 4;
-        const sx = clamp(burrow.x, bounds.left + r, bounds.right - r);
-        const sy = clamp(burrow.y, bounds.top + r, bounds.bottom - r);
+        let sx = clamp(burrow.x, bounds.left + r, bounds.right - r);
+        let sy = clamp(burrow.y, bounds.top + r, bounds.bottom - r);
+        if (arena.isPointUnsafeForSpawn(sx, sy, SPAWN_SAFE_CLEARANCE)) {
+          const safe = arena.getSafeSpawnPoint(sx, sy, r, bounds, SPAWN_SAFE_CLEARANCE);
+          sx = safe.x;
+          sy = safe.y;
+        }
+
         const enemy = new Enemy(
           burrow.archetype,
           sx,
@@ -209,14 +114,28 @@ export class WaveSystem {
           playerX,
           this.currentWave
         );
-        // v1.1 Tactical Elites (1-2 active starting Wave 3+ on non-boss waves)
-        if (this.currentWave >= 3 && !isBossWave && burrow.archetype !== 'drone' && burrow.archetype !== 'burrower') {
+
+        // Tactical Elites starting Wave 3+ (heightened on Challenge Waves 5, 10, 15...)
+        if (
+          this.currentWave >= 3 &&
+          burrow.archetype !== 'drone' &&
+          burrow.archetype !== 'burrower'
+        ) {
           let activeElites = 0;
           for (let k = 0; k < enemies.length; k++) {
             if (enemies[k].alive && enemies[k].eliteKind) activeElites += 1;
           }
-          const maxElites = this.currentWave >= 6 ? 2 : 1;
-          if (activeElites < maxElites && Math.random() < 0.35) {
+          const baseMaxElites = isChallengeWave
+            ? this.currentWave >= 10
+              ? 4
+              : 3
+            : this.currentWave >= 6
+              ? 2
+              : 1;
+          const maxElites = this.isCoop ? baseMaxElites + 1 : baseMaxElites;
+          const eliteChance = isChallengeWave ? 0.62 : 0.35;
+
+          if (activeElites < maxElites && Math.random() < eliteChance) {
             const roll = Math.random();
             if (burrow.archetype === 'charger' || roll < 0.38) {
               enemy.promoteToElite('shielded');
@@ -227,6 +146,7 @@ export class WaveSystem {
             }
           }
         }
+
         enemies.push(enemy);
         particles.spawnSpawnPop(sx, sy, enemy.def.accentColor, enemy.radius);
         this.pendingBurrows.splice(i, 1);
@@ -234,15 +154,11 @@ export class WaveSystem {
       }
     }
 
-    // Stop spawning new escorts once Boss is defeated or non-boss wave is almost over
-    if (isBossWave && this.bossDefeatedInWave) {
-      return { waveCompleted: false, spawnsMarked: 0, enemiesEmerged, bossSpawnedNow };
-    }
-    if (!isBossWave && this.timeRemaining <= 1.4) {
-      return { waveCompleted: false, spawnsMarked: 0, enemiesEmerged, bossSpawnedNow };
+    if (this.timeRemaining <= 1.4) {
+      return { waveCompleted: false, spawnsMarked: 0, enemiesEmerged };
     }
 
-    if (!isBossWave && enemies.length === 0 && this.pendingBurrows.length === 0 && this.breatherTimer > 0.75) {
+    if (enemies.length === 0 && this.pendingBurrows.length === 0 && this.breatherTimer > 0.75) {
       this.breatherTimer = 0.75;
     }
 
@@ -251,7 +167,7 @@ export class WaveSystem {
 
     if (this.breatherTimer <= 0) {
       const beat = this.definition.beats[this.beatIndex % this.definition.beats.length];
-      spawnsMarked = this.dispatchFormationBeat(beat, playerX, playerY, enemies, bounds);
+      spawnsMarked = this.dispatchFormationBeat(beat, playerX, playerY, enemies, bounds, arena);
       this.beatIndex += 1;
 
       const rawBreather = clamp(beat.breatherAfter, 1.7, 3.8);
@@ -264,7 +180,7 @@ export class WaveSystem {
             : 1.25;
     }
 
-    return { waveCompleted: false, spawnsMarked, enemiesEmerged, bossSpawnedNow };
+    return { waveCompleted: false, spawnsMarked, enemiesEmerged };
   }
 
   private dispatchFormationBeat(
@@ -272,7 +188,8 @@ export class WaveSystem {
     playerX: number,
     playerY: number,
     enemies: Enemy[],
-    bounds: ArenaBounds
+    bounds: ArenaBounds,
+    arena: ArenaSystem
   ): number {
     const counts = this.countActiveAndPending(enemies);
     const baseCaps = this.definition.caps;
@@ -310,7 +227,7 @@ export class WaveSystem {
     if (requested.length === 0) return 0;
 
     const hpMult = this.definition.hpMultiplier * (this.isCoop ? COOP_CONFIG.enemyHpMultiplier : 1.0);
-    const spots = this.computeFormationPositions(beat.pattern, requested, playerX, playerY, bounds);
+    const spots = this.computeFormationPositions(beat.pattern, requested, playerX, playerY, bounds, arena);
     for (let i = 0; i < spots.length; i++) {
       const { archetype, pos } = spots[i];
       this.pendingBurrows.push({
@@ -371,14 +288,19 @@ export class WaveSystem {
     units: EnemyArchetypeId[],
     playerX: number,
     playerY: number,
-    bounds: ArenaBounds
+    bounds: ArenaBounds,
+    arena: ArenaSystem
   ): { archetype: EnemyArchetypeId; pos: Vec2 }[] {
     const result: { archetype: EnemyArchetypeId; pos: Vec2 }[] = [];
     const baseAngle = this.pickOpenDirection(playerX, playerY, bounds);
-    // Slightly scale desired spawn radius down as arena shrinks so spawns feel well-distributed
-    const distScale = clamp(bounds.scale + 0.14, 0.72, 1.0);
-
     const isRangedLike = (arch: EnemyArchetypeId) => arch === 'spitter' || arch === 'flyer';
+
+    const pushSafe = (rawX: number, rawY: number, arch: EnemyArchetypeId) => {
+      const pos = this.placeSafeSpot(rawX, rawY, playerX, playerY, arch, result, bounds, arena);
+      if (pos) {
+        result.push({ archetype: arch, pos });
+      }
+    };
 
     if (pattern === 'flank_pincer') {
       const half = Math.ceil(units.length / 2);
@@ -387,17 +309,12 @@ export class WaveSystem {
         const localIdx = idx < half ? idx : idx - half;
         const localCount = idx < half ? half : units.length - half;
         const fan = localCount > 1 ? (localIdx / (localCount - 1) - 0.5) * 0.78 : 0;
-        const d = (isRangedLike(arch) ? randRange(310, 390) : randRange(230, 305)) * distScale;
-        const pos = this.placeSafeSpot(
+        const d = isRangedLike(arch) ? randRange(310, 390) : randRange(230, 305);
+        pushSafe(
           playerX + Math.cos(baseAngle + side + fan) * d,
           playerY + Math.sin(baseAngle + side + fan) * d,
-          playerX,
-          playerY,
-          arch,
-          result,
-          bounds
+          arch
         );
-        result.push({ archetype: arch, pos });
       });
       return result;
     }
@@ -405,17 +322,8 @@ export class WaveSystem {
     if (pattern === 'encircle_ring') {
       units.forEach((arch, idx) => {
         const angle = baseAngle + (idx / units.length) * Math.PI * 2 + randRange(-0.14, 0.14);
-        const d = (isRangedLike(arch) ? randRange(320, 395) : randRange(250, 325)) * distScale;
-        const pos = this.placeSafeSpot(
-          playerX + Math.cos(angle) * d,
-          playerY + Math.sin(angle) * d,
-          playerX,
-          playerY,
-          arch,
-          result,
-          bounds
-        );
-        result.push({ archetype: arch, pos });
+        const d = isRangedLike(arch) ? randRange(320, 395) : randRange(250, 325);
+        pushSafe(playerX + Math.cos(angle) * d, playerY + Math.sin(angle) * d, arch);
       });
       return result;
     }
@@ -427,33 +335,15 @@ export class WaveSystem {
       ranged.forEach((arch, idx) => {
         const spread = ranged.length > 1 ? (idx / (ranged.length - 1) - 0.5) * 1.35 : 0;
         const angle = baseAngle + spread;
-        const d = randRange(315, 395) * distScale;
-        const pos = this.placeSafeSpot(
-          playerX + Math.cos(angle) * d,
-          playerY + Math.sin(angle) * d,
-          playerX,
-          playerY,
-          arch,
-          result,
-          bounds
-        );
-        result.push({ archetype: arch, pos });
+        const d = randRange(315, 395);
+        pushSafe(playerX + Math.cos(angle) * d, playerY + Math.sin(angle) * d, arch);
       });
 
       others.forEach((arch, idx) => {
         const spread = others.length > 1 ? (idx / (others.length - 1) - 0.5) * 1.15 : 0;
         const angle = baseAngle + spread;
-        const d = randRange(230, 300) * distScale;
-        const pos = this.placeSafeSpot(
-          playerX + Math.cos(angle) * d,
-          playerY + Math.sin(angle) * d,
-          playerX,
-          playerY,
-          arch,
-          result,
-          bounds
-        );
-        result.push({ archetype: arch, pos });
+        const d = randRange(230, 300);
+        pushSafe(playerX + Math.cos(angle) * d, playerY + Math.sin(angle) * d, arch);
       });
       return result;
     }
@@ -465,33 +355,15 @@ export class WaveSystem {
       chargers.forEach((arch, idx) => {
         const offset = chargers.length > 1 ? (idx === 0 ? -0.45 : 0.45) : 0;
         const angle = baseAngle + offset;
-        const d = randRange(280, 345) * distScale;
-        const pos = this.placeSafeSpot(
-          playerX + Math.cos(angle) * d,
-          playerY + Math.sin(angle) * d,
-          playerX,
-          playerY,
-          arch,
-          result,
-          bounds
-        );
-        result.push({ archetype: arch, pos });
+        const d = randRange(280, 345);
+        pushSafe(playerX + Math.cos(angle) * d, playerY + Math.sin(angle) * d, arch);
       });
 
       escorts.forEach((arch, idx) => {
         const fan = escorts.length > 1 ? (idx / (escorts.length - 1) - 0.5) * 1.25 : 0;
         const angle = baseAngle + fan + (isRangedLike(arch) ? Math.PI * 0.42 : 0);
-        const d = (isRangedLike(arch) ? randRange(315, 385) : randRange(235, 300)) * distScale;
-        const pos = this.placeSafeSpot(
-          playerX + Math.cos(angle) * d,
-          playerY + Math.sin(angle) * d,
-          playerX,
-          playerY,
-          arch,
-          result,
-          bounds
-        );
-        result.push({ archetype: arch, pos });
+        const d = isRangedLike(arch) ? randRange(315, 385) : randRange(235, 300);
+        pushSafe(playerX + Math.cos(angle) * d, playerY + Math.sin(angle) * d, arch);
       });
       return result;
     }
@@ -499,17 +371,8 @@ export class WaveSystem {
     units.forEach((arch, idx) => {
       const fan = units.length > 1 ? (idx / (units.length - 1) - 0.5) * 1.1 : 0;
       const angle = baseAngle + fan;
-      const d = randRange(235, 310) * distScale;
-      const pos = this.placeSafeSpot(
-        playerX + Math.cos(angle) * d,
-        playerY + Math.sin(angle) * d,
-        playerX,
-        playerY,
-        arch,
-        result,
-        bounds
-      );
-      result.push({ archetype: arch, pos });
+      const d = randRange(235, 310);
+      pushSafe(playerX + Math.cos(angle) * d, playerY + Math.sin(angle) * d, arch);
     });
 
     return result;
@@ -536,6 +399,11 @@ export class WaveSystem {
     return bestAngle;
   }
 
+  /**
+   * Strict Safe Spawn Validation:
+   * Rejects any point inside OR within 60px of any volcanic/venom pool or static rock,
+   * retrying up to 20 times strictly in clean open arena space.
+   */
   private placeSafeSpot(
     rawX: number,
     rawY: number,
@@ -543,14 +411,16 @@ export class WaveSystem {
     playerY: number,
     archetype: EnemyArchetypeId,
     existing: { archetype: EnemyArchetypeId; pos: Vec2 }[],
-    bounds: ArenaBounds
-  ): Vec2 {
+    bounds: ArenaBounds,
+    arena: ArenaSystem
+  ): Vec2 | null {
     const r = ENEMIES[archetype].radius;
-    const margin = r + 22;
+    const margin = r + 26;
     const minX = bounds.left + margin;
     const maxX = Math.max(minX, bounds.right - margin);
     const minY = bounds.top + margin;
     const maxY = Math.max(minY, bounds.bottom - margin);
+    const safeClearance = Math.max(SPAWN_SAFE_CLEARANCE, 60 + Math.round(r * 0.35));
 
     const baseMinPlayerDist =
       archetype === 'spitter' || archetype === 'flyer'
@@ -559,12 +429,34 @@ export class WaveSystem {
           ? 235
           : 175;
     const minPlayerDist = Math.min(baseMinPlayerDist, Math.min(bounds.width, bounds.height) * 0.34);
+    const minPlayerDistSq = minPlayerDist * minPlayerDist;
 
+    const isOverlapWithOthers = (cx: number, cy: number): boolean => {
+      for (let i = 0; i < existing.length; i++) {
+        if (distSq(cx, cy, existing[i].pos.x, existing[i].pos.y) < 58 * 58) {
+          return true;
+        }
+      }
+      for (let i = 0; i < this.pendingBurrows.length; i++) {
+        if (distSq(cx, cy, this.pendingBurrows[i].x, this.pendingBurrows[i].y) < 52 * 52) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const isValidCandidate = (cx: number, cy: number, checkSpacing: boolean): boolean => {
+      if (cx < minX || cx > maxX || cy < minY || cy > maxY) return false;
+      if (distSq(cx, cy, playerX, playerY) < minPlayerDistSq) return false;
+      if (arena.isPointUnsafeForSpawn(cx, cy, safeClearance)) return false;
+      if (checkSpacing && isOverlapWithOthers(cx, cy)) return false;
+      return true;
+    };
+
+    // Candidate 0: desired formation spot (pushed outside minPlayerDist if needed)
     let x = clamp(rawX, minX, maxX);
     let y = clamp(rawY, minY, maxY);
-
-    const dPlayer = Math.hypot(x - playerX, y - playerY);
-    if (dPlayer < minPlayerDist) {
+    if (distSq(x, y, playerX, playerY) < minPlayerDistSq) {
       const cx = (bounds.left + bounds.right) * 0.5;
       const cy = (bounds.top + bounds.bottom) * 0.5;
       const fallbackA =
@@ -575,21 +467,39 @@ export class WaveSystem {
       y = clamp(playerY + Math.sin(fallbackA) * minPlayerDist, minY, maxY);
     }
 
-    // Spread spawn markers further apart (58px) so freshly spawned packs never clump!
-    for (let attempt = 0; attempt < 8; attempt++) {
-      let overlaps = false;
-      for (let i = 0; i < existing.length; i++) {
-        if (distSq(x, y, existing[i].pos.x, existing[i].pos.y) < 58 * 58) {
-          overlaps = true;
-          break;
-        }
-      }
-      if (!overlaps) break;
-      const jitterA = Math.random() * Math.PI * 2;
-      x = clamp(x + Math.cos(jitterA) * 60, minX, maxX);
-      y = clamp(y + Math.sin(jitterA) * 60, minY, maxY);
+    if (isValidCandidate(x, y, true)) {
+      return { x, y };
     }
 
-    return { x, y };
+    // Up to 20 strict retries: first near desired spot, then cleanly across safe arena space
+    for (let attempt = 0; attempt < 20; attempt++) {
+      let cx: number;
+      let cy: number;
+      if (attempt < 7) {
+        const ang = Math.random() * Math.PI * 2;
+        const rad = 75 + attempt * 26;
+        cx = clamp(x + Math.cos(ang) * rad, minX, maxX);
+        cy = clamp(y + Math.sin(ang) * rad, minY, maxY);
+      } else {
+        cx = randRange(minX, maxX);
+        cy = randRange(minY, maxY);
+      }
+      if (isValidCandidate(cx, cy, attempt < 15)) {
+        return { x: cx, y: cy };
+      }
+    }
+
+    // Final deterministic clean fallback: scan safe positions without ever touching a pool/rock
+    const fallback = arena.getSafeSpawnPoint(
+      (bounds.left + bounds.right) * 0.5,
+      (bounds.top + bounds.bottom) * 0.5,
+      r,
+      bounds,
+      SPAWN_SAFE_CLEARANCE
+    );
+    if (!arena.isPointUnsafeForSpawn(fallback.x, fallback.y, SPAWN_SAFE_CLEARANCE)) {
+      return fallback;
+    }
+    return null;
   }
 }
