@@ -276,7 +276,7 @@ func get_navigation_next_point(from_pos: Vector2, to_pos: Vector2) -> Vector2:
 	if _nav_region == null:
 		return to_pos
 	var map_rid: RID = _nav_region.get_navigation_map()
-	if not map_rid.is_valid():
+	if not map_rid.is_valid() or NavigationServer2D.map_get_iteration_id(map_rid) == 0:
 		return to_pos
 	var path: PackedVector2Array = NavigationServer2D.map_get_path(map_rid, from_pos, to_pos, true)
 	if path.size() >= 2:
