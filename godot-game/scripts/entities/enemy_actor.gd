@@ -77,6 +77,20 @@ const CHARGER_LEGS: Array[Dictionary] = [
 	{"hx": 15.0, "hy": 13.0, "fx": 22.5, "fy": 27.2, "kbx": 3.6, "kl": 3.0, "ph": PI, "sx": 10.0, "ly": 6.8, "far": false},
 ]
 
+const SPITTER_LEGS: Array[Dictionary] = [
+	{"hx": -17.0, "hy": 8.5, "fx": -22.5, "fy": 19.0, "kbx": -2.8, "kl": 2.6, "ph": PI, "sx": 6.6, "ly": 4.8, "far": true},
+	{"hx": 6.0, "hy": 9.0, "fx": 11.5, "fy": 19.0, "kbx": 2.6, "kl": 2.6, "ph": 0.0, "sx": 6.6, "ly": 4.8, "far": true},
+	{"hx": -8.0, "hy": 9.8, "fx": -12.0, "fy": 21.2, "kbx": -2.0, "kl": 2.8, "ph": 0.0, "sx": 7.2, "ly": 5.4, "far": false},
+	{"hx": 13.0, "hy": 9.5, "fx": 19.5, "fy": 21.0, "kbx": 3.2, "kl": 2.8, "ph": PI, "sx": 7.2, "ly": 5.4, "far": false},
+]
+
+const BURROWER_LEGS: Array[Dictionary] = [
+	{"hx": -14.0, "hy": 8.5, "fx": -20.0, "fy": 18.0, "kbx": -3.0, "kl": 2.5, "ph": PI, "sx": 7.0, "ly": 5.0, "far": true},
+	{"hx": 6.0, "hy": 8.5, "fx": 11.5, "fy": 18.0, "kbx": 2.8, "kl": 2.5, "ph": 0.0, "sx": 7.0, "ly": 5.0, "far": true},
+	{"hx": -6.0, "hy": 9.5, "fx": -10.5, "fy": 20.0, "kbx": -2.2, "kl": 2.8, "ph": 0.0, "sx": 7.6, "ly": 5.6, "far": false},
+	{"hx": 12.0, "hy": 9.0, "fx": 18.0, "fy": 20.0, "kbx": 3.4, "kl": 2.8, "ph": PI, "sx": 7.6, "ly": 5.6, "far": false},
+]
+
 
 func configure(p_uid: int, p_archetype: String, start_pos: Vector2, hp_mult: float, speed_mult: float, p_wave: int, p_elite: String = "", p_golden: bool = false) -> void:
 	enemy_uid = p_uid
@@ -685,20 +699,24 @@ func _update_visual_nodes() -> void:
 	_body_pivot.scale = Vector2(sx * facing_sign, sy)
 
 	if _shader_mat != null:
-		_shader_mat.set_shader_parameter("flash_amount", 1.0 if hit_flash_timer > 0.0 else 0.0)
+		var flash_ratio: float = clampf(hit_flash_timer / maxf(0.001, GameConfig.HIT_FLASH_DURATION), 0.0, 1.0)
+		_shader_mat.set_shader_parameter("flash_amount", flash_ratio)
+		_shader_mat.set_shader_parameter("mix_amount", 0.48)
 
 
 func _draw() -> void:
 	if archetype == "burrower":
 		if state == "burrowed":
-			# Subtle moving dirt mound
-			draw_circle(Vector2.ZERO, 14.0, Color("#4a3423"))
-			draw_arc(Vector2.ZERO, 14.0, 0.0, TAU, 16, GameConfig.COL_OUTLINE, 3.0, true)
+			var vib: Vector2 = Vector2(sin(_anim_time * 52.0 + weave_seed) * 2.0, cos(_anim_time * 46.0 + weave_seed) * 1.5)
+			_draw_jagged_dirt_mound(vib, 16.0, 10.5)
 			return
 		if state == "burrow_warn":
-			var r: float = lerpf(16.0, 42.0, burrow_progress)
-			draw_circle(Vector2.ZERO, r, Color(0.85, 0.22, 0.25, 0.24))
-			draw_arc(Vector2.ZERO, r, 0.0, TAU, 24, GameConfig.COL_SPAWN_RED, 3.2, true)
+			var r: float = lerpf(18.0, 40.0, burrow_progress)
+			draw_circle(Vector2.ZERO, r, Color(0.85, 0.22, 0.25, 0.20))
+			draw_arc(Vector2.ZERO, r, 0.0, TAU, 24, GameConfig.COL_OUTLINE, 5.2, true)
+			draw_arc(Vector2.ZERO, r, 0.0, TAU, 24, GameConfig.COL_SPAWN_RED, 2.8, true)
+			var vib_w: Vector2 = Vector2(sin(_anim_time * 68.0 + weave_seed) * (2.5 + burrow_progress * 3.5), cos(_anim_time * 60.0 + weave_seed) * 2.2)
+			_draw_jagged_dirt_mound(vib_w, 18.0 + burrow_progress * 6.0, 12.0 + burrow_progress * 4.0)
 			return
 
 	# Ground drop shadow
@@ -740,15 +758,44 @@ func _draw() -> void:
 		draw_rect(Rect2(-bw * 0.5, by, bw * clampf(float(hp) / float(max_hp), 0.0, 1.0), 5.0), GameConfig.COL_FUNGAL_CRIMSON_HI, true)
 
 
+func _draw_jagged_dirt_mound(off: Vector2, rx: float, ry: float) -> void:
+	var mound: PackedVector2Array = PackedVector2Array([
+		off + Vector2(-rx, 3.5),
+		off + Vector2(-rx * 0.62, -ry * 0.85),
+		off + Vector2(-rx * 0.12, -ry * 0.45),
+		off + Vector2(rx * 0.22, -ry),
+		off + Vector2(rx * 0.72, -ry * 0.65),
+		off + Vector2(rx, 3.5),
+		off + Vector2(rx * 0.45, ry * 0.55),
+		off + Vector2(-rx * 0.45, ry * 0.55),
+	])
+	draw_colored_polygon(mound, Color("#5b412d"))
+	var hi: PackedVector2Array = PackedVector2Array([
+		off + Vector2(-rx * 0.48, -ry * 0.18),
+		off + Vector2(rx * 0.14, -ry * 0.74),
+		off + Vector2(rx * 0.46, -ry * 0.14),
+	])
+	draw_colored_polygon(hi, Color("#856347"))
+	var closed: PackedVector2Array = mound.duplicate()
+	closed.append(mound[0])
+	draw_polyline(closed, GameConfig.COL_OUTLINE, 3.2, true)
+
+
 func _draw_insect_legs() -> void:
-	var legs: Array[Dictionary] = CHARGER_LEGS if archetype == "charger" else SWARMER_LEGS
+	var legs: Array[Dictionary] = (
+		CHARGER_LEGS if archetype == "charger" else (
+			SPITTER_LEGS if archetype == "spitter" else (
+				BURROWER_LEGS if archetype == "burrower" else SWARMER_LEGS
+			)
+		)
+	)
 	var inner_w: float = 4.4 if archetype == "charger" else 3.1
 	var out_w: float = inner_w + 5.2
 	var far_col: Color = Color("#5c1120") if archetype == "charger" else (Color("#26343e") if archetype == "spitter" else (Color("#4a3015") if archetype == "burrower" else Color("#59230b")))
 	var near_col: Color = Color("#a8223a") if archetype == "charger" else (Color("#4a6273") if archetype == "spitter" else (Color("#96652f") if archetype == "burrower" else Color("#bf4d19")))
 	var stride_amp: float = clampf(move_speed_ratio, 0.0, 1.45)
 	var sc: float = 1.22 if elite_kind == "shielded" else (1.12 if elite_kind != "" else (0.76 if is_mini_splitter else 1.0))
-	var is_flash: bool = hit_flash_timer > 0.0
+	var flash_mix: float = 0.48 * clampf(hit_flash_timer / maxf(0.001, GameConfig.HIT_FLASH_DURATION), 0.0, 1.0)
 
 	for leg in legs:
 		var cyc: float = anim_phase * 1.4 + float(leg["ph"])
@@ -760,15 +807,15 @@ func _draw_insect_legs() -> void:
 		var knee: Vector2 = (hip + foot) * 0.5 + Vector2(float(leg["kbx"]) * facing_sign, -float(leg["kl"]) - lift_y * 0.3) * sc
 
 		var pts: PackedVector2Array = PackedVector2Array([hip, knee, foot])
-		draw_polyline(pts, Color.WHITE if is_flash else GameConfig.COL_OUTLINE, out_w, true)
-		if not is_flash:
-			draw_polyline(pts, far_col if bool(leg["far"]) else near_col, inner_w, true)
+		var leg_fill: Color = (far_col if bool(leg["far"]) else near_col).lerp(Color.WHITE, flash_mix)
+		draw_polyline(pts, GameConfig.COL_OUTLINE, out_w, true)
+		draw_polyline(pts, leg_fill, inner_w, true)
 
 
 func _draw_flapping_wings() -> void:
 	var is_drone: bool = archetype == "drone"
 	var hover_y: float = -19.0 - sin(_anim_time * 9.5 + weave_seed) * 4.0
-	var is_flash: bool = hit_flash_timer > 0.0
+	var flash_mix: float = 0.48 * clampf(hit_flash_timer / maxf(0.001, GameConfig.HIT_FLASH_DURATION), 0.0, 1.0)
 	for idx in range(2):
 		var flap: float = sin(wing_phase + (0.55 if idx == 0 else 0.0))
 		var root: Vector2 = Vector2((-3.0 if idx == 0 else 3.0) * facing_sign, hover_y - (13.0 if idx == 0 else 9.0))
@@ -777,7 +824,8 @@ func _draw_flapping_wings() -> void:
 			ang = PI - ang
 		var tip: Vector2 = root + Vector2(cos(ang), sin(ang)) * (22.0 if idx == 0 else 25.0)
 		var mid: Vector2 = (root + tip) * 0.5
-		var col: Color = Color.WHITE if is_flash else (Color(0.95, 0.42, 0.48, 0.85) if is_drone else Color(1.0, 0.90, 0.68, 0.85))
-		draw_line(root, tip, Color.WHITE if is_flash else GameConfig.COL_OUTLINE, 12.0, true)
+		var base_col: Color = Color(0.95, 0.42, 0.48, 0.85) if is_drone else Color(1.0, 0.90, 0.68, 0.85)
+		var col: Color = base_col.lerp(Color.WHITE, flash_mix)
+		draw_line(root, tip, GameConfig.COL_OUTLINE, 12.0, true)
 		draw_line(root, tip, col, 6.5, true)
 		draw_circle(mid, 5.2, col)

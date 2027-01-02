@@ -36,6 +36,7 @@ var cursed_deals: Array[String] = []
 var still_timer: float = 0.0
 var fortress_ratio: float = 0.0
 var perfect_dodge_window: float = 0.0
+var perfect_dodge_cooldown: float = 0.0
 var perfect_dodge_combo: int = 0
 var combo_decay_timer: float = 0.0
 var fury_buff_timer: float = 0.0
@@ -45,12 +46,13 @@ var stealth_timer: float = 0.0
 var shield_timer: float = 0.0
 var shield_hits: int = 0
 var clone_timer: float = 0.0
+var bomb_fx_timer: float = 0.0
 
 # Co-op Downed / Revive
 var downed: bool = false
 var revive_progress: float = 0.0
 
-# Locomotion & Procedural Feet Animation
+# Locomotion & Procedural Cartoon Legs Animation
 var facing_sign: float = 1.0
 var facing_angle: float = 0.0
 var look_angle: float = 0.0
@@ -59,6 +61,8 @@ var stride_amount: float = 0.0
 var is_moving: bool = false
 var _step_dust_timer: float = 0.0
 var _anim_time: float = 0.0
+var _prev_step_index: int = 0
+var _move_tilt: float = 0.0
 
 # Dash
 var is_dashing: bool = false
@@ -153,15 +157,16 @@ func _setup_hero_sprite() -> void:
 		_hero_sprite.visible = true
 		if tex != null:
 			var sz: Vector2 = tex.get_size()
-			var sc: float = 68.0 / maxf(1.0, maxf(sz.x, sz.y))
+			var sc: float = 72.0 / maxf(1.0, maxf(sz.x, sz.y))
 			_hero_sprite.scale = Vector2(sc, sc)
-		_hero_sprite.position = Vector2(0.0, -10.0)
+		_hero_sprite.position = Vector2(0.0, -11.0)
 	else:
 		_hero_sprite.visible = false
 
+	_hero_shader_mat.set_shader_parameter("mix_amount", 0.48)
 	if is_clone:
 		_hero_shader_mat.set_shader_parameter("tint_color", GameConfig.COL_CLONE_CYAN)
-		_hero_shader_mat.set_shader_parameter("tint_strength", 0.65)
+		_hero_shader_mat.set_shader_parameter("tint_strength", 0.58)
 	elif variant == "guest":
 		_hero_shader_mat.set_shader_parameter("tint_color", GameConfig.COL_P2_CAP_HI)
 		_hero_shader_mat.set_shader_parameter("tint_strength", 0.28)
@@ -375,7 +380,8 @@ func register_perfect_dodge() -> int:
 	perfect_dodge_combo += 1
 	combo_decay_timer = GameConfig.PERFECT_DODGE_COMBO_WINDOW
 	perfect_dodge_window = 0.0
-	trigger_squash(Vector2(1.30, 0.76), 0.22)
+	perfect_dodge_cooldown = GameConfig.PERFECT_DODGE_COOLDOWN
+	trigger_squash(Vector2(1.26, 0.78), 0.20)
 	return perfect_dodge_combo
 
 
@@ -386,7 +392,7 @@ func take_damage(amount: int) -> int:
 	var reduced: int = maxi(1, roundi(float(amount) * (1.0 - resist)))
 	hp = maxi(0, hp - reduced)
 	invuln_timer = GameConfig.PLAYER_POST_HIT_INVULN
-	hit_flash_timer = 0.11
+	hit_flash_timer = GameConfig.HIT_FLASH_DURATION
 	trigger_squash(Vector2(1.28, 0.74), 0.16)
 	return reduced
 
@@ -594,9 +600,12 @@ func try_dash(move_input: Vector2) -> bool:
 	if absf(dir.x) > 0.1:
 		facing_sign = 1.0 if dir.x >= 0.0 else -1.0
 	invuln_timer = maxf(invuln_timer, GameConfig.PLAYER_DASH_IFRAMES)
-	perfect_dodge_window = GameConfig.PLAYER_DASH_DURATION + 0.05
+	if perfect_dodge_cooldown <= 0.0:
+		perfect_dodge_window = GameConfig.PLAYER_DASH_DURATION + 0.05
+	else:
+		perfect_dodge_window = 0.0
 	dash_trail_timer = 0.0
-	trigger_squash(Vector2(1.26, 0.78), 0.18)
+	trigger_squash(Vector2(1.28, 0.76), 0.18)
 	dash_started.emit(self, dir)
 	return true
 
@@ -617,8 +626,12 @@ func step_actor(dt: float, move_input: Vector2) -> void:
 			shield_hits = 0
 	if clone_timer > 0.0:
 		clone_timer = maxf(0.0, clone_timer - dt)
+	if bomb_fx_timer > 0.0:
+		bomb_fx_timer = maxf(0.0, bomb_fx_timer - dt)
 	if perfect_dodge_window > 0.0:
 		perfect_dodge_window = maxf(0.0, perfect_dodge_window - dt)
+	if perfect_dodge_cooldown > 0.0:
+		perfect_dodge_cooldown = maxf(0.0, perfect_dodge_cooldown - dt)
 	if fury_buff_timer > 0.0:
 		fury_buff_timer = maxf(0.0, fury_buff_timer - dt)
 	if combo_decay_timer > 0.0:
@@ -629,6 +642,7 @@ func step_actor(dt: float, move_input: Vector2) -> void:
 	if downed:
 		velocity *= exp(-12.0 * dt)
 		stride_amount *= exp(-10.0 * dt)
+		_move_tilt = lerpf(_move_tilt, 0.0, 1.0 - exp(-10.0 * dt))
 		is_moving = false
 		update_weapon_slots(dt, false)
 		_update_visual_nodes()
@@ -664,6 +678,9 @@ func step_actor(dt: float, move_input: Vector2) -> void:
 	stride_amount = lerpf(stride_amount, target_stride, 1.0 - exp(-14.0 * dt))
 	is_moving = speed_mag > 22.0
 
+	var desired_tilt: float = clampf(velocity.x / maxf(1.0, get_move_speed()), -1.0, 1.0) * 0.11
+	_move_tilt = lerpf(_move_tilt, desired_tilt, 1.0 - exp(-12.0 * dt))
+
 	# Fortress Stance charge while standing still
 	if has_relic("fortress") and speed_mag < 24.0 and not is_dashing:
 		still_timer = minf(0.8, still_timer + dt)
@@ -673,11 +690,16 @@ func step_actor(dt: float, move_input: Vector2) -> void:
 		fortress_ratio = clampf(still_timer / 0.8, 0.0, 1.0)
 
 	if is_moving and not is_dashing:
-		walk_phase += (speed_mag / 22.0) * dt * PI * 0.72
+		walk_phase += (speed_mag / 20.0) * dt * PI * 0.72
+		var cur_step: int = int(floorf(walk_phase / PI))
+		if cur_step != _prev_step_index:
+			_prev_step_index = cur_step
+			if _squash_tween == null or not _squash_tween.is_running():
+				trigger_squash(Vector2(1.07, 0.94), 0.13)
 		_step_dust_timer -= dt
 		if _step_dust_timer <= 0.0:
-			_step_dust_timer = 0.16
-			step_dust_requested.emit(global_position + Vector2(0.0, 16.0), velocity.normalized())
+			_step_dust_timer = 0.17
+			step_dust_requested.emit(global_position + Vector2(0.0, 18.0), velocity.normalized())
 	else:
 		_step_dust_timer = minf(_step_dust_timer, 0.06)
 
@@ -690,69 +712,96 @@ func _update_visual_nodes() -> void:
 	if _body_pivot == null:
 		return
 	var walk_sin: float = sin(walk_phase)
-	var hop_y: float = 7.0 if downed else -absf(walk_sin) * 4.2 * stride_amount
-	var tilt: float = -0.35 * facing_sign if downed else walk_sin * 0.14 * stride_amount
-	var breath: float = sin(_anim_time * 3.4) * 0.032
-	var sx: float = (1.0 + breath - stride_amount * 0.03) * _squash_scale.x
-	var sy: float = (1.0 - breath + absf(walk_sin) * 0.06 * stride_amount) * _squash_scale.y
+	var hop_y: float = 7.0 if downed else -absf(walk_sin) * 4.4 * stride_amount
+	var tilt: float = -0.35 * facing_sign if downed else (_move_tilt + walk_sin * 0.095 * stride_amount)
+	var breath: float = sin(_anim_time * 3.4) * 0.028
+	var sx: float = (1.0 + breath - stride_amount * 0.025) * _squash_scale.x
+	var sy: float = (1.0 - breath + absf(walk_sin) * 0.055 * stride_amount) * _squash_scale.y
 
 	_body_pivot.position = Vector2(0.0, hop_y)
 	_body_pivot.rotation = tilt
 	_body_pivot.scale = Vector2(sx * facing_sign, sy)
 
 	if _hero_shader_mat != null:
-		_hero_shader_mat.set_shader_parameter("flash_amount", 1.0 if hit_flash_timer > 0.0 else 0.0)
+		var flash_ratio: float = clampf(hit_flash_timer / maxf(0.001, GameConfig.HIT_FLASH_DURATION), 0.0, 1.0)
+		_hero_shader_mat.set_shader_parameter("flash_amount", flash_ratio)
+		_hero_shader_mat.set_shader_parameter("mix_amount", 0.48)
 
-	var target_alpha: float = 0.36 if is_stealthed() else (0.72 if is_clone else 1.0)
+	var target_alpha: float = 0.36 if is_stealthed() else (0.76 if is_clone else 1.0)
 	modulate.a = target_alpha
 
 
 func _draw() -> void:
-	var is_flash: bool = hit_flash_timer > 0.0
+	var flash_mix: float = 0.48 * clampf(hit_flash_timer / maxf(0.001, GameConfig.HIT_FLASH_DURATION), 0.0, 1.0)
 	var is_guest: bool = (not is_clone) and (variant == "guest")
 	var walk_sin: float = sin(walk_phase)
 	var walk_cos: float = cos(walk_phase)
-	var stroke_col: Color = Color.WHITE if is_flash else (Color("#0b3838") if is_clone else GameConfig.COL_OUTLINE)
+	# Always preserve thick black cartoon outlines even during hit flash!
+	var stroke_col: Color = Color("#0b3838") if is_clone else GameConfig.COL_OUTLINE
 
 	# 1. Co-op Ground Ring / Fortress Stance Ring / Ground Contact Shadow
 	if is_guest or NetworkManager.is_coop_active():
 		var ring_col: Color = GameConfig.COL_P2_RING if is_guest else GameConfig.COL_P1_RING
-		draw_arc(Vector2(0.0, 17.0), 26.0, 0.0, TAU, 32, Color(ring_col.r, ring_col.g, ring_col.b, 0.72), 3.6, true)
+		draw_arc(Vector2(0.0, 18.0), 27.0, 0.0, TAU, 32, Color(ring_col.r, ring_col.g, ring_col.b, 0.72), 3.6, true)
 
 	if has_relic("fortress") and fortress_ratio > 0.05:
-		var f_r: float = 32.0 + fortress_ratio * 8.0
+		var f_r: float = 33.0 + fortress_ratio * 8.0
 		draw_arc(Vector2(0.0, 12.0), f_r, 0.0, TAU, 8, Color(0.55, 0.85, 1.0, 0.48 * fortress_ratio), 4.0, true)
 
 	# Ground drop shadow
-	_draw_ellipse(Vector2(0.0, 20.5), 19.5, 6.2, Color(0.043, 0.039, 0.047, 0.45), Color.TRANSPARENT, 0.0)
+	_draw_ellipse(Vector2(0.0, 22.0), 20.5, 6.4, Color(0.043, 0.039, 0.047, 0.44), Color.TRANSPARENT, 0.0)
 
-	# 2. Animated Stubby Cartoon Feet with Thick Black Outlines (shared by ALL 3 Heroes!)
-	var foot_col: Color = Color.WHITE if is_flash else (
-		Color("#7aece0") if is_clone else (
-			Color("#685f66") if hero_id == "armored" else (
-				Color("#4e3f6e") if hero_id == "swift" else GameConfig.COL_SHROOM_FOOT
+	# 2. Articulated Stubby Cartoon Legs & Rounded Feet with Thick Black Outlines (All Heroes + Battle Clones!)
+	var base_leg: Color = (
+		Color("#74e8dc") if is_clone else (
+			Color("#6e656c") if hero_id == "armored" else (
+				Color("#534375") if hero_id == "swift" else GameConfig.COL_SHROOM_STALK_SHADE
 			)
 		)
 	)
-	var lf_x: float = -8.5 + (walk_sin * 4.6 * stride_amount if is_moving else 0.0)
-	var lf_y: float = 17.0 - (maxf(0.0, walk_cos) * 4.0 * stride_amount if is_moving else 0.0)
-	var rf_x: float = 8.5 - (walk_sin * 4.6 * stride_amount if is_moving else 0.0)
-	var rf_y: float = 17.0 - (maxf(0.0, -walk_cos) * 4.0 * stride_amount if is_moving else 0.0)
-	_draw_ellipse(Vector2(lf_x, lf_y), 6.8, 4.6, foot_col, stroke_col, 3.6)
-	_draw_ellipse(Vector2(rf_x, rf_y), 6.8, 4.6, foot_col, stroke_col, 3.6)
+	var base_foot: Color = (
+		Color("#4ad4c8") if is_clone else (
+			Color("#4c454c") if hero_id == "armored" else (
+				Color("#3b2d59") if hero_id == "swift" else GameConfig.COL_SHROOM_FOOT
+			)
+		)
+	)
+	var leg_near: Color = base_leg.lerp(Color.WHITE, flash_mix)
+	var leg_far: Color = base_leg.darkened(0.16).lerp(Color.WHITE, flash_mix)
+	var foot_near: Color = base_foot.lerp(Color.WHITE, flash_mix)
+	var foot_far: Color = base_foot.darkened(0.16).lerp(Color.WHITE, flash_mix)
 
-	# 3. Classic Grumpy Cave Shroom drawn 1:1 procedurally (Armored & Swift use their PNG sprites in _hero_sprite!)
+	var hop_y: float = 7.0 if downed else -absf(walk_sin) * 4.4 * stride_amount
+	var stride_x: float = 7.2 * stride_amount if is_moving else 0.0
+	var lift_h: float = 5.4 * stride_amount if is_moving else 0.0
+
+	var l_hip: Vector2 = Vector2(-7.5 * facing_sign, 10.5 + hop_y * 0.45)
+	var r_hip: Vector2 = Vector2(7.5 * facing_sign, 10.5 + hop_y * 0.45)
+	var l_foot: Vector2 = Vector2(-8.2 * facing_sign + walk_sin * stride_x, 20.5 - maxf(0.0, walk_cos) * lift_h)
+	var r_foot: Vector2 = Vector2(8.2 * facing_sign - walk_sin * stride_x, 20.5 - maxf(0.0, -walk_cos) * lift_h)
+	if downed:
+		l_foot = Vector2(-11.0 * facing_sign, 20.0)
+		r_foot = Vector2(11.0 * facing_sign, 20.0)
+
+	# Draw back-swing leg first for clean depth layering
+	if walk_cos >= 0.0:
+		_draw_stubby_leg(r_hip, r_foot, leg_far, foot_far, stroke_col)
+		_draw_stubby_leg(l_hip, l_foot, leg_near, foot_near, stroke_col)
+	else:
+		_draw_stubby_leg(l_hip, l_foot, leg_far, foot_far, stroke_col)
+		_draw_stubby_leg(r_hip, r_foot, leg_near, foot_near, stroke_col)
+
+	# 3. Classic Grumpy Cave Shroom drawn smoothly (Armored & Swift use their PNG sprites in _hero_sprite!)
 	if hero_id == "classic":
-		var hop_y: float = 7.0 if downed else -absf(walk_sin) * 4.2 * stride_amount
-		var tilt: float = -0.35 * facing_sign if downed else walk_sin * 0.14 * stride_amount
-		var breath: float = sin(_anim_time * 3.4) * 0.032
-		var sx: float = (1.0 + breath - stride_amount * 0.03) * _squash_scale.x * facing_sign
-		var sy: float = (1.0 - breath + absf(walk_sin) * 0.06 * stride_amount) * _squash_scale.y
+		var tilt: float = -0.35 * facing_sign if downed else (_move_tilt + walk_sin * 0.095 * stride_amount)
+		var breath: float = sin(_anim_time * 3.4) * 0.028
+		var sx: float = (1.0 + breath - stride_amount * 0.025) * _squash_scale.x * facing_sign
+		var sy: float = (1.0 - breath + absf(walk_sin) * 0.055 * stride_amount) * _squash_scale.y
 
 		draw_set_transform(Vector2(0.0, hop_y), tilt, Vector2(sx, sy))
-		_draw_classic_shroom_body(is_flash, is_guest, stroke_col)
+		_draw_classic_shroom_body(flash_mix, is_guest, stroke_col)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	elif is_guest and not is_flash:
+	elif is_guest:
 		# Player 2 bright amber scarf badge for Armored/Swift sprite heroes in Co-op!
 		var flutter: float = sin(_anim_time * 13.0 + walk_phase) * 3.0
 		var tail: PackedVector2Array = PackedVector2Array([
@@ -761,17 +810,17 @@ func _draw() -> void:
 			Vector2(-22.0 * facing_sign, 7.0 + flutter),
 			Vector2(-11.0 * facing_sign, 4.0),
 		])
-		draw_colored_polygon(tail, GameConfig.COL_P2_BANDANA)
+		draw_colored_polygon(tail, GameConfig.COL_P2_BANDANA.lerp(Color.WHITE, flash_mix))
 		var ctail: PackedVector2Array = tail.duplicate()
 		ctail.append(tail[0])
 		draw_polyline(ctail, GameConfig.COL_OUTLINE, 2.8, true)
 
 	# 4. Protective Shield Bubble Overlay
 	if has_shield():
-		var pulse: float = 0.85 + 0.15 * sin(_anim_time * 8.0)
-		draw_circle(Vector2(0.0, -4.0), 35.0 * pulse, Color(0.30, 0.77, 1.0, 0.16))
-		draw_arc(Vector2(0.0, -4.0), 35.0 * pulse, 0.0, TAU, 32, GameConfig.COL_OUTLINE, 5.4, true)
-		draw_arc(Vector2(0.0, -4.0), 35.0 * pulse, 0.0, TAU, 32, GameConfig.COL_SHIELD_BLUE, 2.8, true)
+		var pulse: float = 0.88 + 0.12 * sin(_anim_time * 8.0)
+		draw_circle(Vector2(0.0, -4.0), 36.0 * pulse, Color(0.30, 0.77, 1.0, 0.15))
+		draw_arc(Vector2(0.0, -4.0), 36.0 * pulse, 0.0, TAU, 32, GameConfig.COL_OUTLINE, 5.2, true)
+		draw_arc(Vector2(0.0, -4.0), 36.0 * pulse, 0.0, TAU, 32, GameConfig.COL_SHIELD_BLUE, 2.8, true)
 
 	# 5. Co-op Downed Revive Circle
 	if downed:
@@ -780,102 +829,120 @@ func _draw() -> void:
 			draw_arc(Vector2.ZERO, GameConfig.COOP_REVIVE_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * revive_progress, 36, GameConfig.COL_STAT_POS, 6.0, true)
 
 
-func _draw_classic_shroom_body(is_flash: bool, is_guest: bool, stroke_col: Color) -> void:
-	var stalk_col: Color = Color.WHITE if is_flash else (Color("#c8fff7") if is_clone else (Color("#e2d4f5") if is_stealthed() else GameConfig.COL_SHROOM_STALK))
-	var stalk_shade: Color = Color.WHITE if is_flash else (Color("#8ee8dc") if is_clone else GameConfig.COL_SHROOM_STALK_SHADE)
-	var cap_col: Color = Color.WHITE if is_flash else (GameConfig.COL_CLONE_CYAN if is_clone else (GameConfig.COL_P2_CAP if is_guest else GameConfig.COL_SHROOM_CAP))
-	var cap_hi: Color = Color.WHITE if is_flash else (Color("#b3fff3") if is_clone else (GameConfig.COL_P2_CAP_HI if is_guest else GameConfig.COL_SHROOM_CAP_HI))
-	var cap_shade: Color = Color.WHITE if is_flash else (GameConfig.COL_CLONE_DEEP if is_clone else (GameConfig.COL_P2_CAP_SHADE if is_guest else GameConfig.COL_SHROOM_CAP_SHADE))
-	var spot_col: Color = Color.WHITE if is_flash else (Color("#e8fffb") if is_clone else (GameConfig.COL_P2_SPOT if is_guest else GameConfig.COL_SHROOM_SPOT))
+func _draw_stubby_leg(hip: Vector2, foot: Vector2, leg_col: Color, foot_col: Color, stroke_col: Color) -> void:
+	# Short thick cartoon leg connecting hip into rounded stubby cartoon boot/foot
+	var ankle: Vector2 = foot + Vector2(0.0, -2.5)
+	draw_line(hip, ankle, stroke_col, 11.4, true)
+	draw_line(hip, ankle, leg_col, 5.4, true)
+	draw_circle(hip, 4.0, stroke_col)
+	draw_circle(hip, 2.4, leg_col)
+	# Rounded stubby cartoon foot oriented slightly forward
+	var toe_center: Vector2 = foot + Vector2(1.8 * facing_sign, 0.0)
+	_draw_ellipse(toe_center, 7.2, 4.5, foot_col, stroke_col, 3.2)
+
+
+func _draw_classic_shroom_body(flash_mix: float, is_guest: bool, stroke_col: Color) -> void:
+	var stalk_col: Color = (Color("#c8fff7") if is_clone else (Color("#e2d4f5") if is_stealthed() else GameConfig.COL_SHROOM_STALK)).lerp(Color.WHITE, flash_mix)
+	var stalk_shade: Color = (Color("#8ee8dc") if is_clone else GameConfig.COL_SHROOM_STALK_SHADE).lerp(Color.WHITE, flash_mix)
+	var cap_col: Color = (GameConfig.COL_CLONE_CYAN if is_clone else (GameConfig.COL_P2_CAP if is_guest else GameConfig.COL_SHROOM_CAP)).lerp(Color.WHITE, flash_mix)
+	var cap_hi: Color = (Color("#b3fff3") if is_clone else (GameConfig.COL_P2_CAP_HI if is_guest else GameConfig.COL_SHROOM_CAP_HI)).lerp(Color.WHITE, flash_mix)
+	var cap_shade: Color = (GameConfig.COL_CLONE_DEEP if is_clone else (GameConfig.COL_P2_CAP_SHADE if is_guest else GameConfig.COL_SHROOM_CAP_SHADE)).lerp(Color.WHITE, flash_mix)
+	var spot_col: Color = (Color("#e8fffb") if is_clone else (GameConfig.COL_P2_SPOT if is_guest else GameConfig.COL_SHROOM_SPOT)).lerp(Color.WHITE, flash_mix)
 
 	# Player 2 fluttering bandana tails behind stalk
-	if is_guest and not is_flash:
+	if is_guest:
 		var flutter: float = sin(_anim_time * 13.0 + walk_phase) * 3.2
 		var b_poly: PackedVector2Array = PackedVector2Array([
 			Vector2(-12.0, -1.5), Vector2(-28.0, 1.5 + flutter), Vector2(-24.0, 6.5 + flutter), Vector2(-12.0, 3.5)
 		])
-		draw_colored_polygon(b_poly, GameConfig.COL_P2_BANDANA)
+		draw_colored_polygon(b_poly, GameConfig.COL_P2_BANDANA.lerp(Color.WHITE, flash_mix))
 		var cb: PackedVector2Array = b_poly.duplicate()
 		cb.append(b_poly[0])
 		draw_polyline(cb, stroke_col, 3.0, true)
 
-	# Chubby pale stalk body
+	# Smooth chubby pale stalk body
 	var stalk: PackedVector2Array = PackedVector2Array([
-		Vector2(-14.0, -4.0), Vector2(-15.0, 9.0), Vector2(-11.0, 16.5),
-		Vector2(11.0, 16.5), Vector2(15.0, 9.0), Vector2(14.0, -4.0),
+		Vector2(-14.0, -4.0), Vector2(-15.5, 4.0), Vector2(-14.8, 11.2), Vector2(-11.2, 16.2),
+		Vector2(-5.0, 17.2), Vector2(5.0, 17.2), Vector2(11.2, 16.2),
+		Vector2(14.8, 11.2), Vector2(15.5, 4.0), Vector2(14.0, -4.0),
 	])
 	draw_colored_polygon(stalk, stalk_col)
-	if not is_flash:
-		var s_bot: PackedVector2Array = PackedVector2Array([
-			Vector2(-13.2, 11.5), Vector2(-10.5, 16.0), Vector2(10.5, 16.0), Vector2(13.2, 11.5)
-		])
-		draw_colored_polygon(s_bot, stalk_shade)
+	var s_bot: PackedVector2Array = PackedVector2Array([
+		Vector2(-13.8, 11.6), Vector2(-10.8, 15.8), Vector2(10.8, 15.8), Vector2(13.8, 11.6)
+	])
+	draw_colored_polygon(s_bot, stalk_shade)
 	var c_stalk: PackedVector2Array = stalk.duplicate()
 	c_stalk.append(stalk[0])
 	draw_polyline(c_stalk, stroke_col, 3.6, true)
 
 	# Player 2 scarf collar
-	if is_guest and not is_flash:
-		draw_rect(Rect2(-14.0, 11.2, 28.0, 5.4), GameConfig.COL_P2_BANDANA, true)
+	if is_guest:
+		draw_rect(Rect2(-14.0, 11.2, 28.0, 5.4), GameConfig.COL_P2_BANDANA.lerp(Color.WHITE, flash_mix), true)
 		draw_rect(Rect2(-14.0, 11.2, 28.0, 5.4), stroke_col, false, 2.6)
 
-	# Fierce Grumpy Eyes & V-Eyebrows
-	if not is_flash:
-		var local_lx: float = cos(look_angle) * facing_sign
-		var local_ly: float = sin(look_angle)
-		var ex_s: float = clampf(local_lx * 2.1, -1.6, 2.2)
-		var ey_s: float = clampf(local_ly * 1.0, -1.0, 1.2)
-		if downed:
-			for ex in [-5.2, 6.4]:
-				draw_line(Vector2(ex - 3.4, 3.0), Vector2(ex + 3.4, 9.4), stroke_col, 2.8, true)
-				draw_line(Vector2(ex + 3.4, 3.0), Vector2(ex - 3.4, 9.4), stroke_col, 2.8, true)
-		elif invuln_timer > 0.45 and not is_dashing:
-			draw_polyline(PackedVector2Array([Vector2(-8.5, 2.5), Vector2(-4.0, 6.0), Vector2(-8.5, 9.5)]), stroke_col, 3.2, true)
-			draw_polyline(PackedVector2Array([Vector2(9.5, 2.5), Vector2(5.0, 6.0), Vector2(9.5, 9.5)]), stroke_col, 3.2, true)
-		else:
-			var lx: float = -5.0 + ex_s * 0.55
-			var rx: float = 6.8 + ex_s * 0.55
-			var ey: float = 6.2 + ey_s * 0.5
-			_draw_ellipse(Vector2(lx, ey), 4.0, 4.3, Color.WHITE, stroke_col, 2.4)
-			_draw_ellipse(Vector2(rx, ey), 4.0, 4.3, Color.WHITE, stroke_col, 2.4)
-			draw_circle(Vector2(lx + ex_s * 0.5, ey + ey_s * 0.4), 2.1, stroke_col)
-			draw_circle(Vector2(rx + ex_s * 0.5, ey + ey_s * 0.4), 2.1, stroke_col)
-			draw_circle(Vector2(lx - 0.8, ey - 1.2), 0.9, Color.WHITE)
-			draw_circle(Vector2(rx - 0.8, ey - 1.2), 0.9, Color.WHITE)
-			draw_line(Vector2(lx - 5.0, ey - 5.0), Vector2(lx + 3.8, ey - 1.6), stroke_col, 3.8, true)
-			draw_line(Vector2(rx + 5.0, ey - 5.0), Vector2(rx - 3.8, ey - 1.6), stroke_col, 3.8, true)
-		draw_polyline(PackedVector2Array([Vector2(-2.4 + ex_s * 0.3, 13.0), Vector2(0.9 + ex_s * 0.3, 11.8), Vector2(4.2 + ex_s * 0.3, 13.2)]), stroke_col, 2.6, true)
+	# Fierce Grumpy Eyes & V-Eyebrows (ALWAYS crisp & preserved even during hit flash!)
+	var local_lx: float = cos(look_angle) * facing_sign
+	var local_ly: float = sin(look_angle)
+	var ex_s: float = clampf(local_lx * 2.1, -1.6, 2.2)
+	var ey_s: float = clampf(local_ly * 1.0, -1.0, 1.2)
+	if downed:
+		for ex in [-5.2, 6.4]:
+			draw_line(Vector2(ex - 3.4, 3.0), Vector2(ex + 3.4, 9.4), stroke_col, 2.8, true)
+			draw_line(Vector2(ex + 3.4, 3.0), Vector2(ex - 3.4, 9.4), stroke_col, 2.8, true)
+	elif invuln_timer > 0.45 and not is_dashing:
+		draw_polyline(PackedVector2Array([Vector2(-8.5, 2.5), Vector2(-4.0, 6.0), Vector2(-8.5, 9.5)]), stroke_col, 3.2, true)
+		draw_polyline(PackedVector2Array([Vector2(9.5, 2.5), Vector2(5.0, 6.0), Vector2(9.5, 9.5)]), stroke_col, 3.2, true)
+	else:
+		var lx: float = -5.0 + ex_s * 0.55
+		var rx: float = 6.8 + ex_s * 0.55
+		var ey: float = 6.2 + ey_s * 0.5
+		_draw_ellipse(Vector2(lx, ey), 4.0, 4.3, Color.WHITE, stroke_col, 2.5)
+		_draw_ellipse(Vector2(rx, ey), 4.0, 4.3, Color.WHITE, stroke_col, 2.5)
+		draw_circle(Vector2(lx + ex_s * 0.5, ey + ey_s * 0.4), 2.2, stroke_col)
+		draw_circle(Vector2(rx + ex_s * 0.5, ey + ey_s * 0.4), 2.2, stroke_col)
+		draw_circle(Vector2(lx - 0.8, ey - 1.2), 0.9, Color.WHITE)
+		draw_circle(Vector2(rx - 0.8, ey - 1.2), 0.9, Color.WHITE)
+		draw_line(Vector2(lx - 5.0, ey - 5.0), Vector2(lx + 3.8, ey - 1.6), stroke_col, 3.8, true)
+		draw_line(Vector2(rx + 5.0, ey - 5.0), Vector2(rx - 3.8, ey - 1.6), stroke_col, 3.8, true)
+	draw_polyline(PackedVector2Array([Vector2(-2.4 + ex_s * 0.3, 13.0), Vector2(0.9 + ex_s * 0.3, 11.8), Vector2(4.2 + ex_s * 0.3, 13.2)]), stroke_col, 2.6, true)
 
 	# Player 2 headband
-	if is_guest and not is_flash:
-		draw_rect(Rect2(-14.5, -3.5, 29.0, 5.2), GameConfig.COL_P2_BANDANA, true)
+	if is_guest:
+		draw_rect(Rect2(-14.5, -3.5, 29.0, 5.2), GameConfig.COL_P2_BANDANA.lerp(Color.WHITE, flash_mix), true)
 		draw_rect(Rect2(-14.5, -3.5, 29.0, 5.2), stroke_col, false, 2.6)
 
-	# Wide Plump Mushroom Cap with Bone Spots
+	# Wide Plump Smooth Mushroom Cap with Bone Spots
 	var cap_y: float = -3.5 + (1.0 if downed else sin(walk_phase - 0.7) * 1.1 * stride_amount)
-	_draw_ellipse(Vector2(0.0, cap_y - 1.0), 24.5, 6.2, cap_shade, stroke_col, 3.5)
+	_draw_ellipse(Vector2(0.0, cap_y - 1.0), 24.8, 6.2, cap_shade, stroke_col, 3.4)
 
-	var cap_poly: PackedVector2Array = PackedVector2Array([
-		Vector2(-26.0, cap_y - 2.0), Vector2(-24.5, cap_y - 15.0), Vector2(-15.5, cap_y - 26.0),
-		Vector2(0.0, cap_y - 30.5), Vector2(15.5, cap_y - 26.0), Vector2(24.5, cap_y - 15.0),
-		Vector2(26.0, cap_y - 2.0), Vector2(16.0, cap_y + 2.0), Vector2(0.0, cap_y + 2.5),
-		Vector2(-16.0, cap_y + 2.0),
-	])
+	var cap_poly: PackedVector2Array = PackedVector2Array()
+	# Smooth upper dome curve (18 steps)
+	for i in range(19):
+		var a: float = PI + (float(i) / 18.0) * PI
+		var px: float = cos(a) * 26.5
+		var py: float = cap_y - 2.0 + sin(a) * 28.5
+		cap_poly.append(Vector2(px, py))
+	# Smooth lower rim curve
+	cap_poly.append(Vector2(21.0, cap_y + 1.8))
+	cap_poly.append(Vector2(10.0, cap_y + 2.8))
+	cap_poly.append(Vector2(0.0, cap_y + 3.0))
+	cap_poly.append(Vector2(-10.0, cap_y + 2.8))
+	cap_poly.append(Vector2(-21.0, cap_y + 1.8))
+
 	draw_colored_polygon(cap_poly, cap_col)
-	if not is_flash:
-		_draw_ellipse(Vector2(-6.5, cap_y - 21.0), 14.0, 7.2, cap_hi, Color.TRANSPARENT, 0.0)
-		_draw_ellipse(Vector2(-13.5, cap_y - 11.5), 4.5, 3.5, spot_col, stroke_col, 2.2)
-		_draw_ellipse(Vector2(1.5, cap_y - 21.0), 4.8, 3.4, spot_col, stroke_col, 2.2)
-		_draw_ellipse(Vector2(14.5, cap_y - 11.0), 4.2, 3.2, spot_col, stroke_col, 2.2)
-		_draw_ellipse(Vector2(-2.0, cap_y - 9.0), 3.0, 2.4, spot_col, stroke_col, 2.2)
+	_draw_ellipse(Vector2(-6.5, cap_y - 20.5), 13.8, 7.2, cap_hi, Color.TRANSPARENT, 0.0)
+	_draw_ellipse(Vector2(-13.5, cap_y - 11.5), 4.6, 3.5, spot_col, stroke_col, 2.2)
+	_draw_ellipse(Vector2(1.5, cap_y - 21.0), 4.9, 3.4, spot_col, stroke_col, 2.2)
+	_draw_ellipse(Vector2(14.5, cap_y - 11.0), 4.3, 3.2, spot_col, stroke_col, 2.2)
+	_draw_ellipse(Vector2(-2.0, cap_y - 9.0), 3.1, 2.4, spot_col, stroke_col, 2.2)
 
 	var c_cap: PackedVector2Array = cap_poly.duplicate()
 	c_cap.append(cap_poly[0])
-	draw_polyline(c_cap, stroke_col, 4.2, true)
+	draw_polyline(c_cap, stroke_col, 4.0, true)
 
 
 func _draw_ellipse(center: Vector2, rx: float, ry: float, fill: Color, stroke: Color, width: float) -> void:
-	var segs: int = 16
+	var segs: int = 18
 	var pts: PackedVector2Array = PackedVector2Array()
 	for i in range(segs):
 		var a: float = (float(i) / float(segs)) * TAU

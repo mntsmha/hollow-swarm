@@ -16,14 +16,15 @@ var _obstacles_root: Node2D
 var _pools_root: Node2D
 var _nav_region: NavigationRegion2D
 
-# Deterministic static cavern floor details (pebbles, cracks, moss tufts, wall crags)
+# Deterministic pre-baked cavern geometry (drawn once per wave into Godot's CanvasItem cache = 60 FPS!)
+var _floor_tiles: Array[Dictionary] = []
 var _floor_pebbles: Array[Dictionary] = []
-var _floor_cracks: Array[PackedVector2Array] = []
+var _floor_cracks: Array[Dictionary] = []
 var _biome_cracks: Array[PackedVector2Array] = []
-var _wall_bumps_top: PackedVector2Array = PackedVector2Array()
-var _wall_bumps_bottom: PackedVector2Array = PackedVector2Array()
-var _wall_bumps_left: PackedVector2Array = PackedVector2Array()
-var _wall_bumps_right: PackedVector2Array = PackedVector2Array()
+var _wall_boulders_deep: Array[Dictionary] = []
+var _wall_boulders_mid: Array[Dictionary] = []
+var _wall_boulders_front: Array[Dictionary] = []
+var _corner_crags: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -86,16 +87,12 @@ func _build_outer_wall_physics() -> void:
 	var t: float = GameConfig.ARENA_TOP
 	var r: float = GameConfig.ARENA_RIGHT
 	var b: float = GameConfig.ARENA_BOTTOM
-	var thick: float = 280.0
+	var thick: float = 300.0
 
 	var slabs: Array[PackedVector2Array] = [
-		# Top slab
 		PackedVector2Array([Vector2(l - thick, t - thick), Vector2(r + thick, t - thick), Vector2(r + thick, t), Vector2(l - thick, t)]),
-		# Bottom slab
 		PackedVector2Array([Vector2(l - thick, b), Vector2(r + thick, b), Vector2(r + thick, b + thick), Vector2(l - thick, b + thick)]),
-		# Left slab
 		PackedVector2Array([Vector2(l - thick, t), Vector2(l, t), Vector2(l, b), Vector2(l - thick, b)]),
-		# Right slab
 		PackedVector2Array([Vector2(r, t), Vector2(r + thick, t), Vector2(r + thick, b), Vector2(r, b)]),
 	]
 
@@ -105,34 +102,136 @@ func _build_outer_wall_physics() -> void:
 		_walls_body.add_child(cp)
 
 
+func _make_boulder_spec(rng: RandomNumberGenerator, center: Vector2, rx: float, ry: float, tier: int, allow_moss: bool, has_shadow: bool) -> Dictionary:
+	var verts: int = 8
+	var phase: float = rng.randf() * TAU
+	var body: PackedVector2Array = PackedVector2Array()
+	var hi: PackedVector2Array = PackedVector2Array()
+	var shade: PackedVector2Array = PackedVector2Array()
+
+	for v in range(verts):
+		var a: float = phase + (float(v) / float(verts)) * TAU + rng.randf_range(-0.14, 0.14)
+		var j: float = rng.randf_range(0.86, 1.09)
+		var pt: Vector2 = center + Vector2(cos(a) * rx * j, sin(a) * ry * j)
+		body.append(pt)
+		hi.append(center + Vector2(-rx * 0.16, -ry * 0.22) + Vector2(cos(a) * rx * j * 0.62, sin(a) * ry * j * 0.50))
+
+	# Lower-right flat cel shadow band (strictly convex lower crescent, zero self-intersection!)
+	for s in range(7):
+		var sa: float = lerpf(-0.08, PI + 0.08, float(s) / 6.0)
+		shade.append(center + Vector2(cos(sa) * rx * 0.84, sin(sa) * ry * 0.84))
+	shade.append(center + Vector2(-rx * 0.28, ry * 0.14))
+	shade.append(center + Vector2(rx * 0.32, ry * 0.06))
+	shade = Geometry2D.convex_hull(shade)
+
+	var crack: PackedVector2Array = PackedVector2Array()
+	if rx > 24.0:
+		crack.append(center + Vector2(-rx * 0.26, -ry * 0.08))
+		crack.append(center + Vector2(rx * 0.04, ry * 0.09))
+		crack.append(center + Vector2(rx * 0.24, -ry * 0.02))
+
+	var moss: PackedVector2Array = PackedVector2Array()
+	if allow_moss and rng.randf() < 0.30:
+		var mc: Vector2 = center + Vector2(-rx * 0.14, -ry * 0.44)
+		for m in range(7):
+			var ma: float = (float(m) / 7.0) * TAU
+			moss.append(mc + Vector2(cos(ma) * rx * 0.36, sin(ma) * ry * 0.20))
+
+	var closed: PackedVector2Array = body.duplicate()
+	closed.append(body[0])
+
+	var shadow_poly: PackedVector2Array = PackedVector2Array()
+	if has_shadow:
+		for pt in body:
+			shadow_poly.append(pt + Vector2(0.0, 7.0))
+
+	return {
+		"body": body,
+		"closed": closed,
+		"hi": hi,
+		"shade": shade,
+		"crack": crack,
+		"moss": moss,
+		"shadow": shadow_poly,
+		"shade_var": rng.randi_range(0, 2),
+		"tier": tier,
+	}
+
+
 func _generate_static_cavern_details() -> void:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng.seed = 42019
+	rng.seed = 420719
 
+	var l: float = GameConfig.ARENA_LEFT
+	var t: float = GameConfig.ARENA_TOP
+	var r: float = GameConfig.ARENA_RIGHT
+	var b: float = GameConfig.ARENA_BOTTOM
+
+	# 1. Subtle calm earthen/stone floor flagstones (matte, low-contrast, clean readability)
+	_floor_tiles.clear()
+	var tile_w: float = 124.0
+	var tile_h: float = 96.0
+	var row_i: int = 0
+	var ty: float = t + 8.0
+	while ty < b - 16.0:
+		var tx: float = l + 8.0 + (tile_w * 0.5 if (row_i % 2 == 1) else 0.0)
+		while tx < r - 16.0:
+			if rng.randf() < 0.42:
+				var w: float = minf(tile_w - 18.0, (r - 12.0) - tx)
+				var h: float = minf(tile_h - 16.0, (b - 12.0) - ty)
+				if w > 34.0 and h > 28.0:
+					_floor_tiles.append({
+						"rect": Rect2(tx + rng.randf_range(-4.0, 4.0), ty + rng.randf_range(-4.0, 4.0), w, h),
+						"bright": rng.randf() < 0.45,
+					})
+			tx += tile_w
+		ty += tile_h
+		row_i += 1
+
+	# 2. Clean outlined cartoon pebbles on floor
 	_floor_pebbles.clear()
-	for _i in range(85):
-		_floor_pebbles.append({
-			"pos": Vector2(
-				rng.randf_range(GameConfig.ARENA_LEFT + 28.0, GameConfig.ARENA_RIGHT - 28.0),
-				rng.randf_range(GameConfig.ARENA_TOP + 28.0, GameConfig.ARENA_BOTTOM - 28.0)
-			),
-			"rx": rng.randf_range(4.0, 11.0),
-			"ry": rng.randf_range(3.0, 7.5),
-			"light": rng.randf() > 0.48,
+	for i in range(62):
+		var px: float = rng.randf_range(l + 28.0, r - 28.0)
+		var py: float = rng.randf_range(t + 28.0, b - 28.0)
+		var count: int = 2 if (i % 4 == 0) else 1
+		for s in range(count):
+			var ox: float = 0.0 if s == 0 else rng.randf_range(-11.0, 11.0)
+			var oy: float = 0.0 if s == 0 else rng.randf_range(-8.0, 8.0)
+			var prx: float = (4.0 if s == 0 else 2.6) + rng.randf_range(0.0, 2.8)
+			var pry: float = prx * rng.randf_range(0.60, 0.78)
+			var rot: float = rng.randf_range(-0.45, 0.45)
+			var pts: PackedVector2Array = PackedVector2Array()
+			for k in range(8):
+				var a: float = (float(k) / 8.0) * TAU
+				pts.append(Vector2(px + ox, py + oy) + Vector2(cos(a) * prx, sin(a) * pry).rotated(rot))
+			var closed: PackedVector2Array = pts.duplicate()
+			closed.append(pts[0])
+			_floor_pebbles.append({
+				"poly": pts,
+				"closed": closed,
+				"center": Vector2(px + ox, py + oy),
+				"rx": prx,
+				"ry": pry,
+				"light": ((i + s) % 2 == 0),
+			})
+
+	# 3. Subtle clean cartoon cracks on floor (with faint pale bevel just like original web art)
+	_floor_cracks.clear()
+	for j in range(28):
+		var start: Vector2 = Vector2(rng.randf_range(l + 44.0, r - 44.0), rng.randf_range(t + 44.0, b - 44.0))
+		var ang: float = rng.randf() * TAU
+		var mid: Vector2 = start + Vector2(cos(ang), sin(ang)) * rng.randf_range(12.0, 24.0)
+		var end_pt: Vector2 = mid + Vector2(cos(ang + rng.randf_range(-0.65, 0.65)), sin(ang + rng.randf_range(-0.65, 0.65))) * rng.randf_range(10.0, 20.0)
+		var branch: PackedVector2Array = PackedVector2Array()
+		if j % 3 == 0:
+			var ba: float = ang + (0.95 if rng.randf() > 0.5 else -0.95)
+			branch = PackedVector2Array([mid, mid + Vector2(cos(ba), sin(ba)) * rng.randf_range(7.0, 13.0)])
+		_floor_cracks.append({
+			"pts": PackedVector2Array([start, mid, end_pt]),
+			"branch": branch,
 		})
 
-	_floor_cracks.clear()
-	for _j in range(18):
-		var start: Vector2 = Vector2(
-			rng.randf_range(GameConfig.ARENA_LEFT + 60.0, GameConfig.ARENA_RIGHT - 60.0),
-			rng.randf_range(GameConfig.ARENA_TOP + 60.0, GameConfig.ARENA_BOTTOM - 60.0)
-		)
-		var ang: float = rng.randf() * TAU
-		var mid: Vector2 = start + Vector2(cos(ang), sin(ang)) * rng.randf_range(26.0, 56.0)
-		var end: Vector2 = mid + Vector2(cos(ang + rng.randf_range(-0.6, 0.6)), sin(ang + rng.randf_range(-0.6, 0.6))) * rng.randf_range(24.0, 48.0)
-		_floor_cracks.append(PackedVector2Array([start, mid, end]))
-
-	# Accent biome floor cracks (glowing magma in Ember, emerald venom in Venom)
+	# 4. Accent biome floor cracks (Ember magma veins / Venom emerald fissures)
 	_biome_cracks.clear()
 	var cx: float = GameConfig.ARENA_CENTER.x
 	var cy: float = GameConfig.ARENA_CENTER.y
@@ -143,21 +242,61 @@ func _generate_static_cavern_details() -> void:
 		var e: Vector2 = m + Vector2(cos(a - 0.25) * 110.0, sin(a - 0.25) * 85.0)
 		_biome_cracks.append(PackedVector2Array([s, m, e]))
 
-	# Jagged cartoon cave wall lip profiles (purely decorative outside the exact physical box)
-	_wall_bumps_top = _build_jagged_wall(Vector2(GameConfig.ARENA_LEFT - 40.0, GameConfig.ARENA_TOP), Vector2(GameConfig.ARENA_RIGHT + 40.0, GameConfig.ARENA_TOP), Vector2(0.0, -1.0), 36, rng)
-	_wall_bumps_bottom = _build_jagged_wall(Vector2(GameConfig.ARENA_LEFT - 40.0, GameConfig.ARENA_BOTTOM), Vector2(GameConfig.ARENA_RIGHT + 40.0, GameConfig.ARENA_BOTTOM), Vector2(0.0, 1.0), 36, rng)
-	_wall_bumps_left = _build_jagged_wall(Vector2(GameConfig.ARENA_LEFT, GameConfig.ARENA_TOP - 40.0), Vector2(GameConfig.ARENA_LEFT, GameConfig.ARENA_BOTTOM + 40.0), Vector2(-1.0, 0.0), 24, rng)
-	_wall_bumps_right = _build_jagged_wall(Vector2(GameConfig.ARENA_RIGHT, GameConfig.ARENA_TOP - 40.0), Vector2(GameConfig.ARENA_RIGHT, GameConfig.ARENA_BOTTOM + 40.0), Vector2(1.0, 0.0), 24, rng)
+	# 5. Thick 3-Tier Stacked Rocky Cave Walls wrapping all 4 edges & covering exterior completely!
+	_wall_boulders_deep.clear()
+	_wall_boulders_mid.clear()
+	_wall_boulders_front.clear()
+	_corner_crags.clear()
 
+	# Deep outer boulder tiers (3 thick overlapping bands beyond every wall so zero empty gray void exists!)
+	for row in range(3):
+		var dist_out: float = 128.0 + float(row) * 96.0
+		var x: float = l - 340.0
+		while x <= r + 340.0:
+			_wall_boulders_deep.append(_make_boulder_spec(rng, Vector2(x + rng.randf_range(-20.0, 20.0), t - dist_out + rng.randf_range(-16.0, 16.0)), rng.randf_range(62.0, 82.0), rng.randf_range(48.0, 64.0), 0, false, false))
+			_wall_boulders_deep.append(_make_boulder_spec(rng, Vector2(x + rng.randf_range(-20.0, 20.0), b + dist_out + rng.randf_range(-16.0, 16.0)), rng.randf_range(62.0, 82.0), rng.randf_range(48.0, 64.0), 0, false, false))
+			x += 94.0
 
-func _build_jagged_wall(from_pt: Vector2, to_pt: Vector2, outward: Vector2, segs: int, rng: RandomNumberGenerator) -> PackedVector2Array:
-	var pts: PackedVector2Array = PackedVector2Array()
-	for i in range(segs + 1):
-		var t: float = float(i) / float(segs)
-		var base: Vector2 = from_pt.lerp(to_pt, t)
-		var jag: float = rng.randf_range(0.0, 16.0)
-		pts.append(base + outward * jag)
-	return pts
+		var y: float = t - 40.0
+		while y <= b + 40.0:
+			_wall_boulders_deep.append(_make_boulder_spec(rng, Vector2(l - dist_out + rng.randf_range(-16.0, 16.0), y + rng.randf_range(-20.0, 20.0)), rng.randf_range(48.0, 64.0), rng.randf_range(62.0, 82.0), 0, false, false))
+			_wall_boulders_deep.append(_make_boulder_spec(rng, Vector2(r + dist_out + rng.randf_range(-16.0, 16.0), y + rng.randf_range(-20.0, 20.0)), rng.randf_range(48.0, 64.0), rng.randf_range(62.0, 82.0), 0, false, false))
+			y += 94.0
+
+	# Mid wall boulder tier (tightly packed chunky rock wall shoulder)
+	var mx: float = l - 80.0
+	while mx <= r + 80.0:
+		_wall_boulders_mid.append(_make_boulder_spec(rng, Vector2(mx + rng.randf_range(-14.0, 14.0), t - rng.randf_range(56.0, 74.0)), rng.randf_range(48.0, 62.0), rng.randf_range(36.0, 48.0), 1, true, true))
+		_wall_boulders_mid.append(_make_boulder_spec(rng, Vector2(mx + rng.randf_range(-14.0, 14.0), b + rng.randf_range(56.0, 74.0)), rng.randf_range(48.0, 62.0), rng.randf_range(36.0, 48.0), 1, true, true))
+		mx += 70.0
+
+	var my: float = t - 20.0
+	while my <= b + 20.0:
+		_wall_boulders_mid.append(_make_boulder_spec(rng, Vector2(l - rng.randf_range(56.0, 74.0), my + rng.randf_range(-14.0, 14.0)), rng.randf_range(36.0, 48.0), rng.randf_range(48.0, 62.0), 1, true, true))
+		_wall_boulders_mid.append(_make_boulder_spec(rng, Vector2(r + rng.randf_range(56.0, 74.0), my + rng.randf_range(-14.0, 14.0)), rng.randf_range(36.0, 48.0), rng.randf_range(48.0, 62.0), 1, true, true))
+		my += 70.0
+
+	# Front wall boulders hugging the exact playable boundary with crisp 3.5px black outlines
+	var fx: float = l - 24.0
+	while fx <= r + 24.0:
+		_wall_boulders_front.append(_make_boulder_spec(rng, Vector2(fx + rng.randf_range(-10.0, 10.0), t - rng.randf_range(12.0, 22.0)), rng.randf_range(34.0, 46.0), rng.randf_range(24.0, 32.0), 2, true, true))
+		_wall_boulders_front.append(_make_boulder_spec(rng, Vector2(fx + rng.randf_range(-10.0, 10.0), b + rng.randf_range(12.0, 22.0)), rng.randf_range(34.0, 46.0), rng.randf_range(24.0, 32.0), 2, true, true))
+		fx += 54.0
+
+	var fy: float = t - 12.0
+	while fy <= b + 12.0:
+		_wall_boulders_front.append(_make_boulder_spec(rng, Vector2(l - rng.randf_range(12.0, 22.0), fy + rng.randf_range(-10.0, 10.0)), rng.randf_range(24.0, 32.0), rng.randf_range(34.0, 46.0), 2, true, true))
+		_wall_boulders_front.append(_make_boulder_spec(rng, Vector2(r + rng.randf_range(12.0, 22.0), fy + rng.randf_range(-10.0, 10.0)), rng.randf_range(24.0, 32.0), rng.randf_range(34.0, 46.0), 2, true, true))
+		fy += 54.0
+
+	# 4 Chunky Corner Crags sealing the 4 corners tightly
+	for c_pos in [
+		Vector2(l - 14.0, t - 14.0),
+		Vector2(r + 14.0, t - 14.0),
+		Vector2(l - 14.0, b + 14.0),
+		Vector2(r + 14.0, b + 14.0),
+	]:
+		_corner_crags.append(_make_boulder_spec(rng, c_pos, 50.0, 44.0, 2, true, true))
 
 
 func _rebuild_layout_nodes() -> void:
@@ -236,7 +375,6 @@ func _bake_navigation_mesh() -> void:
 	])
 	source_geom.add_traversable_outline(outer)
 
-	# Punch smart polygonal holes for static rocks & hazard pits so ground enemies route AROUND them!
 	var hole_min_x: float = min_x + 12.0
 	var hole_max_x: float = max_x - 12.0
 	var hole_min_y: float = min_y + 12.0
@@ -337,7 +475,6 @@ func compute_hazard_avoidance(pos: Vector2, entity_radius: float, goal: Vector2)
 	var steer: Vector2 = Vector2.ZERO
 	var buffer: float = entity_radius + 58.0
 
-	# Avoid lava/venom pools smoothly
 	for pool in hazard_pools:
 		if not is_instance_valid(pool):
 			continue
@@ -358,7 +495,6 @@ func compute_hazard_avoidance(pos: Vector2, entity_radius: float, goal: Vector2)
 		var slide_w: float = 0.7 if inside_rim else 1.25 * urgency
 		steer += n * push_w + tang * slide_w
 
-	# Extra tangential rock steering so enemies glide smoothly around static boulders
 	for rock in rocks:
 		if not is_instance_valid(rock):
 			continue
@@ -383,48 +519,102 @@ func clamp_to_arena(pos: Vector2, radius: float) -> Vector2:
 	)
 
 
+func _draw_boulder_item(spec: Dictionary, base_col: Color, hi_col: Color, shade_col: Color, moss_col: Color, outline_w: float) -> void:
+	var shadow_poly: PackedVector2Array = spec["shadow"]
+	if shadow_poly.size() >= 3:
+		draw_colored_polygon(shadow_poly, Color(0.043, 0.039, 0.047, 0.36))
+
+	var body: PackedVector2Array = spec["body"]
+	draw_colored_polygon(body, base_col)
+
+	var shade: PackedVector2Array = spec["shade"]
+	if shade.size() >= 3:
+		draw_colored_polygon(shade, shade_col)
+
+	var hi: PackedVector2Array = spec["hi"]
+	if hi.size() >= 3:
+		draw_colored_polygon(hi, hi_col)
+
+	var crack: PackedVector2Array = spec["crack"]
+	if crack.size() >= 2:
+		draw_polyline(crack, Color(0.043, 0.039, 0.047, 0.52), 2.0, true)
+
+	var moss: PackedVector2Array = spec["moss"]
+	if moss.size() >= 3:
+		draw_colored_polygon(moss, moss_col)
+		var m_closed: PackedVector2Array = moss.duplicate()
+		m_closed.append(moss[0])
+		draw_polyline(m_closed, GameConfig.COL_OUTLINE, 2.0, true)
+
+	var closed: PackedVector2Array = spec["closed"]
+	draw_polyline(closed, GameConfig.COL_OUTLINE, outline_w, true)
+
+
 func _draw() -> void:
 	var pal: Dictionary = GameConfig.get_biome_palette(current_biome)
 	var wall_outer: Color = pal["wall_outer"]
 	var wall_deep: Color = pal["wall_deep"]
+	var wall_deep_hi: Color = pal["wall_deep_hi"]
+	var wall_deep_shade: Color = pal["wall_deep_shade"]
 	var wall_mid: Color = pal["wall_mid"]
+	var wall_mid_hi: Color = pal["wall_mid_hi"]
+	var wall_mid_shade: Color = pal["wall_mid_shade"]
 	var wall_rim: Color = pal["wall_rim"]
+	var wall_rim_hi: Color = pal["wall_rim_hi"]
+	var wall_rim_shade: Color = pal["wall_rim_shade"]
 	var floor_base: Color = pal["floor_base"]
+	var floor_light: Color = pal["floor_light"]
+	var floor_tile: Color = pal["floor_tile"]
 	var floor_dark: Color = pal["floor_dark"]
 	var pebble_light: Color = pal["pebble_light"]
 	var pebble_dark: Color = pal["pebble_dark"]
 	var crack_col: Color = pal["crack_color"]
+	var moss_col: Color = pal["moss_color"]
 
-	# 1. Outer cave abyss backdrop (generous padding so camera shake never reveals empty void)
-	draw_rect(Rect2(-600.0, -500.0, GameConfig.ARENA_WIDTH + 1200.0, GameConfig.ARENA_HEIGHT + 1000.0), wall_outer, true)
-	draw_rect(Rect2(-120.0, -120.0, GameConfig.ARENA_WIDTH + 240.0, GameConfig.ARENA_HEIGHT + 240.0), wall_deep, true)
+	# 1. Deep cavern abyss fill extending far outside viewport bounds (zero empty void!)
+	draw_rect(Rect2(-900.0, -700.0, GameConfig.ARENA_WIDTH + 1800.0, GameConfig.ARENA_HEIGHT + 1400.0), wall_outer, true)
 
-	# 2. Playable flat-matte cavern stone floor
+	# 2. Clean Matte Earthen/Stone Playable Cave Floor
 	var play_rect: Rect2 = GameConfig.get_arena_rect()
-	draw_rect(play_rect, floor_base, true)
+	draw_rect(play_rect.grow(10.0), floor_base, true)
 
-	# Subtle darker inner border shadow hugging the cave wall perimeter
-	var inset: float = 28.0
-	draw_rect(Rect2(play_rect.position.x, play_rect.position.y, play_rect.size.x, inset), Color(floor_dark.r, floor_dark.g, floor_dark.b, 0.55), true)
-	draw_rect(Rect2(play_rect.position.x, play_rect.end.y - inset, play_rect.size.x, inset), Color(floor_dark.r, floor_dark.g, floor_dark.b, 0.55), true)
-	draw_rect(Rect2(play_rect.position.x, play_rect.position.y, inset, play_rect.size.y), Color(floor_dark.r, floor_dark.g, floor_dark.b, 0.55), true)
-	draw_rect(Rect2(play_rect.end.x - inset, play_rect.position.y, inset, play_rect.size.y), Color(floor_dark.r, floor_dark.g, floor_dark.b, 0.55), true)
+	# Subtle matte flagstones for grounded cavern texture (calm, low contrast)
+	for tile in _floor_tiles:
+		var rct: Rect2 = tile["rect"]
+		var t_col: Color = floor_light if bool(tile["bright"]) else floor_tile
+		draw_rect(rct, Color(t_col.r, t_col.g, t_col.b, 0.58), true)
+		draw_rect(rct, Color(floor_dark.r, floor_dark.g, floor_dark.b, 0.32), false, 1.5)
 
-	# 3. Clean matte floor stone pebbles
-	for peb in _floor_pebbles:
-		var pos: Vector2 = peb["pos"]
-		var rx: float = float(peb["rx"])
-		var ry: float = float(peb["ry"])
-		var col: Color = pebble_light if bool(peb["light"]) else pebble_dark
-		var pts: PackedVector2Array = PackedVector2Array()
-		for k in range(6):
-			var a: float = (float(k) / 6.0) * TAU
-			pts.append(pos + Vector2(cos(a) * rx, sin(a) * ry))
-		draw_colored_polygon(pts, col)
+	# Soft inner contact shadow cast by surrounding cave walls onto floor perimeter
+	var sh_w: float = 24.0
+	var sh_col: Color = Color(0.043, 0.039, 0.047, 0.24)
+	draw_rect(Rect2(play_rect.position.x, play_rect.position.y, play_rect.size.x, sh_w), sh_col, true)
+	draw_rect(Rect2(play_rect.position.x, play_rect.end.y - sh_w * 0.7, play_rect.size.x, sh_w * 0.7), sh_col, true)
+	draw_rect(Rect2(play_rect.position.x, play_rect.position.y, sh_w * 0.85, play_rect.size.y), sh_col, true)
+	draw_rect(Rect2(play_rect.end.x - sh_w * 0.85, play_rect.position.y, sh_w * 0.85, play_rect.size.y), sh_col, true)
 
-	# 4. Crisp cave floor cracks
+	# 3. Subtle cartoon floor cracks (with delicate light bevel)
 	for cr in _floor_cracks:
-		draw_polyline(cr, Color(floor_dark.r * 0.72, floor_dark.g * 0.72, floor_dark.b * 0.72, 0.8), 2.2, true)
+		var pts: PackedVector2Array = cr["pts"]
+		var bevel: PackedVector2Array = PackedVector2Array()
+		for pt in pts:
+			bevel.append(pt + Vector2(0.0, 1.4))
+		draw_polyline(bevel, Color(0.94, 0.90, 0.82, 0.07), 1.8, true)
+		draw_polyline(pts, Color(0.07, 0.055, 0.08, 0.36), 1.8, true)
+		var br: PackedVector2Array = cr["branch"]
+		if br.size() >= 2:
+			draw_polyline(br, Color(0.07, 0.055, 0.08, 0.34), 1.6, true)
+
+	# 4. Crisp flat-matte cartoon pebbles with subtle outline and highlight dot
+	for peb in _floor_pebbles:
+		var poly: PackedVector2Array = peb["poly"]
+		var closed: PackedVector2Array = peb["closed"]
+		var col: Color = pebble_light if bool(peb["light"]) else pebble_dark
+		draw_colored_polygon(poly, col)
+		draw_polyline(closed, Color(0.043, 0.039, 0.047, 0.50), 1.7, true)
+		if float(peb["rx"]) > 4.2:
+			var cpos: Vector2 = peb["center"]
+			draw_circle(cpos + Vector2(-float(peb["rx"]) * 0.24, -float(peb["ry"]) * 0.24), 1.4, Color(0.94, 0.90, 0.82, 0.16))
 
 	# 5. Biome signature floor veins (Ember magma veins / Venom emerald fissures, thick black casing!)
 	if current_biome != "fungal":
@@ -432,28 +622,21 @@ func _draw() -> void:
 			draw_polyline(bcr, GameConfig.COL_OUTLINE, 8.2, true)
 			draw_polyline(bcr, crack_col, 3.8, true)
 
-	# 6. Layered Rocky Cave Walls framing the exact physical boundary
-	var rim_pad: float = 42.0
-	var top_wall: PackedVector2Array = _wall_bumps_top.duplicate()
-	top_wall.append(Vector2(GameConfig.ARENA_RIGHT + 40.0, GameConfig.ARENA_TOP - rim_pad))
-	top_wall.append(Vector2(GameConfig.ARENA_LEFT - 40.0, GameConfig.ARENA_TOP - rim_pad))
-	draw_colored_polygon(top_wall, wall_mid)
+	# 6. Thick 3-Tier Stacked Rocky Cave Walls wrapping all 4 edges + Corner Crags (3px+ black outlines!)
+	for sp in _wall_boulders_deep:
+		var v: int = int(sp["shade_var"])
+		var b_c: Color = wall_deep.lightened(0.05) if v == 1 else (wall_deep.darkened(0.06) if v == 2 else wall_deep)
+		_draw_boulder_item(sp, b_c, wall_deep_hi, wall_deep_shade, moss_col, 3.2)
 
-	var bot_wall: PackedVector2Array = _wall_bumps_bottom.duplicate()
-	bot_wall.append(Vector2(GameConfig.ARENA_RIGHT + 40.0, GameConfig.ARENA_BOTTOM + rim_pad))
-	bot_wall.append(Vector2(GameConfig.ARENA_LEFT - 40.0, GameConfig.ARENA_BOTTOM + rim_pad))
-	draw_colored_polygon(bot_wall, wall_mid)
+	for sp in _wall_boulders_mid:
+		var v: int = int(sp["shade_var"])
+		var b_c: Color = wall_mid.lightened(0.05) if v == 1 else (wall_mid.darkened(0.05) if v == 2 else wall_mid)
+		_draw_boulder_item(sp, b_c, wall_mid_hi, wall_mid_shade, moss_col, 3.4)
 
-	var left_wall: PackedVector2Array = _wall_bumps_left.duplicate()
-	left_wall.append(Vector2(GameConfig.ARENA_LEFT - rim_pad, GameConfig.ARENA_BOTTOM + 40.0))
-	left_wall.append(Vector2(GameConfig.ARENA_LEFT - rim_pad, GameConfig.ARENA_TOP - 40.0))
-	draw_colored_polygon(left_wall, wall_mid)
+	for sp in _wall_boulders_front:
+		var v: int = int(sp["shade_var"])
+		var b_c: Color = wall_rim.lightened(0.06) if v == 1 else (wall_rim.darkened(0.07) if v == 2 else wall_rim)
+		_draw_boulder_item(sp, b_c, wall_rim_hi, wall_rim_shade, moss_col, 3.6)
 
-	var right_wall: PackedVector2Array = _wall_bumps_right.duplicate()
-	right_wall.append(Vector2(GameConfig.ARENA_RIGHT + rim_pad, GameConfig.ARENA_BOTTOM + 40.0))
-	right_wall.append(Vector2(GameConfig.ARENA_RIGHT + rim_pad, GameConfig.ARENA_TOP - 40.0))
-	draw_colored_polygon(right_wall, wall_mid)
-
-	# Inner bevel rim highlight & crisp thick black comic border on exact physical boundary
-	draw_rect(play_rect.grow(5.0), wall_rim, false, 10.0)
-	draw_rect(play_rect, GameConfig.COL_OUTLINE, false, 4.5)
+	for sp in _corner_crags:
+		_draw_boulder_item(sp, wall_rim.lightened(0.04), wall_rim_hi, wall_rim_shade, moss_col, 3.8)

@@ -88,7 +88,9 @@ func _draw() -> void:
 		var inner_shade: PackedVector2Array = PackedVector2Array([Vector2(-radius * 0.18, radius * 0.08)])
 		for pt in shade_poly:
 			inner_shade.append(pt)
-		draw_colored_polygon(inner_shade, rock_shadow)
+		inner_shade = Geometry2D.convex_hull(inner_shade)
+		if inner_shade.size() >= 3:
+			draw_colored_polygon(inner_shade, rock_shadow)
 
 	# 4. Upper-left angular highlight plateau
 	var hi_poly: PackedVector2Array = PackedVector2Array()
