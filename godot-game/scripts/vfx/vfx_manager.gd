@@ -81,10 +81,10 @@ func _setup_screen_shockwave() -> void:
 	add_child(_shockwave_layer)
 
 	_shockwave_rect = ColorRect.new()
-	_shockwave_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_shockwave_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_shockwave_rect.visible = false
 	_shockwave_layer.add_child(_shockwave_rect)
+	_shockwave_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_shockwave_mat = ShaderMaterial.new()
 	_shockwave_mat.shader = load("res://shaders/shockwave.gdshader") as Shader
@@ -94,11 +94,12 @@ func _setup_screen_shockwave() -> void:
 
 var _shockwave_active: bool = false
 var _shockwave_t: float = 0.0
-var _shockwave_dur: float = 0.42
-var _shockwave_max_r: float = 0.85
+var _shockwave_dur: float = 0.30
+var _shockwave_max_r: float = 0.55
+var _shockwave_force: float = 0.024
 
 
-func trigger_screen_shockwave(world_pos: Vector2, camera: Camera2D, tint: Color = Color(0.95, 0.90, 0.78, 0.30), max_radius: float = 0.85, duration: float = 0.42) -> void:
+func trigger_screen_shockwave(world_pos: Vector2, camera: Camera2D, tint: Color = Color(0.95, 0.92, 0.85, 0.16), max_radius: float = 0.55, duration: float = 0.30, peak_force: float = 0.026) -> void:
 	if _shockwave_rect == null or _shockwave_mat == null:
 		return
 	var vp: Vector2 = get_viewport_rect().size
@@ -115,12 +116,13 @@ func trigger_screen_shockwave(world_pos: Vector2, camera: Camera2D, tint: Color 
 	_shockwave_mat.set_shader_parameter("aspect_ratio", vp.x / maxf(1.0, vp.y))
 	_shockwave_mat.set_shader_parameter("ring_tint", tint)
 	_shockwave_mat.set_shader_parameter("radius", 0.02)
-	_shockwave_mat.set_shader_parameter("force", 0.058)
+	_shockwave_mat.set_shader_parameter("force", peak_force)
 
 	_shockwave_active = true
 	_shockwave_t = 0.0
 	_shockwave_dur = maxf(0.1, duration)
 	_shockwave_max_r = max_radius
+	_shockwave_force = peak_force
 
 
 func trigger_micro_hitstop(duration_sec: float = GameConfig.HITSTOP_MICRO_SEC) -> void:
@@ -138,8 +140,9 @@ func trigger_micro_hitstop(duration_sec: float = GameConfig.HITSTOP_MICRO_SEC) -
 func trigger_perfect_dodge_slowmo(world_pos: Vector2, camera: Camera2D) -> void:
 	_slowmo_active = true
 	Engine.time_scale = GameConfig.PERFECT_DODGE_SLOWMO_SCALE
-	trigger_screen_shockwave(world_pos, camera, Color(0.38, 0.86, 1.0, 0.42), 0.68, 0.34)
-	spawn_ring(world_pos, 115.0, GameConfig.COL_SHIELD_BLUE, 5.0, 0.30)
+	# Crisp fast shockwave ring + very gentle screen ripple + brief 0.15s slow-mo (NO huge blurry cyan circle!)
+	trigger_screen_shockwave(world_pos, camera, Color(0.92, 0.96, 1.0, 0.14), 0.42, 0.24, 0.018)
+	spawn_ring(world_pos, 76.0, Color("#e8f4ff"), 3.2, 0.21)
 	get_tree().create_timer(GameConfig.PERFECT_DODGE_SLOWMO_REAL_SEC, true, false, true).timeout.connect(func() -> void:
 		_slowmo_active = false
 		Engine.time_scale = 1.0
@@ -217,6 +220,11 @@ func spawn_gpu_burst(world_pos: Vector2, color: Color, amount: int = 12, speed_m
 
 func spawn_step_dust(world_pos: Vector2, move_dir: Vector2 = Vector2.ZERO) -> void:
 	spawn_gpu_burst(world_pos, Color("#9c908c", 0.78), 4, 24.0, 62.0, 0.30, false, -move_dir, 55.0, 0.65)
+
+
+func spawn_burrow_dust(world_pos: Vector2) -> void:
+	spawn_gpu_burst(world_pos, Color("#6b4c34", 0.90), 6, 32.0, 95.0, 0.36, true, Vector2(0.0, -1.0), 120.0, 0.82)
+	spawn_gpu_burst(world_pos, Color("#8f7258", 0.72), 4, 18.0, 56.0, 0.34, false, Vector2(0.0, -1.0), 140.0, 0.75)
 
 
 func spawn_hit_sparks(world_pos: Vector2, dir: Vector2, body_color: Color) -> void:
@@ -351,7 +359,7 @@ func _process(delta: float) -> void:
 		var ease_r: float = 1.0 - pow(1.0 - p, 3.0)
 		var ease_f: float = (1.0 - p) * (1.0 - p)
 		_shockwave_mat.set_shader_parameter("radius", lerpf(0.02, _shockwave_max_r, ease_r))
-		_shockwave_mat.set_shader_parameter("force", 0.058 * ease_f)
+		_shockwave_mat.set_shader_parameter("force", _shockwave_force * ease_f)
 		if p >= 1.0:
 			_shockwave_active = false
 			if _shockwave_rect != null:

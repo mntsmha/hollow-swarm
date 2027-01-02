@@ -425,7 +425,7 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(player1):
 		player1.step_actor(dt, move_p1)
 		touch_controls.set_dash_ratio(player1.get_dash_cooldown_ratio())
-		camera.set_follow_target(player1.global_position)
+		camera.set_follow_target(player1.global_position, player1.velocity)
 
 	if is_instance_valid(player2):
 		if _guest_input_dash:
@@ -552,7 +552,7 @@ func _on_player_dash_started(p: PlayerActor, _dir: Vector2) -> void:
 
 
 func _check_perfect_dodge(p: PlayerActor) -> bool:
-	if p.perfect_dodge_window <= 0.0 or p.is_clone:
+	if p.perfect_dodge_window <= 0.0 or p.perfect_dodge_cooldown > 0.0 or p.is_clone:
 		return false
 	var triggered: bool = false
 	var r_sq: float = GameConfig.PERFECT_DODGE_RADIUS * GameConfig.PERFECT_DODGE_RADIUS
@@ -572,9 +572,8 @@ func _check_perfect_dodge(p: PlayerActor) -> bool:
 
 	var combo: int = p.register_perfect_dodge()
 	AudioManager.play_sfx("perfect_dodge")
-	AudioManager.vibrate_ms(32)
+	AudioManager.vibrate_ms(26)
 	vfx.trigger_perfect_dodge_slowmo(p.global_position, camera)
-	vfx.spawn_floating_text(p.global_position + Vector2(0.0, -34.0), Localization.tr_fmt("hud_dodge_combo_fmt", [combo]), GameConfig.COL_SHIELD_BLUE, 1.25, true)
 	SaveManager.add_challenge_progress("ch_dodge_15", 1)
 
 	# Counter-shockwave damage & pushback to surrounding bugs!
@@ -583,7 +582,7 @@ func _check_perfect_dodge(p: PlayerActor) -> bool:
 		if is_instance_valid(e) and e.is_targetable():
 			if p.global_position.distance_squared_to(e.global_position) <= 130.0 * 130.0:
 				var away: Vector2 = (e.global_position - p.global_position).normalized()
-				_damage_enemy(e, shock_dmg, away, 320.0, p, false, GameConfig.COL_SHIELD_BLUE)
+				_damage_enemy(e, shock_dmg, away, 320.0, p, false, GameConfig.COL_AMBER_BRIGHT)
 	return true
 
 
@@ -861,6 +860,7 @@ func _on_enemy_action(enemy: EnemyActor, ev: Dictionary) -> void:
 			projectiles.append(pr)
 	elif t == "burrow_trail":
 		hazard_director.add_burrow_fissure(ev["from"], ev["to"])
+		vfx.spawn_burrow_dust(ev["to"])
 	elif t == "burrow_emerge":
 		var pos: Vector2 = ev["pos"]
 		vfx.spawn_rock_shatter(pos, 52.0)
@@ -1370,7 +1370,7 @@ func _on_altar_completed(p: PlayerActor, pos: Vector2) -> void:
 
 func _on_crystal_broken(pos: Vector2, sh: int, xp_v: int) -> void:
 	AudioManager.play_sfx("hit_heavy")
-	vfx.spawn_gpu_burst(pos, Color("#6be0ff"), 14, 70.0, 210.0, 0.40, true)
+	vfx.spawn_gpu_burst(pos, GameConfig.COL_AMBER_GOLD, 14, 70.0, 210.0, 0.40, true)
 	_spawn_xp_gem(pos, xp_v, sh, "large")
 
 

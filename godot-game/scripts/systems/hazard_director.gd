@@ -60,13 +60,25 @@ func clear_all() -> void:
 
 
 func add_burrow_fissure(from_pt: Vector2, to_pt: Vector2) -> void:
-	burrow_fissures.append({"from": from_pt, "to": to_pt, "life": 2.4, "max_life": 2.4})
-	if burrow_fissures.size() > 32:
+	var seg_vec: Vector2 = to_pt - from_pt
+	var ang: float = seg_vec.angle() if seg_vec.length_squared() > 1.0 else randf() * TAU
+	var mid: Vector2 = (from_pt + to_pt) * 0.5
+	burrow_fissures.append({
+		"pos": to_pt,
+		"mid": mid,
+		"angle": ang,
+		"rx": randf_range(10.0, 15.0),
+		"ry": randf_range(6.5, 9.5),
+		"seed": randf() * TAU,
+		"life": 2.1,
+		"max_life": 2.1,
+	})
+	if burrow_fissures.size() > 26:
 		burrow_fissures.pop_front()
 
 
 func step_hazards(dt: float, players: Array) -> void:
-	# Decay scorch trail & burrow fissures
+	# Decay scorch trail & burrow dirt clods
 	for i in range(scorch_points.size() - 1, -1, -1):
 		scorch_points[i]["life"] = float(scorch_points[i]["life"]) - dt
 		if float(scorch_points[i]["life"]) <= 0.0:
@@ -206,7 +218,7 @@ func _step_beam(dt: float, players: Array, tempo: float) -> void:
 		beam_sfx_timer -= dt
 		if beam_sfx_timer <= 0.0:
 			beam_sfx_timer = 0.19
-			AudioManager.play_sfx("laser_tick", -3.0)
+			AudioManager.play_sfx("laser_tick", -5.0)
 
 		beam_damage_timer -= dt
 		if beam_damage_timer <= 0.0:
@@ -220,11 +232,47 @@ func _step_beam(dt: float, players: Array, tempo: float) -> void:
 
 
 func _draw() -> void:
-	# 1. Clean earthen burrower fissure tracks
+	# 1. Sequential Burrower Dirt Clods & Rock Fissure Cracks (ZERO thin spaghetti lines!)
 	for f in burrow_fissures:
-		var ratio: float = clampf(float(f["life"]) / float(f["max_life"]), 0.0, 1.0)
-		draw_line(f["from"], f["to"], Color(0.23, 0.17, 0.14, 0.85 * ratio), 14.0, true)
-		draw_line(f["from"], f["to"], Color(0.42, 0.31, 0.23, 0.80 * ratio), 7.5, true)
+		var ratio: float = clampf(float(f["life"]) / maxf(0.01, float(f["max_life"])), 0.0, 1.0)
+		if ratio < 0.04:
+			continue
+		var pos: Vector2 = f["pos"]
+		var rx: float = float(f["rx"]) * (0.65 + 0.35 * ratio)
+		var ry: float = float(f["ry"]) * (0.65 + 0.35 * ratio)
+		var ang: float = float(f["angle"])
+		var dir: Vector2 = Vector2(cos(ang), sin(ang))
+		var perp: Vector2 = Vector2(-dir.y, dir.x)
+
+		# Small jagged rocky crack on the cave floor underneath the clod
+		var crack_pts: PackedVector2Array = PackedVector2Array([
+			pos - dir * (rx * 1.15) + perp * 2.5,
+			pos - dir * (rx * 0.2) - perp * 3.0,
+			pos + dir * (rx * 0.95) + perp * 1.8,
+		])
+		draw_polyline(crack_pts, Color(0.043, 0.039, 0.047, 0.72 * ratio), 3.0, true)
+
+		# Chunky jagged earthen dirt clod with matte highlight & dark outline
+		var clod: PackedVector2Array = PackedVector2Array([
+			pos + Vector2(-rx, ry * 0.35),
+			pos + Vector2(-rx * 0.65, -ry * 0.75),
+			pos + Vector2(-rx * 0.08, -ry * 0.38),
+			pos + Vector2(rx * 0.26, -ry * 0.92),
+			pos + Vector2(rx * 0.78, -ry * 0.42),
+			pos + Vector2(rx, ry * 0.38),
+			pos + Vector2(rx * 0.25, ry * 0.65),
+			pos + Vector2(-rx * 0.40, ry * 0.62),
+		])
+		draw_colored_polygon(clod, Color(0.36, 0.25, 0.17, 0.92 * ratio))
+		var hi_clod: PackedVector2Array = PackedVector2Array([
+			pos + Vector2(-rx * 0.45, -ry * 0.12),
+			pos + Vector2(rx * 0.18, -ry * 0.68),
+			pos + Vector2(rx * 0.48, -ry * 0.05),
+		])
+		draw_colored_polygon(hi_clod, Color(0.55, 0.40, 0.28, 0.85 * ratio))
+		var c_clod: PackedVector2Array = clod.duplicate()
+		c_clod.append(clod[0])
+		draw_polyline(c_clod, Color(0.043, 0.039, 0.047, 0.88 * ratio), 2.4, true)
 
 	# 2. Continuous laser ground scorch trail
 	if scorch_points.size() >= 2:
@@ -232,10 +280,11 @@ func _draw() -> void:
 			var a: Dictionary = scorch_points[i - 1]
 			var b: Dictionary = scorch_points[i]
 			var ratio: float = clampf(float(b["life"]) / float(b["max_life"]), 0.0, 1.0)
-			draw_line(a["pos"], b["pos"], Color(0.12, 0.08, 0.08, 0.72 * ratio), 22.0 * ratio, true)
-			draw_line(a["pos"], b["pos"], Color(1.0, 0.45, 0.14, 0.78 * ratio), 10.0 * ratio, true)
+			draw_line(a["pos"], b["pos"], Color(0.11, 0.07, 0.08, 0.65 * ratio), 22.0 * ratio, true)
+			if ratio > 0.18:
+				draw_line(a["pos"], b["pos"], Color(0.92, 0.40, 0.16, 0.72 * ratio), 9.0 * ratio, true)
 
-	# 3. Sky Meteors: growing ground shadow, dashed warning ring, & falling boulder/fireball from sky!
+	# 3. Sky Meteors: growing ground shadow, warning ring, & falling boulder/fireball
 	for m in meteors:
 		var p: float = clampf(float(m["elapsed"]) / maxf(0.01, float(m["duration"])), 0.0, 1.0)
 		var pos: Vector2 = m["pos"]
@@ -248,13 +297,12 @@ func _draw() -> void:
 		draw_arc(pos, rad, 0.0, TAU, 28, ring_col, 2.8, true)
 		draw_arc(pos, rad * p, 0.0, TAU, 24, Color(ring_col.r, ring_col.g, ring_col.b, 0.75), 2.4, true)
 
-		# Visible descending sky projectile during final 48% of telegraph
-		if p > 0.48:
-			var fall_t: float = clampf((p - 0.48) / 0.52, 0.0, 1.0)
+		if p > 0.45:
+			var fall_t: float = clampf((p - 0.45) / 0.55, 0.0, 1.0)
 			var ease_fall: float = fall_t * fall_t
 			var sky_pos: Vector2 = pos + Vector2(0.0, lerpf(-540.0, 0.0, ease_fall))
 			if is_fire:
-				draw_line(sky_pos + Vector2(0.0, -56.0), sky_pos, Color(0.95, 0.42, 0.14, 0.65), 18.0, true)
+				draw_line(sky_pos + Vector2(0.0, -56.0), sky_pos, Color(0.95, 0.42, 0.14, 0.55), 18.0, true)
 				draw_circle(sky_pos, 22.0, GameConfig.COL_OUTLINE)
 				draw_circle(sky_pos, 17.5, GameConfig.COL_EMBER)
 				draw_circle(sky_pos + Vector2(0.0, 3.0), 10.5, GameConfig.COL_EMBER_BRIGHT)
@@ -270,23 +318,36 @@ func _draw() -> void:
 				cp.append(poly[0])
 				draw_polyline(cp, GameConfig.COL_OUTLINE, 3.8, true)
 
-	# 4. 3-Layer Tracking Ceiling Laser Beam
+	# 4. 3-Layer Tracking Ceiling Laser Beam (Clear telegraph + Matte Halo + Energy Band + Live Core)
 	var sky_top: Vector2 = Vector2(beam_pos.x, beam_pos.y - 780.0)
 	if beam_phase == "telegraph":
 		var prog: float = clampf(1.0 - beam_timer / maxf(0.01, beam_phase_dur), 0.0, 1.0)
-		draw_dashed_line(sky_top, beam_pos, Color(1.0, 0.35, 0.30, 0.45 + prog * 0.45), 4.0, 14.0)
-		draw_arc(beam_pos, beam_radius * (1.25 - prog * 0.25), 0.0, TAU, 24, GameConfig.COL_LASER_OUTER, 3.5, true)
+		draw_dashed_line(sky_top, beam_pos, Color(0.043, 0.039, 0.047, 0.65), 7.5, 16.0)
+		draw_dashed_line(sky_top, beam_pos, Color(0.95, 0.34, 0.28, 0.55 + prog * 0.42), 3.6, 16.0)
+		var ret_r: float = beam_radius * (1.35 - prog * 0.35)
+		draw_arc(beam_pos, ret_r, 0.0, TAU, 24, GameConfig.COL_OUTLINE, 5.4, true)
+		draw_arc(beam_pos, ret_r, 0.0, TAU, 24, GameConfig.COL_LASER_OUTER, 2.8, true)
+		draw_circle(beam_pos, 4.0 + prog * 5.0, GameConfig.COL_LASER_CORE)
 	elif beam_phase == "active":
-		var pulse: float = 1.0 + sin(Time.get_ticks_msec() * 0.04) * 0.12
-		# Layer 0: Crisp dark outline casing
-		draw_line(sky_top, beam_pos, GameConfig.COL_OUTLINE, beam_radius * 2.15 * pulse, true)
-		# Layer 1: Outer crimson plasma beam
-		draw_line(sky_top, beam_pos, GameConfig.COL_LASER_OUTER, beam_radius * 1.75 * pulse, true)
-		# Layer 2: Mid molten orange sheath
-		draw_line(sky_top, beam_pos, GameConfig.COL_LASER_SCORCH, beam_radius * 1.15 * pulse, true)
-		# Layer 3: Incandescent white-gold core
-		draw_line(sky_top, beam_pos, GameConfig.COL_LASER_CORE, beam_radius * 0.56 * pulse, true)
-		# Ground impact flare
-		draw_circle(beam_pos, beam_radius * 1.25 * pulse, GameConfig.COL_OUTLINE)
-		draw_circle(beam_pos, beam_radius * 1.05 * pulse, GameConfig.COL_LASER_OUTER)
-		draw_circle(beam_pos, beam_radius * 0.65 * pulse, GameConfig.COL_LASER_CORE)
+		var t_sec: float = float(Time.get_ticks_msec()) * 0.001
+		var pulse: float = 1.0 + sin(t_sec * 36.0) * 0.10
+		# Layer 1: Soft matte outer crimson-amber energy halo
+		draw_line(sky_top, beam_pos, Color(0.88, 0.26, 0.20, 0.34), beam_radius * 2.55 * pulse, true)
+		draw_line(sky_top, beam_pos, Color(0.92, 0.38, 0.18, 0.72), beam_radius * 1.48 * pulse, true)
+		# Layer 2: Bright undulating molten inner band
+		var wave_pts: PackedVector2Array = PackedVector2Array()
+		var segs: int = 16
+		for s in range(segs + 1):
+			var frac: float = float(s) / float(segs)
+			var y_pt: float = lerpf(sky_top.y, beam_pos.y, frac)
+			var wobble_x: float = sin(frac * 14.0 - t_sec * 28.0) * 3.8 * (1.0 - frac * 0.5)
+			wave_pts.append(Vector2(beam_pos.x + wobble_x, y_pt))
+		draw_polyline(wave_pts, Color(1.0, 0.68, 0.28, 0.88), beam_radius * 0.88 * pulse, true)
+		# Layer 3: Crisp luminous pale-gold core
+		draw_polyline(wave_pts, GameConfig.COL_LASER_CORE, beam_radius * 0.38 * pulse, true)
+
+		# Ground impact flare rings
+		draw_circle(beam_pos, beam_radius * 1.38 * pulse, Color(0.90, 0.30, 0.20, 0.36))
+		draw_arc(beam_pos, beam_radius * 1.05 * pulse, 0.0, TAU, 24, GameConfig.COL_OUTLINE, 4.6, true)
+		draw_circle(beam_pos, beam_radius * 0.92 * pulse, Color(1.0, 0.56, 0.22, 0.86))
+		draw_circle(beam_pos, beam_radius * 0.48 * pulse, GameConfig.COL_LASER_CORE)

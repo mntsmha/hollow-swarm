@@ -134,16 +134,35 @@ func _trigger_random_event(arena: ArenaManager) -> void:
 		altar_progress = 0.0
 	elif chosen == "crystal_rain":
 		crystals.clear()
+		var min_spacing: float = 120.0
 		for _i in range(6):
-			var raw: Vector2 = Vector2(randf_range(GameConfig.ARENA_LEFT + 110.0, GameConfig.ARENA_RIGHT - 110.0), randf_range(GameConfig.ARENA_TOP + 110.0, GameConfig.ARENA_BOTTOM - 110.0))
-			var safe: Vector2 = arena.get_safe_spawn_point(raw, 26.0, GameConfig.SAFE_SPAWN_CLEARANCE) if arena != null else raw
+			var chosen_pos: Vector2 = Vector2.INF
+			for _attempt in range(32):
+				var raw: Vector2 = Vector2(
+					randf_range(GameConfig.ARENA_LEFT + 110.0, GameConfig.ARENA_RIGHT - 110.0),
+					randf_range(GameConfig.ARENA_TOP + 110.0, GameConfig.ARENA_BOTTOM - 110.0)
+				)
+				var safe: Vector2 = arena.get_safe_spawn_point(raw, 28.0, GameConfig.SAFE_SPAWN_CLEARANCE) if arena != null else raw
+				var overlaps: bool = false
+				for existing in crystals:
+					if safe.distance_squared_to(existing["pos"]) < min_spacing * min_spacing:
+						overlaps = true
+						break
+				if not overlaps:
+					chosen_pos = safe
+					break
+			if chosen_pos == Vector2.INF:
+				continue
+			var is_amber: bool = (crystals.size() % 2 == 0)
 			crystals.append({
-				"pos": safe,
+				"pos": chosen_pos,
 				"hp": 36,
 				"max_hp": 36,
 				"radius": 24.0,
 				"hit_flash": 0.0,
-				"color": Color("#4dc4ff") if (randi() % 2 == 0) else Color("#f2cf7e"),
+				"color": Color("#c98a32") if is_amber else Color("#8f4b6d"),
+				"hi_color": Color("#eab95e") if is_amber else Color("#ba7297"),
+				"shade_color": Color("#7d4f18") if is_amber else Color("#52263c"),
 			})
 	queue_redraw()
 
@@ -154,7 +173,7 @@ func damage_crystals_in_radius(center: Vector2, rad: float, dmg: int) -> void:
 		var reach: float = rad + float(cr["radius"])
 		if center.distance_squared_to(cr["pos"]) <= reach * reach:
 			cr["hp"] = int(cr["hp"]) - maxi(8, dmg)
-			cr["hit_flash"] = 0.08
+			cr["hit_flash"] = GameConfig.HIT_FLASH_DURATION
 			if int(cr["hp"]) <= 0:
 				var p: Vector2 = cr["pos"]
 				crystals.remove_at(i)
@@ -172,7 +191,6 @@ func _draw() -> void:
 		if altar_progress > 0.01:
 			draw_arc(altar_pos, altar_radius - 5.0, -PI * 0.5, -PI * 0.5 + TAU * altar_progress, 36, GameConfig.COL_AMBER_BRIGHT, 6.5, true)
 
-		# Carved fungal stone pedestal
 		var ped: PackedVector2Array = PackedVector2Array([
 			altar_pos + Vector2(-22.0, 14.0), altar_pos + Vector2(-17.0, -14.0),
 			altar_pos + Vector2(17.0, -14.0), altar_pos + Vector2(22.0, 14.0),
@@ -184,24 +202,58 @@ func _draw() -> void:
 		draw_circle(altar_pos + Vector2(0.0, -12.0), 10.0, GameConfig.COL_OUTLINE)
 		draw_circle(altar_pos + Vector2(0.0, -12.0), 7.0, GameConfig.COL_FUNGAL_CRIMSON_HI)
 
-	# 2. Destructible Crystal Rain clusters
+	# 2. Destructible Matte Amber / Fungal Cave Crystal Clusters (thick black outlines, zero overlap!)
 	for cr in crystals:
 		var pos: Vector2 = cr["pos"]
 		var r: float = float(cr["radius"])
-		var flash: bool = float(cr["hit_flash"]) > 0.0
-		var col: Color = Color.WHITE if flash else (cr["color"] as Color)
-		draw_circle(pos + Vector2(0.0, r * 0.65), r * 0.85, Color(0.043, 0.039, 0.047, 0.36))
-		var poly: PackedVector2Array = PackedVector2Array([
-			pos + Vector2(0.0, -r * 1.25),
-			pos + Vector2(r * 0.85, -r * 0.2),
-			pos + Vector2(r * 0.55, r * 0.78),
-			pos + Vector2(-r * 0.55, r * 0.78),
-			pos + Vector2(-r * 0.85, -r * 0.2),
+		var flash_mix: float = 0.48 * clampf(float(cr["hit_flash"]) / maxf(0.001, GameConfig.HIT_FLASH_DURATION), 0.0, 1.0)
+		var base_c: Color = (cr["color"] as Color).lerp(Color.WHITE, flash_mix)
+		var hi_c: Color = (cr.get("hi_color", GameConfig.COL_AMBER_BRIGHT) as Color).lerp(Color.WHITE, flash_mix)
+		var sh_c: Color = (cr.get("shade_color", Color("#6b4214")) as Color).lerp(Color.WHITE, flash_mix)
+
+		# Ground shadow & rocky crystal base nest
+		draw_circle(pos + Vector2(0.0, r * 0.56), r * 0.88, Color(0.043, 0.039, 0.047, 0.38))
+
+		# Left angled side shard
+		var left_sh: PackedVector2Array = PackedVector2Array([
+			pos + Vector2(-r * 0.82, r * 0.48),
+			pos + Vector2(-r * 0.96, -r * 0.28),
+			pos + Vector2(-r * 0.42, -r * 0.52),
+			pos + Vector2(-r * 0.16, r * 0.48),
 		])
-		draw_colored_polygon(poly, col)
-		if not flash:
-			var hi: PackedVector2Array = PackedVector2Array([pos + Vector2(0.0, -r * 1.05), pos + Vector2(r * 0.48, -r * 0.15), pos + Vector2(0.0, r * 0.2)])
-			draw_colored_polygon(hi, Color(1, 1, 1, 0.48))
-		var cp: PackedVector2Array = poly.duplicate()
-		cp.append(poly[0])
-		draw_polyline(cp, GameConfig.COL_OUTLINE, 3.6, true)
+		draw_colored_polygon(left_sh, sh_c)
+		var cl: PackedVector2Array = left_sh.duplicate()
+		cl.append(left_sh[0])
+		draw_polyline(cl, GameConfig.COL_OUTLINE, 3.0, true)
+
+		# Right angled side shard
+		var right_sh: PackedVector2Array = PackedVector2Array([
+			pos + Vector2(r * 0.16, r * 0.48),
+			pos + Vector2(r * 0.52, -r * 0.44),
+			pos + Vector2(r * 0.96, -r * 0.16),
+			pos + Vector2(r * 0.78, r * 0.50),
+		])
+		draw_colored_polygon(right_sh, base_c)
+		var cr_p: PackedVector2Array = right_sh.duplicate()
+		cr_p.append(right_sh[0])
+		draw_polyline(cr_p, GameConfig.COL_OUTLINE, 3.0, true)
+
+		# Main tall central crystal spire with flat 2-tone cel facet
+		var main_sh: PackedVector2Array = PackedVector2Array([
+			pos + Vector2(0.0, -r * 1.26),
+			pos + Vector2(r * 0.52, -r * 0.32),
+			pos + Vector2(r * 0.40, r * 0.62),
+			pos + Vector2(-r * 0.40, r * 0.62),
+			pos + Vector2(-r * 0.52, -r * 0.32),
+		])
+		draw_colored_polygon(main_sh, base_c)
+		var facet_hi: PackedVector2Array = PackedVector2Array([
+			pos + Vector2(0.0, -r * 1.15),
+			pos + Vector2(-r * 0.04, r * 0.52),
+			pos + Vector2(-r * 0.36, r * 0.52),
+			pos + Vector2(-r * 0.44, -r * 0.28),
+		])
+		draw_colored_polygon(facet_hi, hi_c)
+		var cm: PackedVector2Array = main_sh.duplicate()
+		cm.append(main_sh[0])
+		draw_polyline(cm, GameConfig.COL_OUTLINE, 3.4, true)
