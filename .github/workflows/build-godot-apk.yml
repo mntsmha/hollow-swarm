@@ -80,9 +80,13 @@ jobs:
             -dname "CN=Android Debug, O=Android, C=US" \
             -storetype PKCS12
 
-          # Configure Godot EditorSettings for headless Android SDK & debug keystore
+          # Verify keystores with keytool
+          keytool -list -keystore "$KEYSTORE_DIR/release.keystore" -alias deepswarm -storepass "DeepSwarm2027!" >/dev/null
+          keytool -list -keystore "$KEYSTORE_DIR/debug.keystore" -alias androiddebugkey -storepass "android" >/dev/null
+
+          # Configure Godot 4.3 EditorSettings for headless Android SDK & debug keystore
           mkdir -p "$HOME/.config/godot"
-          cat << EOF > "$HOME/.config/godot/editor_settings-4.tres"
+          cat << EOF > "$HOME/.config/godot/editor_settings-4.3.tres"
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
