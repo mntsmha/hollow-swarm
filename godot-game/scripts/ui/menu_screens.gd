@@ -26,7 +26,7 @@ var _coop_ip_input: LineEdit = null
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	UiTheme.set_full_rect(self)
 	_selected_hero = str(SaveManager.meta.get("selected_hero", "classic"))
 	_selected_weapon = str(SaveManager.meta.get("selected_weapon", "spine_shooter"))
 	_selected_danger = int(SaveManager.meta.get("selected_danger", 1))
@@ -39,25 +39,26 @@ func _ready() -> void:
 	show_main_menu()
 
 
+func _attach_screen(screen: Control) -> Control:
+	add_child(screen)
+	UiTheme.set_full_rect(screen)
+	Localization.apply_layout_direction(screen)
+	return screen
+
+
 func _rebuild_all(_lang: String) -> void:
 	var was_vis: String = _get_visible_name()
 	for ch in get_children():
 		ch.queue_free()
+	UiTheme.set_full_rect(self)
 	Localization.apply_layout_direction(self)
 
-	_main_menu = _build_main_menu()
-	_loadout_screen = _build_loadout_screen()
-	_meta_screen = _build_meta_screen()
-	_challenges_screen = _build_challenges_screen()
-	_settings_screen = _build_settings_screen()
-	_coop_screen = _build_coop_screen()
-
-	add_child(_main_menu)
-	add_child(_loadout_screen)
-	add_child(_meta_screen)
-	add_child(_challenges_screen)
-	add_child(_settings_screen)
-	add_child(_coop_screen)
+	_main_menu = _attach_screen(_build_main_menu())
+	_loadout_screen = _attach_screen(_build_loadout_screen())
+	_meta_screen = _attach_screen(_build_meta_screen())
+	_challenges_screen = _attach_screen(_build_challenges_screen())
+	_settings_screen = _attach_screen(_build_settings_screen())
+	_coop_screen = _attach_screen(_build_coop_screen())
 
 	if was_vis == "loadout": show_loadout()
 	elif was_vis == "meta": show_meta_upgrades()
@@ -87,12 +88,14 @@ func hide_all() -> void:
 
 func show_main_menu() -> void:
 	visible = true
+	UiTheme.set_full_rect(self)
 	_hide_screens_only()
 	_main_menu.visible = true
 
 
 func show_loadout() -> void:
 	visible = true
+	UiTheme.set_full_rect(self)
 	_rebuild_single("loadout")
 	_hide_screens_only()
 	_loadout_screen.visible = true
@@ -100,6 +103,7 @@ func show_loadout() -> void:
 
 func show_meta_upgrades() -> void:
 	visible = true
+	UiTheme.set_full_rect(self)
 	_rebuild_single("meta")
 	_hide_screens_only()
 	_meta_screen.visible = true
@@ -107,6 +111,7 @@ func show_meta_upgrades() -> void:
 
 func show_challenges() -> void:
 	visible = true
+	UiTheme.set_full_rect(self)
 	_rebuild_single("challenges")
 	_hide_screens_only()
 	_challenges_screen.visible = true
@@ -115,6 +120,7 @@ func show_challenges() -> void:
 func show_settings(return_to: String = "main") -> void:
 	_settings_return_target = return_to
 	visible = true
+	UiTheme.set_full_rect(self)
 	_rebuild_single("settings")
 	_hide_screens_only()
 	_settings_screen.visible = true
@@ -122,6 +128,7 @@ func show_settings(return_to: String = "main") -> void:
 
 func show_coop_lobby() -> void:
 	visible = true
+	UiTheme.set_full_rect(self)
 	_rebuild_single("coop")
 	_hide_screens_only()
 	_coop_screen.visible = true
@@ -137,24 +144,19 @@ func _hide_screens_only() -> void:
 func _rebuild_single(which: String) -> void:
 	if which == "loadout" and is_instance_valid(_loadout_screen):
 		_loadout_screen.queue_free()
-		_loadout_screen = _build_loadout_screen()
-		add_child(_loadout_screen)
+		_loadout_screen = _attach_screen(_build_loadout_screen())
 	elif which == "meta" and is_instance_valid(_meta_screen):
 		_meta_screen.queue_free()
-		_meta_screen = _build_meta_screen()
-		add_child(_meta_screen)
+		_meta_screen = _attach_screen(_build_meta_screen())
 	elif which == "challenges" and is_instance_valid(_challenges_screen):
 		_challenges_screen.queue_free()
-		_challenges_screen = _build_challenges_screen()
-		add_child(_challenges_screen)
+		_challenges_screen = _attach_screen(_build_challenges_screen())
 	elif which == "settings" and is_instance_valid(_settings_screen):
 		_settings_screen.queue_free()
-		_settings_screen = _build_settings_screen()
-		add_child(_settings_screen)
+		_settings_screen = _attach_screen(_build_settings_screen())
 	elif which == "coop" and is_instance_valid(_coop_screen):
 		_coop_screen.queue_free()
-		_coop_screen = _build_coop_screen()
-		add_child(_coop_screen)
+		_coop_screen = _attach_screen(_build_coop_screen())
 
 
 # ==============================================================================
@@ -162,12 +164,12 @@ func _rebuild_single(which: String) -> void:
 # ==============================================================================
 func _build_main_menu() -> Control:
 	var root: CenterContainer = CenterContainer.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	UiTheme.set_full_rect(root)
 	Localization.apply_layout_direction(root)
 
 	var panel: PanelContainer = PanelContainer.new()
-	UiTheme.style_panel(panel, Color(0.12, 0.10, 0.15, 0.86), GameConfig.COL_OUTLINE, 4, 22, 34, 22)
-	panel.custom_minimum_size = Vector2(560.0, 0.0)
+	UiTheme.style_panel(panel, Color(0.12, 0.10, 0.15, 0.88), GameConfig.COL_OUTLINE, 4, 22, 34, 22)
+	panel.custom_minimum_size = Vector2(540.0, 0.0)
 	root.add_child(panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
@@ -250,33 +252,41 @@ func _build_loadout_screen() -> Control:
 	var bg: ColorRect = _make_backdrop()
 	var margin: MarginContainer = _make_screen_margin(bg)
 	var panel: PanelContainer = PanelContainer.new()
-	UiTheme.style_panel(panel, GameConfig.COL_PANEL_BG, GameConfig.COL_OUTLINE, 4, 18, 22, 16)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UiTheme.style_panel(panel, GameConfig.COL_PANEL_BG, GameConfig.COL_OUTLINE, 4, 18, 24, 16)
 	margin.add_child(panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_theme_constant_override("separation", 10)
 	panel.add_child(vbox)
 
 	# Header
 	var header: HBoxContainer = HBoxContainer.new()
 	vbox.add_child(header)
-	header.add_child(UiTheme.make_label(Localization.tr_key("loadout_title"), 28, GameConfig.COL_WARM_BONE, HORIZONTAL_ALIGNMENT_LEFT))
+	header.add_child(UiTheme.make_label(Localization.tr_key("loadout_title"), 28, GameConfig.COL_WARM_BONE, UiTheme.align_start()))
 	var sp: Control = Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(sp)
 	header.add_child(_make_spores_pill())
 
 	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0.0, 420.0)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vbox.add_child(scroll)
 
 	var body: VBoxContainer = VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 12)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 10)
 	scroll.add_child(body)
 
 	# Heroes Row
-	body.add_child(UiTheme.make_label(Localization.tr_key("loadout_choose_hero"), 19, GameConfig.COL_AMBER_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT))
+	body.add_child(UiTheme.make_label(Localization.tr_key("loadout_choose_hero"), 19, GameConfig.COL_AMBER_BRIGHT, UiTheme.align_start()))
 	var hero_row: HBoxContainer = HBoxContainer.new()
 	hero_row.add_theme_constant_override("separation", 12)
 	body.add_child(hero_row)
@@ -336,7 +346,7 @@ func _build_loadout_screen() -> Control:
 		cv.add_child(h_btn)
 
 	# Starter Weapons Row
-	body.add_child(UiTheme.make_label(Localization.tr_key("loadout_choose_weapon"), 19, GameConfig.COL_AMBER_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT))
+	body.add_child(UiTheme.make_label(Localization.tr_key("loadout_choose_weapon"), 19, GameConfig.COL_AMBER_BRIGHT, UiTheme.align_start()))
 	var weap_row: HBoxContainer = HBoxContainer.new()
 	weap_row.add_theme_constant_override("separation", 12)
 	body.add_child(weap_row)
@@ -363,7 +373,7 @@ func _build_loadout_screen() -> Control:
 		var wv: VBoxContainer = VBoxContainer.new()
 		wv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		wh.add_child(wv)
-		wv.add_child(UiTheme.make_label(Localization.tr_key("weapon_%s" % w_id), 17, GameConfig.COL_WARM_BONE, HORIZONTAL_ALIGNMENT_LEFT))
+		wv.add_child(UiTheme.make_label(Localization.tr_key("weapon_%s" % w_id), 17, GameConfig.COL_WARM_BONE, UiTheme.align_start()))
 		var w_btn: Button = Button.new()
 		w_btn.text = Localization.tr_key("loadout_selected") if is_sel else Localization.tr_key("loadout_select")
 		UiTheme.style_button(w_btn, GameConfig.COL_AMBER_GOLD if is_sel else Color("#3c3347"), Color("#4d425c"), GameConfig.COL_OUTLINE, 15)
@@ -382,7 +392,7 @@ func _build_loadout_screen() -> Control:
 	var d_cfg: Dictionary = GameConfig.get_danger_config(_selected_danger)
 	var d_hdr: HBoxContainer = HBoxContainer.new()
 	body.add_child(d_hdr)
-	d_hdr.add_child(UiTheme.make_label(Localization.tr_key("loadout_choose_danger"), 19, GameConfig.COL_AMBER_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT))
+	d_hdr.add_child(UiTheme.make_label(Localization.tr_key("loadout_choose_danger"), 19, GameConfig.COL_AMBER_BRIGHT, UiTheme.align_start()))
 	var dsp: Control = Control.new()
 	dsp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	d_hdr.add_child(dsp)
@@ -445,16 +455,20 @@ func _build_meta_screen() -> Control:
 	var bg: ColorRect = _make_backdrop()
 	var margin: MarginContainer = _make_screen_margin(bg)
 	var panel: PanelContainer = PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	UiTheme.style_panel(panel, GameConfig.COL_PANEL_BG, GameConfig.COL_OUTLINE, 4, 18, 22, 16)
 	margin.add_child(panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_theme_constant_override("separation", 12)
 	panel.add_child(vbox)
 
 	var header: HBoxContainer = HBoxContainer.new()
 	vbox.add_child(header)
-	header.add_child(UiTheme.make_label(Localization.tr_key("meta_title"), 28, GameConfig.COL_WARM_BONE, HORIZONTAL_ALIGNMENT_LEFT))
+	header.add_child(UiTheme.make_label(Localization.tr_key("meta_title"), 28, GameConfig.COL_WARM_BONE, UiTheme.align_start()))
 	var sp: Control = Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(sp)
@@ -462,6 +476,7 @@ func _build_meta_screen() -> Control:
 
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 3
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 12)
@@ -494,12 +509,12 @@ func _build_meta_screen() -> Control:
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		top.add_child(ic)
-		top.add_child(UiTheme.make_label(Localization.tr_key("%s_name" % m_id), 17, GameConfig.COL_WARM_BONE, HORIZONTAL_ALIGNMENT_LEFT))
+		top.add_child(UiTheme.make_label(Localization.tr_key("%s_name" % m_id), 17, GameConfig.COL_WARM_BONE, UiTheme.align_start()))
 
-		var desc: Label = UiTheme.make_label(Localization.tr_key("%s_desc" % m_id), 13, GameConfig.COL_MUTED_BONE, HORIZONTAL_ALIGNMENT_LEFT, false)
+		var desc: Label = UiTheme.make_label(Localization.tr_key("%s_desc" % m_id), 13, GameConfig.COL_MUTED_BONE, UiTheme.align_start(), false)
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		cv.add_child(desc)
-		cv.add_child(UiTheme.make_label(Localization.tr_fmt("meta_level_fmt", [lvl, max_l]), 15, GameConfig.COL_AMBER_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT))
+		cv.add_child(UiTheme.make_label(Localization.tr_fmt("meta_level_fmt", [lvl, max_l]), 15, GameConfig.COL_AMBER_BRIGHT, UiTheme.align_start()))
 
 		var sp2: Control = Control.new()
 		sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -542,28 +557,36 @@ func _build_challenges_screen() -> Control:
 	var bg: ColorRect = _make_backdrop()
 	var margin: MarginContainer = _make_screen_margin(bg)
 	var panel: PanelContainer = PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	UiTheme.style_panel(panel, GameConfig.COL_PANEL_BG, GameConfig.COL_OUTLINE, 4, 18, 22, 16)
 	margin.add_child(panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_theme_constant_override("separation", 12)
 	panel.add_child(vbox)
 
 	var header: HBoxContainer = HBoxContainer.new()
 	vbox.add_child(header)
-	header.add_child(UiTheme.make_label(Localization.tr_key("challenges_title"), 28, GameConfig.COL_WARM_BONE, HORIZONTAL_ALIGNMENT_LEFT))
+	header.add_child(UiTheme.make_label(Localization.tr_key("challenges_title"), 28, GameConfig.COL_WARM_BONE, UiTheme.align_start()))
 	var sp: Control = Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(sp)
 	header.add_child(_make_spores_pill())
 
 	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0.0, 440.0)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vbox.add_child(scroll)
 
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 10)
 	scroll.add_child(grid)
@@ -579,7 +602,8 @@ func _build_challenges_screen() -> Control:
 
 		var card: PanelContainer = PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UiTheme.style_panel(card, Color("#29362d") if claimed else (Color("#3b3022") if done else GameConfig.COL_PANEL_INNER), GameConfig.COL_AMBER_GOLD if (done and not claimed) else GameConfig.COL_OUTLINE, 3, 12, 12, 10)
+		card.custom_minimum_size = Vector2(0.0, 96.0)
+		UiTheme.style_panel(card, Color("#29362d") if claimed else (Color("#3b3022") if done else GameConfig.COL_PANEL_INNER), GameConfig.COL_AMBER_GOLD if (done and not claimed) else GameConfig.COL_OUTLINE, 3, 12, 14, 10)
 		grid.add_child(card)
 
 		var ch_box: HBoxContainer = HBoxContainer.new()
@@ -590,17 +614,17 @@ func _build_challenges_screen() -> Control:
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info.add_theme_constant_override("separation", 3)
 		ch_box.add_child(info)
-		info.add_child(UiTheme.make_label(Localization.tr_key("%s_name" % cid), 17, GameConfig.COL_WARM_BONE, HORIZONTAL_ALIGNMENT_LEFT))
-		var desc: Label = UiTheme.make_label(Localization.tr_key("%s_desc" % cid), 13, GameConfig.COL_MUTED_BONE, HORIZONTAL_ALIGNMENT_LEFT, false)
+		info.add_child(UiTheme.make_label(Localization.tr_key("%s_name" % cid), 17, GameConfig.COL_WARM_BONE, UiTheme.align_start()))
+		var desc: Label = UiTheme.make_label(Localization.tr_key("%s_desc" % cid), 13, GameConfig.COL_MUTED_BONE, UiTheme.align_start(), false)
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		info.add_child(desc)
 
 		var rew_txt: String = Localization.tr_fmt("challenges_reward_spores_fmt", [spores]) if relic_id == "" else Localization.tr_fmt("challenges_reward_unlock_fmt", [Localization.tr_key("relic_%s_name" % relic_id), spores])
-		info.add_child(UiTheme.make_label(rew_txt, 13, GameConfig.COL_AMBER_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT))
+		info.add_child(UiTheme.make_label(rew_txt, 13, GameConfig.COL_AMBER_BRIGHT, UiTheme.align_start()))
 
 		var act: VBoxContainer = VBoxContainer.new()
 		act.alignment = BoxContainer.ALIGNMENT_CENTER
-		act.custom_minimum_size = Vector2(126.0, 0.0)
+		act.custom_minimum_size = Vector2(130.0, 0.0)
 		ch_box.add_child(act)
 		act.add_child(UiTheme.make_label(Localization.tr_fmt("challenges_progress_fmt", [prog, target]), 14, GameConfig.COL_STAT_POS if done else GameConfig.COL_MUTED_BONE))
 
@@ -643,16 +667,16 @@ func _build_challenges_screen() -> Control:
 func _build_settings_screen() -> Control:
 	var bg: ColorRect = _make_backdrop()
 	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.add_child(center)
+	UiTheme.set_full_rect(center)
 
 	var panel: PanelContainer = PanelContainer.new()
-	UiTheme.style_panel(panel, GameConfig.COL_PANEL_BG, GameConfig.COL_OUTLINE, 4, 18, 26, 18)
-	panel.custom_minimum_size = Vector2(660.0, 0.0)
+	UiTheme.style_panel(panel, GameConfig.COL_PANEL_BG, GameConfig.COL_OUTLINE, 4, 18, 28, 18)
+	panel.custom_minimum_size = Vector2(700.0, 0.0)
 	center.add_child(panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.add_theme_constant_override("separation", 11)
 	panel.add_child(vbox)
 
 	vbox.add_child(UiTheme.make_label(Localization.tr_key("settings_title"), 28, GameConfig.COL_WARM_BONE))
@@ -669,7 +693,7 @@ func _build_settings_screen() -> Control:
 			SaveManager.update_setting("lang", "ar" if is_a else "en")
 	))
 
-	# Music & SFX sliders wired directly to AudioServer Buses
+	# Music & SFX sliders wired directly to AudioServer Buses (styled, >= 260px wide!)
 	vbox.add_child(_make_slider_row(Localization.tr_key("settings_music"), float(s["music_volume"]), func(val: float) -> void:
 		SaveManager.update_setting("music_volume", val)
 		AudioManager.apply_volumes_from_settings()
@@ -753,10 +777,14 @@ func _build_coop_screen() -> Control:
 	var bg: ColorRect = _make_backdrop()
 	var margin: MarginContainer = _make_screen_margin(bg)
 	var panel: PanelContainer = PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	UiTheme.style_panel(panel, GameConfig.COL_PANEL_BG, GameConfig.COL_OUTLINE, 4, 18, 24, 16)
 	margin.add_child(panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_theme_constant_override("separation", 12)
 	panel.add_child(vbox)
 
@@ -768,16 +796,19 @@ func _build_coop_screen() -> Control:
 	wic.custom_minimum_size = Vector2(32.0, 32.0)
 	wic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	header.add_child(wic)
-	header.add_child(UiTheme.make_label(Localization.tr_key("coop_title"), 26, GameConfig.COL_WARM_BONE, HORIZONTAL_ALIGNMENT_LEFT))
+	header.add_child(UiTheme.make_label(Localization.tr_key("coop_title"), 26, GameConfig.COL_WARM_BONE, UiTheme.align_start()))
 
 	var cols: HBoxContainer = HBoxContainer.new()
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	cols.add_theme_constant_override("separation", 16)
 	vbox.add_child(cols)
 
-	# Left column: Host / Create Room
+	# Host / Create Room column
 	var host_card: PanelContainer = PanelContainer.new()
 	host_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	host_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	host_card.size_flags_stretch_ratio = 0.85
 	UiTheme.style_panel(host_card, GameConfig.COL_PANEL_INNER, GameConfig.COL_OUTLINE, 3, 14, 16, 14)
 	cols.add_child(host_card)
 	var hv: VBoxContainer = VBoxContainer.new()
@@ -815,36 +846,39 @@ func _build_coop_screen() -> Control:
 	)
 	hv.add_child(_coop_start_btn)
 
-	# Right column: Auto-Discovered LAN Rooms + Manual Code/IP
+	# Join Room column (generous width for comfortable IP input!)
 	var join_card: PanelContainer = PanelContainer.new()
 	join_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	join_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	join_card.size_flags_stretch_ratio = 1.15
 	UiTheme.style_panel(join_card, GameConfig.COL_PANEL_INNER, GameConfig.COL_OUTLINE, 3, 14, 16, 14)
 	cols.add_child(join_card)
 	var jv: VBoxContainer = VBoxContainer.new()
 	jv.add_theme_constant_override("separation", 10)
 	join_card.add_child(jv)
 
-	jv.add_child(UiTheme.make_label(Localization.tr_key("coop_join"), 20, GameConfig.COL_AMBER_BRIGHT, HORIZONTAL_ALIGNMENT_LEFT))
+	jv.add_child(UiTheme.make_label(Localization.tr_key("coop_join"), 20, GameConfig.COL_AMBER_BRIGHT, UiTheme.align_start()))
 	_coop_rooms_box = VBoxContainer.new()
 	_coop_rooms_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_coop_rooms_box.add_theme_constant_override("separation", 8)
 	jv.add_child(_coop_rooms_box)
 
 	var man_row: HBoxContainer = HBoxContainer.new()
-	man_row.add_theme_constant_override("separation", 8)
+	man_row.add_theme_constant_override("separation", 10)
 	jv.add_child(man_row)
 
 	_coop_ip_input = LineEdit.new()
 	_coop_ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_coop_ip_input.custom_minimum_size = Vector2(300.0, 46.0)
 	_coop_ip_input.placeholder_text = Localization.tr_key("coop_manual_placeholder")
 	_coop_ip_input.add_theme_font_override("font", UiTheme.get_font_bold())
 	_coop_ip_input.add_theme_font_size_override("font_size", 16)
-	_coop_ip_input.add_theme_stylebox_override("normal", UiTheme.make_box(Color("#1c1724"), GameConfig.COL_OUTLINE, 3, 10, 10, 8))
+	_coop_ip_input.add_theme_stylebox_override("normal", UiTheme.make_box(Color("#1c1724"), GameConfig.COL_OUTLINE, 3, 10, 12, 8))
 	man_row.add_child(_coop_ip_input)
 
 	var join_btn: Button = Button.new()
 	join_btn.text = Localization.tr_key("coop_join_btn")
-	join_btn.custom_minimum_size = Vector2(110.0, 44.0)
+	join_btn.custom_minimum_size = Vector2(118.0, 46.0)
 	UiTheme.style_button(join_btn, GameConfig.COL_AMBER_GOLD, Color("#e8a83c"), GameConfig.COL_OUTLINE, 17, GameConfig.COL_OUTLINE)
 	join_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("ui_click")
@@ -920,20 +954,20 @@ func _refresh_coop_rooms(rooms: Array) -> void:
 
 func _make_backdrop() -> ColorRect:
 	var bg: ColorRect = ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.07, 0.06, 0.09, 0.78)
+	UiTheme.set_full_rect(bg)
+	bg.color = Color(0.06, 0.05, 0.09, 0.78)
 	Localization.apply_layout_direction(bg)
 	return bg
 
 
 func _make_screen_margin(parent: Control) -> MarginContainer:
 	var m: MarginContainer = MarginContainer.new()
-	m.set_anchors_preset(Control.PRESET_FULL_RECT)
-	m.add_theme_constant_override("margin_left", 42)
-	m.add_theme_constant_override("margin_right", 42)
-	m.add_theme_constant_override("margin_top", 24)
-	m.add_theme_constant_override("margin_bottom", 24)
+	m.add_theme_constant_override("margin_left", 38)
+	m.add_theme_constant_override("margin_right", 38)
+	m.add_theme_constant_override("margin_top", 22)
+	m.add_theme_constant_override("margin_bottom", 22)
 	parent.add_child(m)
+	UiTheme.set_full_rect(m)
 	return m
 
 
@@ -964,7 +998,7 @@ func _make_icon_btn(text: String, icon_path: String, bg: Color, hover: Color, fs
 func _make_choice_row(label_text: String, opt_a: String, opt_b: String, a_selected: bool, on_pick: Callable) -> HBoxContainer:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	var lbl: Label = UiTheme.make_label(label_text, 18, GameConfig.COL_WARM_BONE, HORIZONTAL_ALIGNMENT_LEFT)
+	var lbl: Label = UiTheme.make_label(label_text, 18, GameConfig.COL_WARM_BONE, UiTheme.align_start())
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(lbl)
 
@@ -986,20 +1020,19 @@ func _make_choice_row(label_text: String, opt_a: String, opt_b: String, a_select
 
 func _make_slider_row(label_text: String, init_val: float, on_change: Callable) -> HBoxContainer:
 	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	var lbl: Label = UiTheme.make_label(label_text, 18, GameConfig.COL_WARM_BONE, HORIZONTAL_ALIGNMENT_LEFT)
-	lbl.custom_minimum_size = Vector2(180.0, 0.0)
+	row.add_theme_constant_override("separation", 14)
+	var lbl: Label = UiTheme.make_label(label_text, 18, GameConfig.COL_WARM_BONE, UiTheme.align_start())
+	lbl.custom_minimum_size = Vector2(170.0, 0.0)
 	row.add_child(lbl)
 
 	var slider: HSlider = HSlider.new()
-	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	UiTheme.style_hslider(slider, 260.0)
 	slider.min_value = 0.0
 	slider.max_value = 1.0
 	slider.step = 0.05
 	slider.value = init_val
-	var pct_lbl: Label = UiTheme.make_label("%d%%" % roundi(init_val * 100.0), 16, GameConfig.COL_AMBER_BRIGHT)
-	pct_lbl.custom_minimum_size = Vector2(56.0, 0.0)
+	var pct_lbl: Label = UiTheme.make_label("%d%%" % roundi(init_val * 100.0), 17, GameConfig.COL_AMBER_BRIGHT)
+	pct_lbl.custom_minimum_size = Vector2(60.0, 0.0)
 	slider.value_changed.connect(func(v: float) -> void:
 		pct_lbl.text = "%d%%" % roundi(v * 100.0)
 		on_change.call(v)

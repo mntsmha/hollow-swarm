@@ -17,7 +17,7 @@ var _dash_tex: Texture2D = null
 func _ready() -> void:
 	# Explicitly lock gameplay controls to LTR so Arabic RTL never mirrors thumbstick & dash!
 	layout_direction = Control.LAYOUT_DIRECTION_LTR
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	UiTheme.set_full_rect(self)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dash_tex = UiTheme.load_tex("res://assets/icons/dash.svg")
 

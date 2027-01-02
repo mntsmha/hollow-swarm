@@ -22,7 +22,7 @@ var _last_gameover_stats: Dictionary = {}
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	UiTheme.set_full_rect(self)
 	Localization.language_changed.connect(_on_lang_changed)
 	visible = false
 
@@ -55,29 +55,34 @@ func show_shop(data: Dictionary) -> void:
 	_last_shop_data = data.duplicate(true)
 	hide_all()
 	visible = true
+	UiTheme.set_full_rect(self)
 	Localization.apply_layout_direction(self)
 
 	var bg: ColorRect = ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.06, 0.05, 0.09, 0.84)
 	Localization.apply_layout_direction(bg)
 	add_child(bg)
+	UiTheme.set_full_rect(bg)
 	_shop_root = bg
 
 	var margin: MarginContainer = MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 28)
-	margin.add_theme_constant_override("margin_right", 28)
-	margin.add_theme_constant_override("margin_top", 18)
-	margin.add_theme_constant_override("margin_bottom", 18)
+	margin.add_theme_constant_override("margin_left", 36)
+	margin.add_theme_constant_override("margin_right", 36)
+	margin.add_theme_constant_override("margin_top", 22)
+	margin.add_theme_constant_override("margin_bottom", 22)
 	bg.add_child(margin)
+	UiTheme.set_full_rect(margin)
 
 	var panel: PanelContainer = PanelContainer.new()
-	UiTheme.style_panel(panel, GameConfig.COL_PANEL_BG, GameConfig.COL_OUTLINE, 4, 18, 20, 14)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UiTheme.style_panel(panel, GameConfig.COL_PANEL_BG, GameConfig.COL_OUTLINE, 4, 18, 22, 16)
 	margin.add_child(panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 12)
 	panel.add_child(vbox)
 
 	var shards: int = int(data.get("shards", 0))
@@ -94,7 +99,7 @@ func show_shop(data: Dictionary) -> void:
 	var header: HBoxContainer = HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
 	vbox.add_child(header)
-	header.add_child(UiTheme.make_label(Localization.tr_key("shop_title"), 26, GameConfig.COL_WARM_BONE, HORIZONTAL_ALIGNMENT_LEFT))
+	header.add_child(UiTheme.make_label(Localization.tr_key("shop_title"), 26, GameConfig.COL_WARM_BONE, UiTheme.align_start()))
 	header.add_child(UiTheme.make_label(Localization.tr_fmt("shop_weapons_fmt", [owned_weapons.size(), GameConfig.PLAYER_MAX_WEAPONS]), 17, GameConfig.COL_MUTED_BONE))
 	var hsp: Control = Control.new()
 	hsp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -113,8 +118,9 @@ func show_shop(data: Dictionary) -> void:
 	sh_hb.add_child(sh_ic)
 	sh_hb.add_child(UiTheme.make_label(str(shards), 20, GameConfig.COL_AMBER_BRIGHT))
 
-	# Owned Weapons Strip (tap to sell if > 1 weapon)
+	# Owned Weapons Strip (centered, tap to sell if > 1 weapon)
 	var strip: HBoxContainer = HBoxContainer.new()
+	strip.alignment = BoxContainer.ALIGNMENT_CENTER
 	strip.add_theme_constant_override("separation", 8)
 	vbox.add_child(strip)
 	for ow in owned_weapons:
@@ -155,10 +161,12 @@ func show_shop(data: Dictionary) -> void:
 			)
 			ch_hb.add_child(sell_b)
 
-	# 4 Shop Offer Cards Row
+	# 4 Shop Offer Cards Row (centered, balanced comfortable widths)
 	var cards_row: HBoxContainer = HBoxContainer.new()
+	cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	cards_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cards_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cards_row.add_theme_constant_override("separation", 12)
+	cards_row.add_theme_constant_override("separation", 14)
 	vbox.add_child(cards_row)
 
 	for offer in offers:
@@ -221,10 +229,13 @@ func _build_offer_card(offer: Dictionary, shards: int, owned_weapons: Array, slo
 	var card: PanelContainer = PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	UiTheme.style_panel(card, bg_col, border_col, 4 if is_cursed else 3, 14, 12, 10)
+	card.custom_minimum_size = Vector2(220.0, 260.0)
+	UiTheme.style_panel(card, bg_col, border_col, 4 if is_cursed else 3, 14, 14, 12)
 
 	var cv: VBoxContainer = VBoxContainer.new()
-	cv.add_theme_constant_override("separation", 6)
+	cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cv.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cv.add_theme_constant_override("separation", 7)
 	card.add_child(cv)
 
 	var tag_txt: String = ""
@@ -277,7 +288,7 @@ func _build_offer_card(offer: Dictionary, shards: int, owned_weapons: Array, slo
 
 	var ic: TextureRect = TextureRect.new()
 	ic.texture = UiTheme.load_tex(icon_path)
-	ic.custom_minimum_size = Vector2(58.0, 58.0)
+	ic.custom_minimum_size = Vector2(64.0, 64.0)
 	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -336,18 +347,19 @@ func _build_offer_card(offer: Dictionary, shards: int, owned_weapons: Array, slo
 func show_pause() -> void:
 	hide_all()
 	visible = true
+	UiTheme.set_full_rect(self)
 	Localization.apply_layout_direction(self)
 
 	var bg: ColorRect = ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.06, 0.05, 0.09, 0.74)
 	Localization.apply_layout_direction(bg)
 	add_child(bg)
+	UiTheme.set_full_rect(bg)
 	_pause_root = bg
 
 	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.add_child(center)
+	UiTheme.set_full_rect(center)
 
 	var panel: PanelContainer = PanelContainer.new()
 	UiTheme.style_panel(panel, GameConfig.COL_PANEL_BG, GameConfig.COL_OUTLINE, 4, 18, 30, 22)
@@ -396,15 +408,15 @@ func _show_leave_confirm() -> void:
 	if is_instance_valid(_confirm_root):
 		_confirm_root.queue_free()
 	var overlay: ColorRect = ColorRect.new()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.color = Color(0.04, 0.03, 0.06, 0.80)
 	Localization.apply_layout_direction(overlay)
 	add_child(overlay)
+	UiTheme.set_full_rect(overlay)
 	_confirm_root = overlay
 
 	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.add_child(center)
+	UiTheme.set_full_rect(center)
 
 	var panel: PanelContainer = PanelContainer.new()
 	UiTheme.style_panel(panel, GameConfig.COL_PANEL_BG, GameConfig.COL_FUNGAL_CRIMSON_HI, 4, 16, 26, 20)
@@ -450,17 +462,19 @@ func _show_leave_confirm() -> void:
 func show_coop_disconnect() -> void:
 	hide_all()
 	visible = true
+	UiTheme.set_full_rect(self)
 	Localization.apply_layout_direction(self)
 
 	var bg: ColorRect = ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.05, 0.04, 0.08, 0.80)
+	Localization.apply_layout_direction(bg)
 	add_child(bg)
+	UiTheme.set_full_rect(bg)
 	_disconnect_root = bg
 
 	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.add_child(center)
+	UiTheme.set_full_rect(center)
 
 	var panel: PanelContainer = PanelContainer.new()
 	UiTheme.style_panel(panel, GameConfig.COL_PANEL_BG, GameConfig.COL_AMBER_GOLD, 4, 16, 28, 22)
@@ -498,18 +512,19 @@ func show_game_over(stats: Dictionary) -> void:
 	_last_gameover_stats = stats.duplicate(true)
 	hide_all()
 	visible = true
+	UiTheme.set_full_rect(self)
 	Localization.apply_layout_direction(self)
 
 	var bg: ColorRect = ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.06, 0.04, 0.07, 0.84)
 	Localization.apply_layout_direction(bg)
 	add_child(bg)
+	UiTheme.set_full_rect(bg)
 	_gameover_root = bg
 
 	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.add_child(center)
+	UiTheme.set_full_rect(center)
 
 	var panel: PanelContainer = PanelContainer.new()
 	UiTheme.style_panel(panel, GameConfig.COL_PANEL_BG, GameConfig.COL_FUNGAL_CRIMSON_HI, 4, 18, 30, 22)

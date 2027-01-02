@@ -1,6 +1,10 @@
 class_name UiTheme
 extends RefCounted
 
+static var _slider_grabber_tex: Texture2D = null
+static var _slider_grabber_hi_tex: Texture2D = null
+
+
 static func get_font_bold() -> Font:
 	return load("res://assets/fonts/Tajawal-Bold.ttf") as Font
 
@@ -13,6 +17,38 @@ static func load_tex(path: String) -> Texture2D:
 	if path == "" or not ResourceLoader.exists(path):
 		return null
 	return load(path) as Texture2D
+
+
+static func set_full_rect(ctrl: Control) -> void:
+	if ctrl == null:
+		return
+	ctrl.anchor_left = 0.0
+	ctrl.anchor_top = 0.0
+	ctrl.anchor_right = 1.0
+	ctrl.anchor_bottom = 1.0
+	ctrl.offset_left = 0.0
+	ctrl.offset_top = 0.0
+	ctrl.offset_right = 0.0
+	ctrl.offset_bottom = 0.0
+	ctrl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
+static func set_top_wide(ctrl: Control) -> void:
+	if ctrl == null:
+		return
+	ctrl.anchor_left = 0.0
+	ctrl.anchor_top = 0.0
+	ctrl.anchor_right = 1.0
+	ctrl.anchor_bottom = 0.0
+	ctrl.offset_left = 0.0
+	ctrl.offset_top = 0.0
+	ctrl.offset_right = 0.0
+	ctrl.offset_bottom = 0.0
+	ctrl.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+
+
+static func align_start() -> HorizontalAlignment:
+	return HORIZONTAL_ALIGNMENT_RIGHT if Localization.is_rtl() else HORIZONTAL_ALIGNMENT_LEFT
 
 
 static func make_box(bg: Color, border: Color = GameConfig.COL_OUTLINE, border_w: int = 3, radius: int = 12, pad_x: int = 14, pad_y: int = 10) -> StyleBoxFlat:
@@ -66,3 +102,38 @@ static func make_label(text: String, font_size: int = 20, color: Color = GameCon
 
 static func style_panel(panel: PanelContainer, bg: Color = GameConfig.COL_PANEL_BG, border: Color = GameConfig.COL_OUTLINE, border_w: int = 3, radius: int = 16, pad_x: int = 18, pad_y: int = 14) -> void:
 	panel.add_theme_stylebox_override("panel", make_box(bg, border, border_w, radius, pad_x, pad_y))
+
+
+static func _build_slider_knob(fill: Color) -> Texture2D:
+	var img: Image = Image.create(24, 24, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var center: Vector2 = Vector2(11.5, 11.5)
+	for y in range(24):
+		for x in range(24):
+			var d: float = Vector2(float(x), float(y)).distance_to(center)
+			if d <= 7.8:
+				img.set_pixel(x, y, fill)
+			elif d <= 11.0:
+				img.set_pixel(x, y, GameConfig.COL_OUTLINE)
+	return ImageTexture.create_from_image(img)
+
+
+static func style_hslider(slider: HSlider, min_width: float = 250.0) -> void:
+	if _slider_grabber_tex == null:
+		_slider_grabber_tex = _build_slider_knob(GameConfig.COL_AMBER_GOLD)
+	if _slider_grabber_hi_tex == null:
+		_slider_grabber_hi_tex = _build_slider_knob(GameConfig.COL_AMBER_BRIGHT)
+
+	slider.custom_minimum_size = Vector2(min_width, 28.0)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	var track: StyleBoxFlat = make_box(Color("#191420"), GameConfig.COL_OUTLINE, 2, 6, 0, 6)
+	var fill_box: StyleBoxFlat = make_box(GameConfig.COL_AMBER_GOLD, GameConfig.COL_OUTLINE, 2, 6, 0, 6)
+	var fill_hi: StyleBoxFlat = make_box(GameConfig.COL_AMBER_BRIGHT, GameConfig.COL_OUTLINE, 2, 6, 0, 6)
+	slider.add_theme_stylebox_override("slider", track)
+	slider.add_theme_stylebox_override("grabber_area", fill_box)
+	slider.add_theme_stylebox_override("grabber_area_highlight", fill_hi)
+	slider.add_theme_icon_override("grabber", _slider_grabber_tex)
+	slider.add_theme_icon_override("grabber_highlight", _slider_grabber_hi_tex)
+	slider.add_theme_icon_override("grabber_disabled", _slider_grabber_tex)
