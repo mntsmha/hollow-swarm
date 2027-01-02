@@ -71,6 +71,19 @@ const THROTTLE_MS: Dictionary = {
 	"gameover": 300,
 }
 
+const UI_ALLOWED_SFX: Dictionary = {
+	"ui_click": true,
+	"ui_buy": true,
+	"wave_clear": true,
+	"gameover": true,
+	"evolve": true,
+}
+
+const MUSIC_HEADROOM_DB: float = -6.0
+const SFX_HEADROOM_DB: float = -3.5
+
+var combat_sfx_enabled: bool = false
+
 var _bgm_player: AudioStreamPlayer
 var _sfx_pool: Array[AudioStreamPlayer] = []
 var _sfx_cursor: int = 0
@@ -123,11 +136,11 @@ func _on_bgm_finished() -> void:
 func apply_volumes_from_settings() -> void:
 	var music_vol: float = clampf(float(SaveManager.settings.get("music_volume", 0.75)), 0.0, 1.0)
 	var sfx_vol: float = clampf(float(SaveManager.settings.get("sfx_volume", 0.85)), 0.0, 1.0)
-	_set_bus_linear(BUS_MUSIC, music_vol)
-	_set_bus_linear(BUS_SFX, sfx_vol)
+	_set_bus_linear(BUS_MUSIC, music_vol, MUSIC_HEADROOM_DB)
+	_set_bus_linear(BUS_SFX, sfx_vol, SFX_HEADROOM_DB)
 
 
-func _set_bus_linear(bus_name: String, linear: float) -> void:
+func _set_bus_linear(bus_name: String, linear: float, headroom_db: float = 0.0) -> void:
 	var idx: int = AudioServer.get_bus_index(bus_name)
 	if idx < 0:
 		return
@@ -135,7 +148,7 @@ func _set_bus_linear(bus_name: String, linear: float) -> void:
 		AudioServer.set_bus_mute(idx, true)
 	else:
 		AudioServer.set_bus_mute(idx, false)
-		AudioServer.set_bus_volume_db(idx, linear_to_db(linear))
+		AudioServer.set_bus_volume_db(idx, linear_to_db(linear) + headroom_db)
 
 
 func set_bgm_mode(mode: String, immediate: bool = false) -> void:
@@ -143,17 +156,17 @@ func set_bgm_mode(mode: String, immediate: bool = false) -> void:
 	var music_idx: int = AudioServer.get_bus_index(BUS_MUSIC)
 	if music_idx < 0:
 		return
-	var target_cutoff: float = 16500.0
-	var target_db_offset: float = 0.0
+	var target_cutoff: float = 2400.0
+	var target_db_offset: float = -3.0
 	if mode == "menu":
-		target_cutoff = 1150.0
-		target_db_offset = -5.5
+		target_cutoff = 560.0
+		target_db_offset = -12.5
 	elif mode == "shop":
-		target_cutoff = 1450.0
-		target_db_offset = -4.5
+		target_cutoff = 920.0
+		target_db_offset = -8.5
 	elif mode == "challenge":
-		target_cutoff = 18500.0
-		target_db_offset = 1.0
+		target_cutoff = 3200.0
+		target_db_offset = -1.5
 
 	var lpf: AudioEffectLowPassFilter = null
 	if AudioServer.get_bus_effect_count(music_idx) > 0:
@@ -177,8 +190,10 @@ func set_bgm_mode(mode: String, immediate: bool = false) -> void:
 		_duck_tween.tween_property(lpf, "cutoff_hz", target_cutoff, 0.55).set_trans(Tween.TRANS_SINE)
 
 
-func play_sfx(sound_id: String, volume_db: float = 0.0, pitch_min: float = 0.90, pitch_max: float = 1.12) -> void:
+func play_sfx(sound_id: String, volume_db: float = 0.0, pitch_min: float = 0.94, pitch_max: float = 1.07) -> void:
 	if not _streams.has(sound_id):
+		return
+	if not combat_sfx_enabled and not UI_ALLOWED_SFX.has(sound_id):
 		return
 	var now_ms: int = Time.get_ticks_msec()
 	var min_gap: int = int(THROTTLE_MS.get(sound_id, 70))

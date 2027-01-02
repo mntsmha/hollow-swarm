@@ -225,6 +225,7 @@ func _enter_menu_attract_mode() -> void:
 	touch_controls.visible = false
 	shop_modals.hide_all()
 	menu_screens.show_main_menu()
+	AudioManager.combat_sfx_enabled = false
 	AudioManager.set_bgm_mode("menu")
 
 
@@ -331,6 +332,7 @@ func _on_guest_run_start_received(cfg: Dictionary) -> void:
 	touch_controls.visible = true
 	touch_controls.reset_state()
 	camera.snap_to(player2.global_position)
+	AudioManager.combat_sfx_enabled = true
 	AudioManager.set_bgm_mode("combat")
 
 
@@ -364,6 +366,7 @@ func _begin_wave(wave_num: int) -> void:
 		player1.shield_timer = 0.0
 		player1.shield_hits = 0
 		player1.clone_timer = 0.0
+		player1.bomb_fx_timer = 0.0
 		player1.update_weapon_slots(0.0, true)
 	if is_instance_valid(player2):
 		var s2: Vector2 = arena.get_safe_spawn_point(GameConfig.ARENA_CENTER + Vector2(75.0, 0.0), player2.radius)
@@ -374,6 +377,7 @@ func _begin_wave(wave_num: int) -> void:
 		player2.shield_timer = 0.0
 		player2.shield_hits = 0
 		player2.clone_timer = 0.0
+		player2.bomb_fx_timer = 0.0
 		player2.update_weapon_slots(0.0, true)
 
 	var cursed_spd: float = 1.20 if (is_instance_valid(player1) and player1.has_cursed("greedy_abyss")) else 1.0
@@ -385,6 +389,7 @@ func _begin_wave(wave_num: int) -> void:
 	_powerup_spawn_timer = randf_range(9.0, 13.0)
 
 	var is_ch: bool = bool(wdef.get("is_challenge", false))
+	AudioManager.combat_sfx_enabled = true
 	AudioManager.set_bgm_mode("challenge" if is_ch else "combat")
 	if wave_num == 1 or wave_num == 6 or wave_num == 11:
 		hud.show_toast(Localization.tr_key("biome_%s" % arena.current_biome), GameConfig.COL_AMBER_BRIGHT, 2.5)
@@ -895,23 +900,37 @@ func _on_enemy_action(enemy: EnemyActor, ev: Dictionary) -> void:
 
 
 func _step_enemies(dt: float, active_players: Array) -> void:
-	# Soft Boids separation so enemies stay crisp & readable
+	# Smooth Brotato-style Enemy Separation Force so bugs stay distinct and never clump
 	for i in range(enemies.size()):
 		var a: EnemyActor = enemies[i]
-		if not is_instance_valid(a) or not a.alive:
+		if not is_instance_valid(a) or not a.alive or a.state == "burrowed":
 			continue
 		for j in range(i + 1, enemies.size()):
 			var b: EnemyActor = enemies[j]
-			if not is_instance_valid(b) or not b.alive:
+			if not is_instance_valid(b) or not b.alive or b.state == "burrowed":
 				continue
 			var d: Vector2 = a.global_position - b.global_position
-			var min_d: float = a.radius + b.radius + 6.0
+			var body_d: float = a.radius + b.radius + 2.0
+			var min_d: float = a.radius + b.radius + 16.0
 			var d_sq: float = d.length_squared()
-			if d_sq < min_d * min_d and d_sq > 0.01:
+			if d_sq < min_d * min_d:
 				var dist: float = sqrt(d_sq)
-				var push: Vector2 = (d / dist) * ((min_d - dist) * 6.5)
+				var dir: Vector2
+				if dist <= 0.1:
+					var ang: float = float((a.enemy_uid * 73 + b.enemy_uid * 37) % 360) * PI / 180.0
+					dir = Vector2.from_angle(ang)
+				else:
+					dir = d / dist
+				var force: float = (min_d - dist) * 9.5
+				if dist < body_d:
+					force += (body_d - dist) * 14.0
+				var push: Vector2 = dir * force
 				a.sep_vel += push
 				b.sep_vel -= push
+
+	for e_clamp in enemies:
+		if is_instance_valid(e_clamp) and e_clamp.alive:
+			e_clamp.sep_vel = e_clamp.sep_vel.limit_length(250.0)
 
 	for i in range(enemies.size() - 1, -1, -1):
 		var e: EnemyActor = enemies[i]
@@ -1186,6 +1205,8 @@ func _step_clones(dt: float) -> void:
 func _trigger_mega_bomb(pos: Vector2, picker: PlayerActor) -> void:
 	var rad: float = GameConfig.POWERUP_MEGA_BOMB_RADIUS
 	var dmg: int = 150 + current_wave * 28
+	if is_instance_valid(picker):
+		picker.bomb_fx_timer = 2.2
 	AudioManager.play_sfx("mega_bomb")
 	AudioManager.vibrate_ms(65)
 	camera.add_trauma(0.42)
@@ -1415,6 +1436,7 @@ func _on_wave_completed(wave_num: int) -> void:
 
 func _open_shop_phase() -> void:
 	state = GameState.SHOP
+	AudioManager.combat_sfx_enabled = false
 	AudioManager.set_bgm_mode("shop")
 	touch_controls.visible = false
 	touch_controls.reset_state()
@@ -1551,6 +1573,7 @@ func _on_shop_next_or_ready() -> void:
 
 func _trigger_game_over() -> void:
 	state = GameState.GAMEOVER
+	AudioManager.combat_sfx_enabled = false
 	touch_controls.visible = false
 	touch_controls.reset_state()
 	AudioManager.play_sfx("gameover")
@@ -1579,6 +1602,7 @@ func _trigger_game_over() -> void:
 func _toggle_pause() -> void:
 	if state == GameState.PLAYING:
 		state = GameState.PAUSED
+		AudioManager.combat_sfx_enabled = false
 		touch_controls.reset_state()
 		AudioManager.set_bgm_mode("menu")
 		shop_modals.show_pause()
@@ -1590,6 +1614,7 @@ func _resume_game() -> void:
 	if state != GameState.PAUSED:
 		return
 	state = GameState.PLAYING
+	AudioManager.combat_sfx_enabled = true
 	shop_modals.hide_all()
 	menu_screens.hide_all()
 	var is_ch: bool = bool(wave_director.wave_def.get("is_challenge", false))
@@ -1721,6 +1746,7 @@ func _on_guest_net_event_received(ev: Dictionary) -> void:
 	var t: String = str(ev.get("t", ""))
 	if t == "wave_start":
 		state = GameState.PLAYING
+		AudioManager.combat_sfx_enabled = true
 		shop_modals.hide_all()
 		touch_controls.visible = true
 		current_wave = int(ev.get("wave", 1))
@@ -1728,6 +1754,7 @@ func _on_guest_net_event_received(ev: Dictionary) -> void:
 		AudioManager.set_bgm_mode("combat")
 	elif t == "gameover":
 		state = GameState.GAMEOVER
+		AudioManager.combat_sfx_enabled = false
 		touch_controls.visible = false
 		var st: Dictionary = (ev.get("stats", {}) as Dictionary).duplicate()
 		st["is_guest"] = true
@@ -1738,6 +1765,7 @@ func _on_guest_net_event_received(ev: Dictionary) -> void:
 
 func _on_guest_shop_sync_received(shop_data: Dictionary) -> void:
 	state = GameState.SHOP
+	AudioManager.combat_sfx_enabled = false
 	touch_controls.visible = false
 	AudioManager.set_bgm_mode("shop")
 	guest_remote_shop_data = shop_data
@@ -1773,6 +1801,7 @@ func _on_host_shop_action_received(action: Dictionary) -> void:
 func _on_peer_disconnected() -> void:
 	if state == GameState.PLAYING or state == GameState.SHOP:
 		state = GameState.PAUSED
+		AudioManager.combat_sfx_enabled = false
 		shop_modals.show_coop_disconnect()
 
 
@@ -1783,4 +1812,5 @@ func _continue_solo_after_disconnect() -> void:
 		player2 = null
 	shop_modals.hide_all()
 	state = GameState.PLAYING
+	AudioManager.combat_sfx_enabled = true
 	touch_controls.visible = true
