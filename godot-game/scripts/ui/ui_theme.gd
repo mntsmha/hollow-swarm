@@ -48,7 +48,8 @@ static func set_top_wide(ctrl: Control) -> void:
 
 
 static func align_start() -> HorizontalAlignment:
-	return HORIZONTAL_ALIGNMENT_RIGHT if Localization.is_rtl() else HORIZONTAL_ALIGNMENT_LEFT
+	# Godot 4 automatically mirrors HORIZONTAL_ALIGNMENT_LEFT to visual-right under LAYOUT_DIRECTION_RTL.
+	return HORIZONTAL_ALIGNMENT_LEFT
 
 
 static func make_box(bg: Color, border: Color = GameConfig.COL_OUTLINE, border_w: int = 3, radius: int = 12, pad_x: int = 14, pad_y: int = 10) -> StyleBoxFlat:
