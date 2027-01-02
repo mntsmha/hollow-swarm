@@ -1,0 +1,140 @@
+name: Build Deep Swarm Godot 4 Android APK
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "godot-game/**"
+      - ".github/workflows/build-godot-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.3-stable"
+  GODOT_TEMPLATE_DIR: "4.3.stable"
+  APK_NAME: "sarab-al-aamaq-godot.apk"
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Download Godot 4.3 Linux Binary & Official Export Templates
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
+          mkdir -p /tmp/godot_ci
+
+          curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip" -o /tmp/godot_ci/godot.zip
+          unzip -qo /tmp/godot_ci/godot.zip -d /tmp/godot_ci
+          chmod +x "/tmp/godot_ci/Godot_v${GODOT_VERSION}_linux.x86_64"
+          echo "GODOT_BIN=/tmp/godot_ci/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
+
+          curl -fSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz" -o /tmp/godot_ci/templates.tpz
+          unzip -qo /tmp/godot_ci/templates.tpz -d /tmp/godot_ci/tpl
+          mv /tmp/godot_ci/tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
+          ls -lh "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/android_release.apk"
+
+      - name: Configure Android SDK & Generate Signing Keystores
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "Using ANDROID_SDK_ROOT=$SDK_ROOT"
+          ls -la "$SDK_ROOT/build-tools" || true
+
+          # Ensure build-tools & apksigner exist
+          if ! find "$SDK_ROOT/build-tools" -name "apksigner" 2>/dev/null | grep -q apksigner; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platform-tools"
+          fi
+
+          # Generate release & debug keystores cleanly via keytool
+          KEYSTORE_DIR="${RUNNER_TEMP}/keystores"
+          mkdir -p "$KEYSTORE_DIR"
+
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE_DIR/release.keystore" \
+            -alias deepswarm \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "DeepSwarm2027!" \
+            -keypass "DeepSwarm2027!" \
+            -dname "CN=Deep Swarm, OU=Fungal Depths, O=mntsmha, L=Cairo, ST=Cairo, C=EG" \
+            -storetype PKCS12
+
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE_DIR/debug.keystore" \
+            -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "android" \
+            -keypass "android" \
+            -dname "CN=Android Debug, O=Android, C=US" \
+            -storetype PKCS12
+
+          # Configure Godot EditorSettings for headless Android SDK & debug keystore
+          mkdir -p "$HOME/.config/godot"
+          cat << EOF > "$HOME/.config/godot/editor_settings-4.tres"
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${SDK_ROOT}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "${KEYSTORE_DIR}/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+          # Inject CI release keystore path into export_presets.cfg cleanly for this build
+          python3 - << PYEOF
+          from pathlib import Path
+          p = Path("godot-game/export_presets.cfg")
+          txt = p.read_text(encoding="utf-8")
+          txt = txt.replace('keystore/release=""', 'keystore/release="${KEYSTORE_DIR}/release.keystore"')
+          txt = txt.replace('keystore/release_user=""', 'keystore/release_user="deepswarm"')
+          txt = txt.replace('keystore/release_password=""', 'keystore/release_password="DeepSwarm2027!"')
+          txt = txt.replace('keystore/debug=""', 'keystore/debug="${KEYSTORE_DIR}/debug.keystore"')
+          txt = txt.replace('keystore/debug_user=""', 'keystore/debug_user="androiddebugkey"')
+          txt = txt.replace('keystore/debug_password=""', 'keystore/debug_password="android"')
+          p.write_text(txt, encoding="utf-8")
+          PYEOF
+
+      - name: Headless Import & Verification
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --path godot-game --import --quit
+          "$GODOT_BIN" --headless --path godot-game --quit-after 20
+
+      - name: Export Signed Android APK (arm64-v8a + armeabi-v7a)
+        run: |
+          set -euo pipefail
+          mkdir -p dist-apk
+          "$GODOT_BIN" --headless --path godot-game --export-release "Android" "../dist-apk/${APK_NAME}"
+          ls -lh "dist-apk/${APK_NAME}"
+          # Verify APK signature using apksigner
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose "dist-apk/${APK_NAME}"
+
+      - name: Publish APK to GitHub Releases (godot-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="godot-latest"
+          TITLE="سرب الأعماق — Deep Swarm (Godot 4 Android APK)"
+          NOTES="نسخة Godot 4.3 الكاملة من لعبة **سرب الأعماق (Deep Swarm)** للأندرويد (60 FPS · GLES3 · دعم كامل للعربية RTL · لعب ثنائي محلي عبر الواي فاي ENet + LAN Discovery · 6 تطويرات أسطورية · صفقات ملعونة · 5 شيدرز · 10 تحديات · صوتيات وموسيقى متكاملة)."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "dist-apk/${APK_NAME}" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create "$TAG" "dist-apk/${APK_NAME}" --title "$TITLE" --notes "$NOTES"
+          fi

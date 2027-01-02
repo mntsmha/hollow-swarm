@@ -1,32 +1,18 @@
 class_name UiTheme
 extends RefCounted
 
-static var _font_bold: Font = null
-static var _font_extra: Font = null
-static var _tex_cache: Dictionary = {}
-
-
 static func get_font_bold() -> Font:
-	if _font_bold == null:
-		_font_bold = load("res://assets/fonts/Tajawal-Bold.ttf") as Font
-	return _font_bold
+	return load("res://assets/fonts/Tajawal-Bold.ttf") as Font
 
 
 static func get_font_extra() -> Font:
-	if _font_extra == null:
-		_font_extra = load("res://assets/fonts/Tajawal-ExtraBold.ttf") as Font
-	return _font_extra
+	return load("res://assets/fonts/Tajawal-ExtraBold.ttf") as Font
 
 
 static func load_tex(path: String) -> Texture2D:
-	if path == "":
+	if path == "" or not ResourceLoader.exists(path):
 		return null
-	if not _tex_cache.has(path):
-		if ResourceLoader.exists(path):
-			_tex_cache[path] = load(path)
-		else:
-			_tex_cache[path] = null
-	return _tex_cache[path] as Texture2D
+	return load(path) as Texture2D
 
 
 static func make_box(bg: Color, border: Color = GameConfig.COL_OUTLINE, border_w: int = 3, radius: int = 12, pad_x: int = 14, pad_y: int = 10) -> StyleBoxFlat:

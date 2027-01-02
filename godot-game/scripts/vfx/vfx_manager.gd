@@ -92,6 +92,12 @@ func _setup_screen_shockwave() -> void:
 	_shockwave_rect.material = _shockwave_mat
 
 
+var _shockwave_active: bool = false
+var _shockwave_t: float = 0.0
+var _shockwave_dur: float = 0.42
+var _shockwave_max_r: float = 0.85
+
+
 func trigger_screen_shockwave(world_pos: Vector2, camera: Camera2D, tint: Color = Color(0.95, 0.90, 0.78, 0.30), max_radius: float = 0.85, duration: float = 0.42) -> void:
 	if _shockwave_rect == null or _shockwave_mat == null:
 		return
@@ -109,16 +115,12 @@ func trigger_screen_shockwave(world_pos: Vector2, camera: Camera2D, tint: Color 
 	_shockwave_mat.set_shader_parameter("aspect_ratio", vp.x / maxf(1.0, vp.y))
 	_shockwave_mat.set_shader_parameter("ring_tint", tint)
 	_shockwave_mat.set_shader_parameter("radius", 0.02)
-	_shockwave_mat.set_shader_parameter("force", 0.055)
+	_shockwave_mat.set_shader_parameter("force", 0.058)
 
-	if _shockwave_tween != null and _shockwave_tween.is_valid():
-		_shockwave_tween.kill()
-	_shockwave_tween = create_tween()
-	_shockwave_tween.set_ignore_time_scale(true)
-	_shockwave_tween.set_parallel(true)
-	_shockwave_tween.tween_method(func(v: float) -> void: _shockwave_mat.set_shader_parameter("radius", v), 0.02, max_radius, duration).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_shockwave_tween.tween_method(func(v: float) -> void: _shockwave_mat.set_shader_parameter("force", v), 0.06, 0.0, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_shockwave_tween.chain().tween_callback(func() -> void: _shockwave_rect.visible = false)
+	_shockwave_active = true
+	_shockwave_t = 0.0
+	_shockwave_dur = maxf(0.1, duration)
+	_shockwave_max_r = max_radius
 
 
 func trigger_micro_hitstop(duration_sec: float = GameConfig.HITSTOP_MICRO_SEC) -> void:
@@ -330,6 +332,7 @@ func clear_all() -> void:
 	_bolts.clear()
 	_texts.clear()
 	_decals.clear()
+	_shockwave_active = false
 	if _shockwave_rect != null:
 		_shockwave_rect.visible = false
 	Engine.time_scale = 1.0
@@ -340,6 +343,19 @@ func clear_all() -> void:
 
 func _process(delta: float) -> void:
 	var dirty: bool = false
+
+	if _shockwave_active and _shockwave_mat != null:
+		var real_dt: float = delta / maxf(0.04, Engine.time_scale)
+		_shockwave_t += real_dt
+		var p: float = clampf(_shockwave_t / _shockwave_dur, 0.0, 1.0)
+		var ease_r: float = 1.0 - pow(1.0 - p, 3.0)
+		var ease_f: float = (1.0 - p) * (1.0 - p)
+		_shockwave_mat.set_shader_parameter("radius", lerpf(0.02, _shockwave_max_r, ease_r))
+		_shockwave_mat.set_shader_parameter("force", 0.058 * ease_f)
+		if p >= 1.0:
+			_shockwave_active = false
+			if _shockwave_rect != null:
+				_shockwave_rect.visible = false
 
 	for i in range(_decals.size() - 1, -1, -1):
 		_decals[i]["life"] = float(_decals[i]["life"]) - delta
